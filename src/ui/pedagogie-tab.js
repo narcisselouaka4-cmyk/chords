@@ -68,8 +68,8 @@ import { momentContext, passageWindow, clock } from '../pedagogie/tutorial-momen
 import { FOLLOW_SECONDS, MAX_PASSAGE_SECONDS, setRangeBound } from '../pedagogie/passage-range.js';
 import { createPassageTimeline } from './components/passage-timeline.js';
 import { DEFAULT_SHARE, shareAt, isWide, toggledShare, shareForKey, storedShare, clampShare } from '../pedagogie/copilot-width.js';
-import { createTutorialMemory, cardDuration, READING_REVISION } from '../pedagogie/tutorial-memory.js';
-import { teacherActivity, chordsWhilePlaying, activitySummary, isPlaying, ACTIVITY, withoutReadingArtifacts } from '../pedagogie/teacher-activity.js';
+import { createTutorialMemory, cardDuration, READING_REVISION, isCurrentImageReader } from '../pedagogie/tutorial-memory.js';
+import { teacherActivity, cleanTeacherNotes, chordsWhilePlaying, activitySummary, isPlaying, ACTIVITY, withoutReadingArtifacts } from '../pedagogie/teacher-activity.js';
 import { songStructure, harmonicTokens, structureKey, keyCoverage } from '../pedagogie/song-structure.js';
 import { readSpokenTheory, spokenKeyFor, keyText as spokenKeyText } from '../pedagogie/spoken-theory.js';
 import { createSpeedMenu, setSpeedMenuValue, clampSpeed } from './components/speed-menu.js';
@@ -1540,6 +1540,15 @@ async function runReading(path) {
       }
     }
 
+    if (result.implemented && !isCurrentImageReader(result)) {
+      note({
+        message: 'Redémarre complètement l’application pour mettre à jour la lecture des vidéos, puis relance cette analyse.',
+        tone: 'error',
+        details: 'Le moteur vidéo Electron est encore sur une ancienne version. Recharger seulement la fenêtre ne le met pas à jour. Ce relevé n’a pas été enregistré.',
+      });
+      return;
+    }
+
     // [OpenCode] — 2026-09-07 — V2N : si le format B n'est pas reconnu et que
     // l'utilisateur a calibré un clavier réel, tenter la transcription visuelle.
     let v2nResult = null;
@@ -1631,6 +1640,7 @@ async function runReading(path) {
         sampleInterval: result.sampleInterval,
         narration,
       });
+      built.imageReaderRevision = result.readerRevision;
       built.notesSource = 'image (clavier dessiné)';
       // [Claude] — 2026-10-09 — Révision de la lecture (relecture fine comprise) : un relevé plus
       // ancien est relu à la réouverture du tuto (tutorial-memory.js, staleImageReading).
@@ -1642,14 +1652,19 @@ async function runReading(path) {
     // Si le son et l'image ne se recoupent pas (musique de fond…), rien n'est changé.
     if (api.pedagogie?.transcribePiano && built.noteEvents?.length) {
       const videoDuration = Number(built.stats?.duration) || Number(els.videoPlayer?.duration) || 0;
-      const windows = pickSoundWindows(built.noteEvents, videoDuration);
+      // Les amas du titre ne doivent pas attirer la transcription vers l'intro
+      // au détriment du jeu. Même nettoyage que les notes reçues par le Copilote.
+      const windows = pickSoundWindows(cleanTeacherNotes(built.noteEvents, { source: built.notesSource }), videoDuration);
       const sampled = windows.length > 0 && !(windows.length === 1 && windows[0].start === 0 && windows[0].duration >= videoDuration - 0.5);
       step(sampled ? `Recoupement des notes avec le son (${windows.length} extraits)…` : 'Recoupement des notes avec le son…');
       const piano = sampled
         ? await api.pedagogie.transcribePiano(path, { windows }).catch((err) => ({ available: false, reason: 'failed', detail: err.message }))
         : await soundNotes();
       if (piano?.available && piano.notes?.length) {
-        const merged = reconcileWithSound(built.noteEvents, piano.notes, sampled ? { spans: windowsToSpans(windows) } : {});
+        const merged = reconcileWithSound(built.noteEvents, piano.notes, {
+          ...(sampled ? { spans: windowsToSpans(windows) } : {}),
+          refineDurations: built.source === 'video',
+        });
         built.soundCheck = merged.report;
         if (merged.report.reliable) {
           built.noteEvents = merged.notes;

@@ -21,7 +21,7 @@ import { readLitKeys } from '../src/pedagogie/key-detection.js';
 import {
   busyWindows, capBusyWindows, mergeFineSamples, FINE_FPS, FINE_READING_BUDGET_SECONDS,
 } from '../src/pedagogie/fine-reading.js';
-import { thumbnailTime, thumbnailArgs } from '../src/pedagogie/tutorial-memory.js';
+import { thumbnailTime, thumbnailArgs, IMAGE_READER_REVISION } from '../src/pedagogie/tutorial-memory.js';
 // [Claude] — 2026-10-02 — Suivi des entrées MIDI par NOM (pur, testé : src/midi-ports.test.js).
 import { createInputWatcher, OWN_PORT_NAME } from '../src/midi-ports.js';
 
@@ -1907,6 +1907,7 @@ function setupStudioIPC() {
       implemented: true,
       confidence: format.confidence,
       sampleInterval: 1 / sampleFps,
+      readerRevision: IMAGE_READER_REVISION,
       fineReading: {
         fps: fineFps,
         windows: fine.filter((w) => w.samples.length).map(({ start, end }) => ({ start, end })),

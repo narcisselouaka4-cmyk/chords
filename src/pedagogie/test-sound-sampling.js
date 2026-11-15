@@ -1,5 +1,6 @@
 // Tests de sound-sampling.js : choisir les extraits à faire écouter au modèle de transcription.
 import { pickSoundWindows, windowsArgument, windowsToSpans, busiestWindow } from './sound-sampling.js';
+import { cleanTeacherNotes } from './teacher-activity.js';
 
 let pass = 0; let fail = 0;
 const check = (label, ok) => { if (ok) { pass += 1; console.log('  ✓', label); } else { fail += 1; console.log('  ✗', label); } };
@@ -58,6 +59,20 @@ const dense = (duration) => Array.from({ length: Math.floor(duration * 2) }, (_,
   const court = busiestWindow(Array.from({ length: 20 }, (_, i) => ({ start: i })), 25);
   check('vidéo plus courte que la fenêtre : elle entière', court && court.start === 0 && court.end === 25, JSON.stringify(court));
   check('vidéo courte mais presque rien joué : aucune fenêtre', busiestWindow([{ start: 1 }], 25) === null);
+}
+
+{
+  // Un titre coloré est pris pour un amas de touches ; il ne doit pas
+  // détourner le recoupement audio des premières phrases réellement jouées.
+  const title = Array.from({ length: 70 }, (_, i) => ({ midi: 35 + i, start: 1, end: 1.2 }));
+  const music = Array.from({ length: 120 }, (_, i) => ({ midi: 60 + i % 5, start: 11.75 + i * 0.13, end: 11.85 + i * 0.13 }));
+  const raw = [...title, ...music];
+  const before = pickSoundWindows(raw, 113);
+  const after = pickSoundWindows(cleanTeacherNotes(raw, { source: 'image' }), 113);
+  check('un faux amas du titre attirait la première fenêtre vers zéro', before[0].start === 0);
+  check('après nettoyage, le son couvre les premières phrases jusqu’à 0:23',
+    after[0].start >= 7 && after[0].start <= 11.75 && after[0].start + after[0].duration >= 23);
+  check('le budget audio reste borné à quatre extraits de vingt secondes', after.reduce((sum, w) => sum + w.duration, 0) <= 80);
 }
 
 console.log(`\n${pass} réussis, ${fail} échoués`);

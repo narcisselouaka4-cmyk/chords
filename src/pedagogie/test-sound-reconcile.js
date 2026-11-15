@@ -144,5 +144,48 @@ const heard = () => Array.from({ length: 10 }, (_, i) => snd(60 + (i % 5) * 2, 1
   check('par extraits : aucun extrait ne tombe sur des notes vues : rien n\'est changé', !none.report.reliable && none.notes.length === 30);
 }
 
+{
+  // Rebelion : l'animation éteint trop tôt les touches ; le son a ici 130 ms
+  // de retard sur l'image mais des durées cohérentes. Garder les attaques de
+  // l'image et traduire seulement la durée entendue, sans pédale ni grille.
+  const image = Array.from({ length: 10 }, (_, i) => img(48 + i, i * 0.4, i * 0.4 + 0.1));
+  const audio = image.map((n) => snd(n.midi, n.start + 0.13, n.start + 0.35));
+  const original = JSON.stringify(image);
+  const result = reconcileWithSound(image, audio, { refineDurations: true });
+  check('durées : son décalé de 130 ms reconnu, sans déplacement des attaques',
+    result.report.durationAlignment === 0.13 && result.notes.every((n, i) => n.start === image[i].start && n.midi === image[i].midi));
+  check('durées : dix fins brèves complétées avec la durée entendue',
+    result.report.durationExtended === 10 && result.notes.every((n) => Math.abs(n.end - n.start - 0.22) < 0.011));
+  check('durées : fin visuelle originale et provenance conservées, entrées intactes',
+    result.notes.every((n, i) => n.imageEnd === image[i].end && n.durationSource === 'sound' && n.hand === image[i].hand)
+    && JSON.stringify(image) === original);
+  check('durées : explicitées dans le rapport lisible', /10 durées brèves/.test(soundCheckSentence(result.report)));
+  const disabled = reconcileWithSound(image, audio);
+  check('durées : autres parcours inchangés sans activation explicite',
+    disabled.report.durationExtended === 0 && disabled.notes.every((n, i) => n.end === image[i].end));
+  const shorter = reconcileWithSound(image, image.map((n) => snd(n.midi, n.start + 0.13, n.start + 0.19)), { refineDurations: true });
+  check('durées : une note réellement brève ne devient pas legato',
+    shorter.report.durationExtended === 0 && shorter.notes.every((n, i) => n.end === image[i].end));
+  const jitter = reconcileWithSound(image, image.map((n, i) => {
+    const shift = i % 2 ? 0.2 : -0.2;
+    return snd(n.midi, n.start + shift, n.start + shift + 0.3);
+  }), { refineDurations: true });
+  check('durées : pas de rallongement quand les horloges ne concordent pas', jitter.report.durationExtended === 0);
+  const partial = reconcileWithSound(image, audio.slice(0, 8), { refineDurations: true, spans: [{ start: 0, end: 3 }] });
+  check('durées : rien n’est modifié hors des extraits réellement transcrits',
+    partial.report.durationExtended === 8 && partial.notes.filter((n) => n.start >= 3).every((n, i) => n.end === image[i + 8].end));
+  const few = reconcileWithSound(image.slice(0, 4), audio.slice(0, 4), { refineDurations: true });
+  check('durées : trop peu de correspondances ne suffisent pas à estimer le décalage', few.report.durationExtended === 0);
+  const capped = reconcileWithSound(image, image.map((n) => snd(n.midi, n.start + 0.13, n.start + 0.68)), { refineDurations: true });
+  check('durées : extension bornée à 250 ms, sans tenir une harmonie entière',
+    capped.report.durationExtended === 10 && capped.notes.every((n, i) => n.end - image[i].end <= 0.251));
+  const resonance = reconcileWithSound(image, image.map((n) => snd(n.midi, n.start + 0.13, n.start + 2)), { refineDurations: true });
+  check('durées : les longues résonances du modèle ne prolongent pas les touches', resonance.report.durationExtended === 0);
+  const repetitions = image.map((n, i) => img(60, i * 0.2, i * 0.2 + 0.08));
+  const repeated = reconcileWithSound(repetitions, repetitions.map((n) => snd(60, n.start + 0.01, n.start + 0.31)), { refineDurations: true });
+  check('durées : une tenue ne dépasse jamais la refrappe suivante de la même note',
+    repeated.report.durationExtended === 10 && repeated.notes.slice(0, -1).every((n, i) => n.end < repeated.notes[i + 1].start));
+}
+
 console.log(`\n${pass} réussis, ${fail} échoués`);
 if (fail) process.exit(1);

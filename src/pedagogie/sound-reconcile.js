@@ -18,6 +18,8 @@
 //      brouillée, plan coupé, clavier masqué) : les notes entendues sont ajoutées.
 //   3. GLISSANDO — dans une montée ou une descente rapide vue à l'image, les notes entendues entre
 //      les notes vues (l'image en saute au rythme de ses images) sont ajoutées.
+//   4. DURÉE (clavier dessiné, sur activation) — une touche éteinte trop tôt peut durer jusqu'à
+//      la fin entendue, si les horloges concordent ; extension bornée, aucune attaque déplacée.
 // Tout le reste est laissé tel quel : une note entendue sans équivalent à l'image, au milieu d'un
 // accord, peut être une résonance ou un autre instrument — elle est comptée, pas ajoutée.
 //
@@ -53,10 +55,52 @@ export const SOUND_CHECK_DEFAULTS = {
   /** Glissando : écart maximal (s) entre deux attaques voisines, et nombre minimal d'attaques. */
   runStep: 0.25,
   runMinEvents: 3,
+  /** Recouper les fins brèves du clavier dessiné, sans modifier ses attaques. */
+  refineDurations: false,
+  durationMinMatches: 8,
+  durationOnsetTolerance: 0.05,
+  durationMaxExtension: 0.25,
+  durationMaxSound: 0.6,
 };
 
 const round2 = (x) => Math.round(x * 100) / 100;
 const pc = (midi) => ((midi % 12) + 12) % 12;
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+/** Certaines animations éteignent la touche avant la fin entendue. La durée
+ * du son ne complète l'image que si ses attaques présentent un décalage stable.
+ * On ne déplace aucune attaque, n'invente aucune durée sans note entendue et ne
+ * déborde jamais sur la refrappe suivante de la même touche.
+ */
+function refineNoteDurations(image, matches, options, report) {
+  const pairs = [...matches].filter(([i, s]) => image[i].midi === s.midi);
+  if (pairs.length < options.durationMinMatches) return;
+  const shift = median(pairs.map(([i, s]) => s.start - image[i].start));
+  const deviations = pairs.map(([i, s]) => Math.abs(s.start - image[i].start - shift));
+  if (median(deviations) > options.durationOnsetTolerance / 2) return;
+  report.durationAlignment = round2(shift);
+  const nextSame = new Map();
+  const nextStarts = new Map();
+  for (const n of [...image].sort((a, b) => b.start - a.start)) {
+    nextStarts.set(n, nextSame.get(n.midi));
+    nextSame.set(n.midi, n.start);
+  }
+  for (const [i, s] of pairs) {
+    const n = image[i];
+    if (!Number.isFinite(n.end) || n.end <= n.start) continue;
+    if (Math.abs(s.start - n.start - shift) > options.durationOnsetTolerance) continue;
+    const heardDuration = s.end - s.start;
+    if (heardDuration > options.durationMaxSound) continue;
+    const next = nextStarts.get(n);
+    const end = round2(Math.min(n.start + heardDuration, n.end + options.durationMaxExtension,
+      Number.isFinite(next) ? next - 0.01 : Infinity));
+    if (end <= n.end + 0.01) continue;
+    n.imageEnd ??= n.end;
+    n.end = end;
+    n.durationSource = 'sound';
+    report.durationExtended++;
+  }
+}
 
 /** Notes entendues → {midi, start, end, velocity 0-1}, triées, sans bruit. */
 export function normalizeSoundNotes(list, options = {}) {
@@ -177,11 +221,13 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
     reliable: false, reason: null, imageNotes: image.length, soundNotes: sound.length,
     confirmed: 0, octaveFixed: 0, addedGap: 0, addedSlide: 0, heardOnly: 0, unsupported: 0,
     globalShift: 0, octaveInferred: 0, studied: image.length, sampled: false,
+    durationExtended: 0, durationAlignment: null,
   };
   if (!sound.length) { report.reason = 'no-sound'; return { notes: image, report }; }
   if (!image.length) { report.reason = 'no-image'; return { notes: image, report }; }
 
   const claimed = new Set();
+  const matches = new Map();
   const spans = Array.isArray(o.spans) && o.spans.length ? o.spans : null;
   const inSpan = (n) => !spans || spans.some((sp) => n.start >= sp.start && n.start < sp.end);
   const outside = spans ? image.map((n, idx) => idx).filter((idx) => !inSpan(image[idx])) : [];
@@ -207,14 +253,14 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
   const unmatched = [];
   for (const { n, idx } of byImageStart) {
     const c = nearby(n, (s) => s.midi === n.midi)[0];
-    if (c) { claimed.add(c.k); report.confirmed += 1; } else unmatched.push({ n, idx });
+    if (c) { claimed.add(c.k); matches.set(idx, c.s); report.confirmed += 1; } else unmatched.push({ n, idx });
   }
   // 2. Même note, autre octave.
   const fixes = [];
   const lost = [];
   for (const { n, idx } of unmatched) {
     const c = nearby(n, (s) => s.midi !== n.midi && pc(s.midi) === pc(n.midi) && Math.abs(s.midi - n.midi) <= 24)[0];
-    if (c) { claimed.add(c.k); fixes.push({ idx, midi: c.s.midi }); } else { report.unsupported += 1; lost.push(idx); }
+    if (c) { claimed.add(c.k); fixes.push({ idx, midi: c.s.midi, sound: c.s }); } else { report.unsupported += 1; lost.push(idx); }
   }
 
   // Garde-fou : l'image et le son se recoupent-ils assez pour croire le son ?
@@ -233,6 +279,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
     if (clash) { report.unsupported += 1; continue; }
     n.octaveFrom = n.midi;
     n.midi = f.midi;
+    matches.set(f.idx, f.sound);
     report.octaveFixed += 1;
   }
 
@@ -294,6 +341,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
     if (kind === 'gap') report.addedGap += 1; else report.addedSlide += 1;
   }
 
+  if (o.refineDurations) refineNoteDurations(image, matches, o, report);
   const notes = [...image, ...added].sort((a, b) => a.start - b.start || a.midi - b.midi);
   return { notes, report };
 }
@@ -311,5 +359,6 @@ export function soundCheckSentence(report) {
   if (report.octaveInferred) parts.push(`${report.octaveInferred} de plus d'après le décalage général du clavier`);
   if (report.addedGap) parts.push(`${report.addedGap} note${report.addedGap > 1 ? 's' : ''} ajoutée${report.addedGap > 1 ? 's' : ''} là où l'image ne voyait rien`);
   if (report.addedSlide) parts.push(`${report.addedSlide} note${report.addedSlide > 1 ? 's' : ''} ajoutée${report.addedSlide > 1 ? 's' : ''} dans des glissandos`);
+  if (report.durationExtended) parts.push(`${report.durationExtended} durées brèves complétées d'après le son`);
   return `${parts.join(', ')}.`;
 }

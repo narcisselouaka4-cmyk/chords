@@ -58,7 +58,16 @@ export const MEMORY_VERSION = 1;
 //   8 : [Codex] — 2026-11-15 — Relecture des noires au corps de la touche (le bord
 //       restait gris sur « Rebelion »), fins lues conservées même sur un rendu bref,
 //       et aucune pédale inventée pour le rejeu d'un clavier dessiné.
-export const READING_REVISION = 8;
+//   9 : [Codex] — 2026-11-15 — Le moteur Electron atteste sa propre version :
+//       un ancien processus principal ne doit pas produire un cache « à jour »
+//       après le seul rechargement de l'interface. Durées brèves recoupées au son.
+export const READING_REVISION = 9;
+/** Version du lecteur d'images chargé dans le processus principal Electron. */
+export const IMAGE_READER_REVISION = 1;
+
+export function isCurrentImageReader(result) {
+  return result?.readerRevision === IMAGE_READER_REVISION;
+}
 /** Révision à partir de laquelle un relevé au son (clavier non reconnu) n'est plus relu. */
 const AUDIO_RECHECK_REVISION = 3;
 
@@ -67,7 +76,7 @@ export function staleImageReading(analysis) {
   if (!analysis) return false;
   const drawn = analysis.source === 'video' || /clavier dessiné/.test(String(analysis.notesSource || ''));
   const revision = Number(analysis.readingRevision) || 1;
-  if (drawn) return revision < READING_REVISION;
+  if (drawn) return revision < READING_REVISION || analysis.imageReaderRevision !== IMAGE_READER_REVISION;
   return analysis.source === 'audio' && revision < AUDIO_RECHECK_REVISION;
 }
 
