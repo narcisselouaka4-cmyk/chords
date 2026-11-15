@@ -14,6 +14,9 @@
 //      dépasser MAX_HOLD.
 // Les attaques ne bougent pas : seules les fins sont prolongées. Module pur, testé par
 // test-flash-notes.js.
+// [Codex] — 2026-11-15 — Ces tenues sont une hypothèse harmonique, pas un relevé
+// des relâchements. Le rejeu utilise les notes brutes (drawn-video-analysis.js) :
+// un solo détaché peut aussi comporter presque uniquement des touches brèves.
 
 const pcOf = (n) => ((n % 12) + 12) % 12;
 const round2 = (x) => Math.round(x * 100) / 100;

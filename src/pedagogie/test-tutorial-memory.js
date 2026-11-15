@@ -57,6 +57,8 @@ const drawnOld = packAnalysis({ path: PATH, stat: STAT, analysis: { ...ANALYSIS,
 const drawnNew = packAnalysis({ path: PATH, stat: STAT, analysis: { ...ANALYSIS, source: 'video', notesSource: 'image (clavier dessiné)', readingRevision: READING_REVISION } });
 check('clavier dessiné lu avant la relecture fine : relu', staleImageReading(drawnOld.analysis) && unpackAnalysis(drawnOld, STAT) === null);
 check('clavier dessiné lu avec la relecture fine : gardé', unpackAnalysis(drawnNew, STAT)?.analysis.readingRevision === READING_REVISION);
+check('ancien relevé avec tenues inférées (révision 7) : relu',
+  unpackAnalysis({ ...drawnNew, analysis: { ...drawnNew.analysis, readingRevision: 7 } }, STAT) === null);
 check('relevé V2N : gardé (lecture inchangée)', unpackAnalysis(packed, STAT) !== null && !staleImageReading({ source: 'v2n', notesSource: 'image (V2N)' }));
 // [Claude] — 2026-10-14 — Relevé au son faute de clavier reconnu : relu une fois (révision 3), puis gardé.
 check('relevé au son d\'avant la révision 3 : relu (son clavier peut être reconnu)', staleImageReading({ source: 'audio' }) && !staleImageReading({ source: 'audio', readingRevision: READING_REVISION }));

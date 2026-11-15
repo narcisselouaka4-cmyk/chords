@@ -483,7 +483,7 @@ function harmonyChanges(picked) {
  * @param {string|null} [options.hand]
  * @param {number} [options.semitones]
  * @param {string} [options.title]
- * @param {{start: number, end: number}[]|null} [options.pedals] - sa pédale, relevée au son
+ * @param {{start: number, end: number}[]|null} [options.pedals] - sa pédale ; [] interdit l'inférence, null garde le repli harmonique historique
  * @param {{start: number, end: number, kind: string}[]} [options.speech] - moments (teacherActivity)
  * @returns {object|null} exemple (copilot-demo.js) avec `tutorialStart`, `markers` (les
  *   pauses, « le prof explique ») et `timeMap` (temps de l'exemple → temps de la vidéo)
@@ -568,7 +568,7 @@ export function passageExample(notes, { start, end, hand = null, semitones = 0, 
     .filter((p) => Number.isFinite(p.start) && Number.isFinite(p.end) && p.end > p.start && p.start < to && p.end > from);
   let held = [];
   if (fromSound.length) held = fromSound.map((p) => ({ start: Math.max(from, p.start), end: Math.min(coverEnd + PEDAL_RELEASE_AFTER, p.end) }));
-  else {
+  else if (!Array.isArray(pedals)) {
     const changes = harmonyChanges(picked);
     changes.forEach((t, k) => {
       const next = changes[k + 1];

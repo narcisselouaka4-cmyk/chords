@@ -568,6 +568,21 @@ function buildGeometry(frame, rows, picked, grid, options = {}) {
   };
 }
 
+/** Le bord supérieur d'une noire peut rester gris quand son corps est allumé.
+ * On garde sa géométrie horizontale, mais on lit la couleur au milieu de la bande
+ * sombre commune aux noires. Les touches déjà allumées restent minoritaires.
+ */
+function interiorBlackRow(frame, geometry, options) {
+  const { blackRow, blackKeys, bottom } = geometry;
+  let last = blackRow;
+  for (let y = blackRow; y < bottom; y += 1) {
+    const dark = blackKeys.filter((k) => getLuma(frame, Math.round(k.center), y) < options.blackLuma).length;
+    if (dark < blackKeys.length * 0.65) break;
+    last = y;
+  }
+  return Math.round((blackRow + last) / 2);
+}
+
 /**
  * Stratégie 1 : clavier Synthesia classique avec barres tombantes.
  * Repère d'abord la ligne de frappe rouge, puis le clavier en dessous.
@@ -595,6 +610,7 @@ export function detectSynthesiaGeometry(frame, options = {}) {
   if (!geometry.ok) return geometry;
   geometry.strikeY = strike.y;
   geometry.strategy = 'synthesia';
+  geometry.blackRow = interiorBlackRow(frame, geometry, opts);
   return geometry;
 }
 
@@ -632,6 +648,7 @@ export function detectStaticKeyboardGeometry(frame, options = {}) {
       continue;
     }
     geometry.strategy = 'staticKeyboard';
+    geometry.blackRow = interiorBlackRow(frame, geometry, opts);
     return geometry;
   }
   return { ok: false, reason: lastReason, detail: lastDetail };

@@ -58,9 +58,8 @@ import { normalizeAnalyzerChords } from '../pedagogie/audio-fallback.js';
 import { normalizeTranscription, alignNarration } from '../pedagogie/transcription.js';
 import { listTutorialFiles, copyTutorialIntoFolder, tutorialDisplayName, isMp4Name, libraryFolder, deleteTutorialFile } from '../pedagogie/tutorial-library.js';
 import { getTutorialFolder, saveTutorialFolder } from '../pedagogie/tutorial-folder-pref.js';
-import { samplesToNoteEvents, eventsFromTranscription, compactTimeline, passageExample } from '../pedagogie/teacher-notes.js';
-import { isFlashRendering, flashSegments, holdFlashNotes } from '../pedagogie/flash-notes.js';
-import { labelNotes } from '../pedagogie/chord-labeling.js';
+import { eventsFromTranscription, compactTimeline, passageExample } from '../pedagogie/teacher-notes.js';
+import { buildDrawnVideoAnalysis } from '../pedagogie/drawn-video-analysis.js';
 import { getAIConfig, callChatCompletions } from '../ai/openai-config.js';
 import { withMeasuredVelocity } from '../pedagogie/dynamics.js';
 import { registerCopilotContext } from '../pedagogie/copilot-context.js';
@@ -1624,21 +1623,14 @@ async function runReading(path) {
       built.noteEvents = eventsFromTranscription(v2nResult.notes);
       built.notesSource = 'image (V2N)';
     } else {
-      // Touches allumées → notes, la main d'après la couleur.
-      const litNotes = samplesToNoteEvents(result.samples, result.sampleInterval);
-      // [Claude] — 2026-10-14 — Clavier qui n'allume une touche qu'à la frappe (« Next Level
-      // Worship ») : la grille se fait par harmonie, et chaque note sonne jusqu'au changement
-      // d'harmonie, comme le prof la tient (flash-notes.js).
-      const flash = isFlashRendering(litNotes);
-      built = buildVideoAnalysis({
+      // Les harmonies peuvent être regroupées sur un rendu « éclair », mais le
+      // rejeu garde les attaques ET les relâchements effectivement vus.
+      built = buildDrawnVideoAnalysis({
         samples: result.samples,
         geometry: result.geometry,
         sampleInterval: result.sampleInterval,
         narration,
-        ...(flash ? { segments: flashSegments(litNotes, labelNotes) } : {}),
       });
-      built.noteEvents = flash ? holdFlashNotes(litNotes) : litNotes;
-      if (flash) built.flashHighlights = true;
       built.notesSource = 'image (clavier dessiné)';
       // [Claude] — 2026-10-09 — Révision de la lecture (relecture fine comprise) : un relevé plus
       // ancien est relu à la réouverture du tuto (tutorial-memory.js, staleImageReading).
@@ -2157,7 +2149,7 @@ export function getPedagogieCopilotContext() {
     notesTimeline: compactTimeline(noteEvents, chords),
     noteEvents,
     structure: tutorialStructure(structureChords, noteEvents),
-    pedals: Array.isArray(analysis.pedals) && analysis.pedals.length ? analysis.pedals : null,
+    pedals: Array.isArray(analysis.pedals) ? analysis.pedals : null,
     activity: view.spans,
     activitySummary: activitySummary(view.spans, { max: 40 }),
     notesUnavailable: rawNotes ? null : (notesUnavailable || (analysis.source === 'audio'

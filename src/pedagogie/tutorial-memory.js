@@ -55,7 +55,10 @@ export const MEMORY_VERSION = 1;
 //   7 : [Claude] — 2026-11-01 — La transcription du piano au son échouait toujours (modèle non
 //       téléchargé ou refusé par torch >= 2.6 : electron/piano-transcriber.py). Les relevés lus sans
 //       elle sont relus, pour que le son recoupe enfin l'image.
-export const READING_REVISION = 7;
+//   8 : [Codex] — 2026-11-15 — Relecture des noires au corps de la touche (le bord
+//       restait gris sur « Rebelion »), fins lues conservées même sur un rendu bref,
+//       et aucune pédale inventée pour le rejeu d'un clavier dessiné.
+export const READING_REVISION = 8;
 /** Révision à partir de laquelle un relevé au son (clavier non reconnu) n'est plus relu. */
 const AUDIO_RECHECK_REVISION = 3;
 

@@ -1263,5 +1263,20 @@ runTest('T83 — Noms d\'accords en texte simple (pas de balise dans la grille)'
   assertEqual(labelNotes([52, 56, 62, 67, 72]).label, 'E7alt', 'dominante altérée :');
 });
 
+runTest('Noires : le liseré gris ne masque pas la couleur du corps de la touche', () => {
+  const { frame } = makeKeyboard({ octaves: 3, withStrikeLine: false, lit: { 61: BLUE, 75: GREEN } });
+  // Une bande supérieure non colorée, comme sur le clavier de Rebelion. La
+  // géométrie y voit toutes les noires, mais la lecture de couleur doit descendre.
+  for (let oct = 0; oct < 3; oct++) for (const off of Object.values(BLACK_OFFSETS)) {
+    const center = (oct * 7 + off) * 22;
+    fillRect(frame, Math.round(center - 13 / 2), 150, 13, 4, [18, 18, 18]);
+  }
+  const geometry = detectKeyboardGeometry(frame, { octaveAnchor: 48 });
+  assertTrue(geometry.ok, geometry.reason);
+  const notes = toMidiList(readLitKeys(frame, geometry));
+  assertDeep(notes, [61, 75], 'les deux noires colorées, sans blanche voisine');
+  assertTrue(geometry.blackRow > 154 && geometry.blackRow < 228, 'lecture au corps des noires');
+});
+
 console.log(`\n=== Résultat : ${passed}/${total} tests passés ===`);
 if (passed < total) process.exitCode = 1;
