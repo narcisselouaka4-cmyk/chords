@@ -30,6 +30,7 @@
 // bruit…) et RIEN n'est changé. Le rapport le dit.
 //
 // Module PUR (aucune dépendance au navigateur), testé par test-sound-reconcile.js.
+import { sourcePhraseLinks } from './source-articulation.js';
 
 export const SOUND_CHECK_DEFAULTS = {
   /** Écart d'attaque toléré (s) entre une note vue et la même entendue : l'image retarde, l'échantillonnage arrondit. */
@@ -62,6 +63,8 @@ export const SOUND_CHECK_DEFAULTS = {
   /** Nuances des notes confirmées ; microtiming seulement sur activation (clavier dessiné). */
   refineVelocities: true,
   refineTiming: false,
+  /** Raccorder uniquement les quasi-contacts corroborés à l'image et au son. */
+  refineLinks: false,
   durationMinMatches: 8,
   durationOnsetTolerance: 0.05,
   durationMaxExtension: 0.25,
@@ -132,11 +135,15 @@ function refineNoteDurations(image, matches, options, report) {
     if (!Number.isFinite(n.end) || n.end <= n.start) continue;
     if (Math.abs(s.start - n.start - shift) > options.durationOnsetTolerance) continue;
     const heardDuration = s.end - s.start;
+    const visualDuration = (n.imageEnd ?? n.end) - (n.imageStart ?? n.start);
+    // Une vraie tenue longue, vue ET entendue, ne doit pas subir les plafonds
+    // réservés aux notes incertaines lors du nettoyage et du rejeu.
+    if (Math.abs(heardDuration - visualDuration) <= options.durationOnsetTolerance) n.durationConfirmed = true;
     if (heardDuration > options.durationMaxSound) continue;
     const next = nextStarts.get(n);
-    const end = round2(Math.min(n.start + heardDuration, n.end + options.durationMaxExtension,
-      Number.isFinite(next) ? next - 0.01 : Infinity));
-    if (end <= n.end + 0.01) continue;
+    const end = round3(Math.min(n.start + heardDuration, n.end + options.durationMaxExtension,
+      Number.isFinite(next) ? next - 0.001 : Infinity));
+    if (end <= n.end + 0.001) continue;
     n.imageEnd ??= n.end;
     n.end = end;
     n.durationSource = 'sound';
@@ -266,6 +273,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
     globalShift: 0, octaveInferred: 0, studied: image.length, sampled: false,
     durationExtended: 0, durationAlignment: null,
     velocityMeasured: 0, timingRefined: 0, performanceAlignment: null,
+    phraseLinked: 0,
   };
   if (!sound.length) { report.reason = 'no-sound'; return { notes: image, report }; }
   if (!image.length) { report.reason = 'no-image'; return { notes: image, report }; }
@@ -386,7 +394,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
     if (kind === 'gap') report.addedGap += 1; else report.addedSlide += 1;
   }
 
-  const aligned = (o.refineVelocities || o.refineTiming) && refineExpression(image, matches, o, report);
+  const aligned = (o.refineVelocities || o.refineTiming || o.refineLinks) && refineExpression(image, matches, o, report);
   if (o.refineTiming && aligned) {
     // Les notes ajoutées venaient déjà du son : elles doivent partager la même
     // horloge que les touches recoupées, au lieu d'arriver un décalage trop tard.
@@ -400,6 +408,15 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
   }
   if (o.refineDurations) refineNoteDurations(image, matches, o, report);
   const notes = [...image, ...added].sort((a, b) => a.start - b.start || a.midi - b.midi);
+  if (o.refineLinks && aligned) {
+    const heard = new Map(aligned.pairs.map(([i, s]) => [image[i], s]));
+    for (const [n, link] of sourcePhraseLinks(notes, heard)) {
+      n.preLinkEnd = n.end;
+      n.end = link.end;
+      n.phraseLink = link;
+      report.phraseLinked++;
+    }
+  }
   return { notes, report };
 }
 
@@ -419,5 +436,6 @@ export function soundCheckSentence(report) {
   if (report.durationExtended) parts.push(`${report.durationExtended} durées brèves complétées d'après le son`);
   if (report.velocityMeasured) parts.push(`${report.velocityMeasured} nuances relevées note par note dans le son`);
   if (report.timingRefined) parts.push(`${report.timingRefined} attaques affinées d'après le son`);
+  if (report.phraseLinked) parts.push(`${report.phraseLinked} raccords de phrase ajustés d'après l'image et le son`);
   return `${parts.join(', ')}.`;
 }

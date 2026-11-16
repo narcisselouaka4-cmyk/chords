@@ -29,7 +29,7 @@ import { labelNotes } from './chord-labeling.js';
 /** Touches d'un piano. */
 export const PIANO_LOW = 21;
 export const PIANO_HIGH = 108;
-/** Une note relevée dure 4 s au plus (le relevé au son prolonge souvent les notes). */
+/** Notes incertaines : 4 s au plus (le relevé au son prolonge souvent les notes). */
 export const MAX_NOTE_SECONDS = 4;
 /** Notes attaquées ensemble (un accord) : ±50 ms. */
 export const ATTACK_WINDOW = 0.05;
@@ -117,7 +117,7 @@ function pianoNotes(notes) {
 }
 
 /**
- * Les notes d'un piano, triées, de durée bornée (4 s au plus) ; une note s'arrête quand la
+ * Les notes d'un piano, triées, de durée bornée (4 s sauf tenue corroborée) ; une note s'arrête quand la
  * même touche est rejouée. Nouvelles notes (les notes reçues ne sont pas modifiées).
  */
 function boundNotes(notes) {
@@ -128,8 +128,8 @@ function boundNotes(notes) {
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const n = list[i];
     const next = nextSame.get(n.midi);
-    let end = Math.min(n.end, n.start + MAX_NOTE_SECONDS);
-    if (next !== undefined && next < end) end = Math.max(n.start + 0.03, next - 0.01);
+    let end = n.durationConfirmed ? n.end : Math.min(n.end, n.start + MAX_NOTE_SECONDS);
+    if (next !== undefined && next < end) end = Math.max(n.start + 0.03, next - (n.durationConfirmed || n.durationSource === 'sound' ? 0.001 : 0.01));
     n.end = Math.round(end * 1000) / 1000;
     nextSame.set(n.midi, n.start);
   }
@@ -285,7 +285,7 @@ export function withoutReadingArtifacts(analysis, { source = '' } = {}) {
 
 /**
  * Des notes possibles pour un pianiste à deux mains.
- * Toutes sources : touches 21 à 108 ; 4 s au plus ; une note s'arrête quand la même touche
+ * Toutes sources : touches 21 à 108 ; 4 s au plus sauf tenue corroborée ; une note s'arrête quand la même touche
  * est rejouée ; ni bloc de 6 touches voisines, ni attaque de plus de 10 notes
  * (readingArtifacts). Notes du son seulement : notes fantômes écartées ; une attaque de
  * 4 demi-tons collés écartée ; jamais plus de 10 notes ensemble, ni 4 demi-tons collés qui

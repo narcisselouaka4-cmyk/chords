@@ -205,7 +205,7 @@ export function transposeChordLabel(label, semitones) {
 
 // [Claude] — 2026-10-03 — Le rejeu d'un passage « vrillait » vers la fin (vidéo de
 // Narcisse) : chaque note durait jusqu'à la fin du passage + 1 s, et les notes s'empilaient
-// (un amas de 12 notes à la fin). Désormais une note dure 2,5 s au plus et s'arrête quand
+// (un amas de 12 notes à la fin). Une note incertaine dure 2,5 s au plus et s'arrête quand
 // la même touche est rejouée ; jamais plus de 10 notes ensemble (deux mains).
 // Puis, ses essais sur « Amazing Grace » (9:57 → 10:57) : « il joue comme s'il n'avait pas
 // de pédale, le jeu devient saccadé ». Les notes lues à l'image durent le temps de la
@@ -496,15 +496,15 @@ export function passageExample(notes, { start, end, hand = null, semitones = 0, 
   if (!picked.length) return null;
   const shift = Math.max(-12, Math.min(12, Math.round(semitones || 0)));
 
-  // Durées : 2,5 s au plus, jusqu'à la prochaine attaque de la même touche, et pas
-  // au-delà d'une demi-seconde après la fin du passage.
+  // Durées incertaines : 2,5 s au plus. Une tenue corroborée image + son garde
+  // sa longueur ; toutes s'arrêtent avant la refrappe et la fin du passage + 0,5 s.
   const nextSame = new Map();
   const ends = new Array(picked.length);
   for (let i = picked.length - 1; i >= 0; i -= 1) {
     const n = picked[i];
-    let until = Math.min(Number.isFinite(n.end) ? n.end : n.start + 0.25, n.start + REPLAY_NOTE_SECONDS, to + 0.5);
+    let until = Math.min(Number.isFinite(n.end) ? n.end : n.start + 0.25, n.durationConfirmed ? Infinity : n.start + REPLAY_NOTE_SECONDS, to + 0.5);
     const next = nextSame.get(n.midi);
-    if (next !== undefined) until = Math.min(until, next - 0.01);
+    if (next !== undefined) until = Math.min(until, next - (n.durationConfirmed || n.durationSource === 'sound' ? 0.001 : 0.01));
     ends[i] = Math.max(n.start + SHORTEST_NOTE, until);
     nextSame.set(n.midi, n.start);
   }

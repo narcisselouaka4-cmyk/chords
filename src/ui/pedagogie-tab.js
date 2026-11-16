@@ -1665,6 +1665,7 @@ async function runReading(path) {
           ...(sampled ? { spans: windowsToSpans(windows) } : {}),
           refineDurations: built.source === 'video',
           refineTiming: built.source === 'video',
+          refineLinks: built.source === 'video',
         });
         built.soundCheck = merged.report;
         if (merged.report.reliable) {

@@ -63,7 +63,9 @@ export const MEMORY_VERSION = 1;
 //       après le seul rechargement de l'interface. Durées brèves recoupées au son.
 //  10 : [Codex] — 2026-11-16 — Nuances individuelles et microtiming recoupés
 //       au son ; le volume global ne remplace plus les vélocités transcrites.
-export const READING_REVISION = 10;
+//  11 : [Codex] — 2026-11-16 — Quasi-contacts de phrase corroborés image/son,
+//       précision des fins à la milliseconde, vraies tenues longues préservées.
+export const READING_REVISION = 11;
 /** Version du lecteur d'images chargé dans le processus principal Electron. */
 export const IMAGE_READER_REVISION = 1;
 
