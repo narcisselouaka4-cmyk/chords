@@ -187,5 +187,53 @@ const heard = () => Array.from({ length: 10 }, (_, i) => snd(60 + (i % 5) * 2, 1
     repeated.report.durationExtended === 10 && repeated.notes.slice(0, -1).every((n, i) => n.end < repeated.notes[i + 1].start));
 }
 
+{
+  // Une horloge commune + de vrais petits écarts d'attaque, indépendants de la
+  // force et de la hauteur. Le pianiste joue ici la basse plus fort que le dessus.
+  const image = Array.from({ length: 12 }, (_, i) => img(48 + i % 3 * 12, 1 + i * 0.3, 1.08 + i * 0.3));
+  const audio = image.map((n, i) => snd(n.midi, n.start + 0.13 + (i % 3 - 1) * 0.015,
+    n.start + 0.21 + (i % 3 - 1) * 0.015, 100 - i % 3 * 25));
+  const input = JSON.stringify(image);
+  const r = reconcileWithSound(image, audio, { refineTiming: true, refineDurations: true });
+  check('Expression : chaque force entendue est copiée individuellement',
+    r.report.velocityMeasured === 12 && r.notes.every((n, i) => n.velocity === audio[i].velocity / 127 && n.velocitySource === 'sound'));
+  check('Microtiming : horloge globale soustraite, petits écarts mesurés conservés',
+    r.report.timingRefined === 8 && r.notes.every((n, i) => Math.abs(n.start - (audio[i].onset - 0.13)) < 0.001));
+  check('Microtiming : durée brève conservée, pas de legato ajouté',
+    r.notes.every((n) => Math.abs(n.end - n.start - 0.08) < 0.001));
+  check('Microtiming : original traçable et entrées intactes',
+    JSON.stringify(image) === input && r.notes.filter((n) => n.timingSource).every((n, i) => Number.isFinite(n.imageStart) && Number.isFinite(n.imageEnd)));
+  const noTiming = reconcileWithSound(image, audio);
+  check('Sans activation : attaques visuelles conservées, nuances recoupées',
+    noTiming.report.timingRefined === 0 && noTiming.report.velocityMeasured === 12 && noTiming.notes.every((n, i) => n.start === image[i].start));
+  const noVelocity = reconcileWithSound(image, audio, { refineVelocities: false });
+  check('Sans activation des nuances : aucune force inventée', noVelocity.notes.every((n) => n.velocity === undefined));
+  const noValue = reconcileWithSound(image, audio.map(({ velocity, ...n }) => n));
+  check('Une vélocité absente du son ne devient pas une mesure', noValue.report.velocityMeasured === 0 && noValue.notes.every((n) => n.velocitySource === undefined));
+  const unstable = reconcileWithSound(image, audio.map((n, i) => {
+    const onset = image[i].start + (i % 2 ? 0.22 : -0.1);
+    return { ...n, onset, offset: onset + 0.08 };
+  }), { refineTiming: true });
+  check('Horloges instables : ni nuance individuelle ni microtiming ne sont transférés',
+    unstable.report.velocityMeasured === 0 && unstable.report.timingRefined === 0);
+  const outlier = reconcileWithSound(image, audio.map((n, i) => i === 5 ? { ...n, onset: n.onset + 0.09 } : n), { refineTiming: true });
+  check('Une attaque trop éloignée du décalage commun garde son image',
+    outlier.notes[5].start === image[5].start && outlier.notes[5].velocity === undefined);
+  const partial = reconcileWithSound(image, audio.slice(0, 8), { spans: [{ start: 0, end: 3.2 }], refineTiming: true });
+  check('Hors des extraits : aucune nuance ni attaque supposée',
+    partial.notes.filter((n) => n.start >= 3.2).every((n) => !n.velocitySource && !n.timingSource));
+  const gap = reconcileWithSound(image, [...audio, snd(80, 8.13, 8.33, 93)], { refineTiming: true });
+  const added = gap.notes.find((n) => n.from === 'son');
+  check('Une note ajoutée au son partage l’horloge des notes vues, avec sa nuance exacte',
+    added?.start === 8 && added.end === 8.2 && added.soundStart === 8.13 && added.velocity === 93 / 127);
+  const repeated = image.map((n, i) => img(60, 1 + i * 0.2, 1.08 + i * 0.2));
+  const reread = reconcileWithSound(repeated, repeated.map((n, i) => {
+    const onset = n.start + 0.13 + (i % 3 - 1) * 0.015;
+    return snd(60, onset, onset + 0.3);
+  }), { refineTiming: true, refineDurations: true });
+  check('Microtiming et tenue combinés : le relâchement précède toujours la refrappe suivante',
+    reread.notes.slice(0, -1).every((n, i) => n.end < reread.notes[i + 1].start));
+}
+
 console.log(`\n${pass} réussis, ${fail} échoués`);
 if (fail) process.exit(1);

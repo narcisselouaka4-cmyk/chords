@@ -70,5 +70,34 @@ check('Rejeu : dans chaque accord, la note du dessus est la plus forte de la mai
   [0, 1, 2, 3].every((t) => { const rh = at(t).filter((e) => e.note >= 60); const top = rh.reduce((a, e) => (e.note > a.note ? e : a)); return rh.every((e) => e === top || e.velocity < top.velocity); }));
 check(`Rejeu : plus de force unique (${new Set(ons.map((e) => e.velocity)).size} forces différentes pour ${ons.length} attaques)`, new Set(ons.map((e) => e.velocity)).size >= 8);
 
+// Le volume global ne doit ni remplacer les nuances individuelles ni empêcher
+// de compléter celles des notes hors des extraits audio transcrits.
+const individual = [
+  { midi: 48, start: 0, end: 0.2, velocity: 0.8, velocitySource: 'sound' },
+  { midi: 64, start: 0, end: 0.2, velocity: 0.2, velocitySource: 'sound' },
+  { midi: 72, start: 0, end: 0.2, velocity: 0.55, velocitySource: 'sound' },
+];
+const protectedNotes = withMeasuredVelocity(individual, loudness);
+check('Nuances individuelles : aucune réécriture par le volume global', protectedNotes === individual);
+const exactDynamics = shapeDynamics(individual, { light: new Set(individual) });
+check('Nuances individuelles : ni dessus renforcé ni approche atténuée ni hasard',
+  individual.every((n) => exactDynamics.get(n) === n.velocity));
+const mixed = withMeasuredVelocity([...fromSound.slice(0, -1), notes.at(-1)], loudness);
+check('Recoupement partiel : les nuances connues restent, les manquantes sont complétées',
+  mixed.slice(0, -1).every((n, i) => n === fromSound[i]) && mixed.at(-1).velocitySource === 'loudness');
+const flatMeasured = individual.map((n) => ({ ...n, velocity: 0.5 }));
+check('Une force individuelle uniforme mesurée reste uniforme',
+  withMeasuredVelocity(flatMeasured, loudness) === flatMeasured
+  && [...shapeDynamics(flatMeasured).values()].every((v) => v === 0.5));
+const delayed = velocitiesFromLoudness(notes, { hop, db: [...new Array(20).fill(-60), ...db] }, { offset: 0.2 });
+check('Volume de repli : le décalage image/son est pris en compte',
+  notes.every((n) => delayed.get(n) === measured.get(n)));
+const faithful = passageExample(individual, { start: 0, end: 1, pedals: [] });
+check('Rejeu : les vélocités individuelles parviennent intactes au lecteur, même sous 0,3',
+  faithful.events.filter((e) => e.type === 'noteOn').every((e) => e.velocity === individual.find((n) => n.midi === e.note).velocity));
+check('Rejeu : les nuances ne modifient ni les durées ni les silences ni la pédale',
+  faithful.events.filter((e) => e.type === 'noteOff').every((e) => e.time === 0.2)
+  && !faithful.events.some((e) => e.type === 'sustain'));
+
 console.log(`\n=== Résultat : ${passed}/${passed + failed} contrôles passés ===`);
 if (failed) process.exit(1);

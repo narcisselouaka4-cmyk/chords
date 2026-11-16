@@ -10,7 +10,7 @@
 // coupée) ou un glissando mal vu restaient donc dans le relevé.
 //
 // Maintenant : la transcription du son (piano-transcriber.py : hauteur exacte, début, fin, force)
-// sert de SECONDE LECTURE INDÉPENDANTE, et corrige l'image dans trois cas, jamais au-delà :
+// sert de SECONDE LECTURE INDÉPENDANTE, et recoupe l'image dans ces cas :
 //   1. OCTAVE — une note vue à l'image n'est pas entendue à cette hauteur, mais la même note est
 //      entendue à une, deux octaves d'écart au même instant : on prend la hauteur entendue.
 //      (Cas typique : clavier dessiné mal calé → toutes les notes décalées d'une octave.)
@@ -20,6 +20,8 @@
 //      les notes vues (l'image en saute au rythme de ses images) sont ajoutées.
 //   4. DURÉE (clavier dessiné, sur activation) — une touche éteinte trop tôt peut durer jusqu'à
 //      la fin entendue, si les horloges concordent ; extension bornée, aucune attaque déplacée.
+//   5. EXPRESSION — nuances individuelles des notes confirmées ; sur activation, petits écarts
+//      d'attaque mesurés autour de l'horloge commune, sans quantification ni hasard.
 // Tout le reste est laissé tel quel : une note entendue sans équivalent à l'image, au milieu d'un
 // accord, peut être une résonance ou un autre instrument — elle est comptée, pas ajoutée.
 //
@@ -57,6 +59,9 @@ export const SOUND_CHECK_DEFAULTS = {
   runMinEvents: 3,
   /** Recouper les fins brèves du clavier dessiné, sans modifier ses attaques. */
   refineDurations: false,
+  /** Nuances des notes confirmées ; microtiming seulement sur activation (clavier dessiné). */
+  refineVelocities: true,
+  refineTiming: false,
   durationMinMatches: 8,
   durationOnsetTolerance: 0.05,
   durationMaxExtension: 0.25,
@@ -64,8 +69,47 @@ export const SOUND_CHECK_DEFAULTS = {
 };
 
 const round2 = (x) => Math.round(x * 100) / 100;
+const round3 = (x) => Math.round(x * 1000) / 1000;
 const pc = (midi) => ((midi % 12) + 12) % 12;
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+
+/** Une correspondance de hauteur ne suffit pas : les attaques doivent aussi
+ * partager une horloge stable. Les paires éloignées de cette horloge restent
+ * purement visuelles (notamment les refrappes rapides ambiguës).
+ */
+function alignedMatches(image, matches, options) {
+  const pairs = [...matches].filter(([i, s]) => image[i].midi === s.midi);
+  if (pairs.length < options.durationMinMatches) return null;
+  const shift = median(pairs.map(([i, s]) => s.start - image[i].start));
+  const deviations = pairs.map(([i, s]) => Math.abs(s.start - image[i].start - shift));
+  if (median(deviations) > options.durationOnsetTolerance / 2) return null;
+  return { shift, pairs: pairs.filter(([i, s]) => Math.abs(s.start - image[i].start - shift) <= options.durationOnsetTolerance) };
+}
+
+function refineExpression(image, matches, options, report) {
+  const aligned = alignedMatches(image, matches, options);
+  if (!aligned) return;
+  report.performanceAlignment = round3(aligned.shift);
+  for (const [i, s] of aligned.pairs) {
+    const n = image[i];
+    if (options.refineVelocities && s.velocitySource === 'sound') {
+      n.velocity = s.velocity;
+      n.velocitySource = 'sound';
+      report.velocityMeasured++;
+    }
+    if (!options.refineTiming) continue;
+    const start = Math.max(0, round3(s.start - aligned.shift));
+    const delta = start - n.start;
+    if (Math.abs(delta) < 0.001) continue;
+    n.imageStart ??= n.start;
+    n.imageEnd ??= n.end;
+    n.start = start;
+    n.end = round3(n.end + delta);
+    n.timingSource = 'sound';
+    report.timingRefined++;
+  }
+  return aligned;
+}
 
 /** Certaines animations éteignent la touche avant la fin entendue. La durée
  * du son ne complète l'image que si ses attaques présentent un décalage stable.
@@ -73,11 +117,9 @@ const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.l
  * déborde jamais sur la refrappe suivante de la même touche.
  */
 function refineNoteDurations(image, matches, options, report) {
-  const pairs = [...matches].filter(([i, s]) => image[i].midi === s.midi);
-  if (pairs.length < options.durationMinMatches) return;
-  const shift = median(pairs.map(([i, s]) => s.start - image[i].start));
-  const deviations = pairs.map(([i, s]) => Math.abs(s.start - image[i].start - shift));
-  if (median(deviations) > options.durationOnsetTolerance / 2) return;
+  const aligned = alignedMatches(image, matches, options);
+  if (!aligned) return;
+  const { pairs, shift } = aligned;
   report.durationAlignment = round2(shift);
   const nextSame = new Map();
   const nextStarts = new Map();
@@ -116,6 +158,7 @@ export function normalizeSoundNotes(list, options = {}) {
         start,
         end: Number.isFinite(endRaw) && endRaw > start ? endRaw : start + 0.25,
         velocity: Number.isFinite(v) ? (v > 1 ? v / 127 : v) : 0.6,
+        ...(Number.isFinite(n.velocity) && v > 0 && v <= 127 ? { velocitySource: 'sound' } : {}),
       };
     })
     .filter((n) => n.midi >= 21 && n.midi <= 108 && n.end - n.start >= o.minDuration && n.velocity >= o.minVelocity)
@@ -222,6 +265,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
     confirmed: 0, octaveFixed: 0, addedGap: 0, addedSlide: 0, heardOnly: 0, unsupported: 0,
     globalShift: 0, octaveInferred: 0, studied: image.length, sampled: false,
     durationExtended: 0, durationAlignment: null,
+    velocityMeasured: 0, timingRefined: 0, performanceAlignment: null,
   };
   if (!sound.length) { report.reason = 'no-sound'; return { notes: image, report }; }
   if (!image.length) { report.reason = 'no-image'; return { notes: image, report }; }
@@ -334,13 +378,26 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
       start: round2(s.start),
       end: round2(s.end),
       hand,
-      velocity: round2(s.velocity),
+      velocity: s.velocity,
+      ...(s.velocitySource ? { velocitySource: s.velocitySource } : {}),
       from: 'son',
       kind,
     });
     if (kind === 'gap') report.addedGap += 1; else report.addedSlide += 1;
   }
 
+  const aligned = (o.refineVelocities || o.refineTiming) && refineExpression(image, matches, o, report);
+  if (o.refineTiming && aligned) {
+    // Les notes ajoutées venaient déjà du son : elles doivent partager la même
+    // horloge que les touches recoupées, au lieu d'arriver un décalage trop tard.
+    for (const n of added) {
+      n.soundStart = n.start;
+      n.soundEnd = n.end;
+      n.start = Math.max(0, round3(n.start - aligned.shift));
+      n.end = Math.max(n.start + o.minDuration, round3(n.end - aligned.shift));
+      n.timingSource = 'sound';
+    }
+  }
   if (o.refineDurations) refineNoteDurations(image, matches, o, report);
   const notes = [...image, ...added].sort((a, b) => a.start - b.start || a.midi - b.midi);
   return { notes, report };
@@ -360,5 +417,7 @@ export function soundCheckSentence(report) {
   if (report.addedGap) parts.push(`${report.addedGap} note${report.addedGap > 1 ? 's' : ''} ajoutée${report.addedGap > 1 ? 's' : ''} là où l'image ne voyait rien`);
   if (report.addedSlide) parts.push(`${report.addedSlide} note${report.addedSlide > 1 ? 's' : ''} ajoutée${report.addedSlide > 1 ? 's' : ''} dans des glissandos`);
   if (report.durationExtended) parts.push(`${report.durationExtended} durées brèves complétées d'après le son`);
+  if (report.velocityMeasured) parts.push(`${report.velocityMeasured} nuances relevées note par note dans le son`);
+  if (report.timingRefined) parts.push(`${report.timingRefined} attaques affinées d'après le son`);
   return `${parts.join(', ')}.`;
 }

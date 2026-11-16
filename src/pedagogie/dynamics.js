@@ -10,7 +10,7 @@
 //      niveau atteint juste après (IPC pedagogie:loudness, dB toutes les 10 ms) dit si l'accord
 //      a été plaqué fort ou effleuré. Le niveau est rapporté au passage (du plus doux au plus
 //      fort du morceau), pas à une échelle absolue : chaque vidéo a son propre volume.
-//   2. RÈGLES DE PIANISTE — `shapeDynamics`, appliquées à toutes les notes, mesurées ou non :
+//   2. RÈGLES DE PIANISTE — `shapeDynamics`, pour les nuances non relevées note par note :
 //      dans un accord, la note du dessus chante et les voix intérieures s'effacent ; la basse
 //      reste ferme ; les notes d'approche (grace notes) et les notes d'un run sont plus légères ;
 //      une note seule (une ligne) un peu sous un accord plaqué ; et une variation de quelques
@@ -18,8 +18,9 @@
 //      Sans mesure (une analyse enregistrée avant ce changement), ces règles seules donnent le
 //      relief.
 //
-// Module PUR, testé par test-dynamics.js. Vélocités entre 0 et 1 (copilot-demo.js les borne
-// à 0,3 au moins à la lecture).
+// Les vélocités individuelles transcrites au son sont prioritaires : ni le volume global,
+// ni les règles de voicing, ni une variation pseudo-aléatoire ne doivent les réécrire.
+// Module PUR, testé par test-dynamics.js. Vélocités entre 0 et 1.
 
 /** Notes attaquées ensemble (un accord), en s. */
 const TOGETHER = 0.06;
@@ -68,10 +69,11 @@ function quantile(sorted, q) {
  * Vélocité mesurée de chaque attaque, d'après le volume du son.
  * @param {{midi: number, start: number}[]} notes
  * @param {{hop: number, db: number[]}|null} loudness - IPC pedagogie:loudness
+ * @param {{offset?: number}} [options] - décalage stable son moins image (secondes)
  * @returns {Map<object, number>} note → vélocité (0..1) ; vide si la mesure n'a pas de sens
  *   (pas de son, ou un volume trop uniforme pour distinguer quoi que ce soit)
  */
-export function velocitiesFromLoudness(notes, loudness) {
+export function velocitiesFromLoudness(notes, loudness, { offset = 0 } = {}) {
   const out = new Map();
   const hop = Number(loudness?.hop);
   const db = loudness?.db;
@@ -79,7 +81,7 @@ export function velocitiesFromLoudness(notes, loudness) {
   const valid = (notes || []).filter((n) => Number.isFinite(n?.start) && Number.isFinite(n?.midi));
   const groups = attackGroups(valid);
   const peaks = groups.map((g) => {
-    const t = g[0].start;
+    const t = g[0].start + offset;
     const a = clamp(Math.floor((t - PEAK_BEFORE) / hop), 0, db.length - 1);
     const b = clamp(Math.ceil((t + PEAK_AFTER) / hop), 0, db.length - 1);
     let peak = -Infinity;
@@ -113,7 +115,7 @@ function humanize(n) {
  * @param {{midi: number, start: number, hand?: string, velocity?: number}[]} notes
  * @param {{light?: Set<object>, measured?: Map<object, number>}} [options]
  *   - light : notes jouées plus légèrement (notes d'approche et de run : approachNotes)
- *   - measured : vélocités mesurées (velocitiesFromLoudness), prioritaires sur n.velocity
+ *   - measured : volume des attaques (velocitiesFromLoudness), sauf vélocité individuelle au son
  * @returns {Map<object, number>}
  */
 export function shapeDynamics(notes, { light = new Set(), measured = new Map() } = {}) {
@@ -125,6 +127,10 @@ export function shapeDynamics(notes, { light = new Set(), measured = new Map() }
     const top = byPitch[byPitch.length - 1];
     const bass = byPitch[0];
     for (const n of g) {
+      if (n.velocitySource === 'sound' && Number.isFinite(n.velocity)) {
+        out.set(n, clamp(n.velocity, 1 / 127, 1));
+        continue;
+      }
       const known = measured.get(n) ?? (Number.isFinite(n.velocity) ? n.velocity : null);
       let v = known ?? (chord ? BASE_CHORD : BASE_SINGLE);
       if (g.length >= 2) {
@@ -141,21 +147,26 @@ export function shapeDynamics(notes, { light = new Set(), measured = new Map() }
 }
 
 /**
- * Les notes avec une vélocité mesurée au son, quand elles n'en ont pas déjà une qui varie
- * (relevé au son : la vélocité du modèle de transcription est gardée).
+ * Complète les nuances manquantes avec le volume global. Une vélocité individuelle
+ * transcrite au son est conservée, même uniforme et même sur un relevé partiel.
  * @param {object[]} notes - notes du prof
  * @param {{hop: number, db: number[]}|null} loudness
  * @returns {object[]} les mêmes notes, complétées (nouveaux objets si une vélocité est posée)
  */
-export function withMeasuredVelocity(notes, loudness) {
+export function withMeasuredVelocity(notes, loudness, { offset = 0 } = {}) {
   const list = notes || [];
   const known = list.map((n) => n.velocity).filter(Number.isFinite);
-  if (known.length >= list.length * 0.8 && known.length > 1) {
+  let keepLegacy = false;
+  if (known.length > 1) {
     const mean = known.reduce((a, b) => a + b, 0) / known.length;
     const spread = Math.sqrt(known.reduce((a, b) => a + (b - mean) ** 2, 0) / known.length);
-    if (spread >= 0.03) return list; // déjà nuancées (relevé au son)
+    keepLegacy = spread >= 0.03; // anciens relevés nuancés, sans provenance
   }
-  const measured = velocitiesFromLoudness(list, loudness);
+  const needsMeasure = (n) => !(Number.isFinite(n.velocity)
+    && (n.velocitySource === 'sound' || n.from === 'son' || (keepLegacy && !n.velocitySource)));
+  if (!list.some(needsMeasure)) return list;
+  const measured = velocitiesFromLoudness(list, loudness, { offset });
   if (!measured.size) return list;
-  return list.map((n) => (measured.has(n) ? { ...n, velocity: measured.get(n) } : n));
+  return list.map((n) => (needsMeasure(n) && measured.has(n)
+    ? { ...n, velocity: measured.get(n), velocitySource: 'loudness' } : n));
 }

@@ -73,7 +73,7 @@ export function eventsFromTranscription(list) {
       start: round2(n.onset),
       end: round2(Number.isFinite(n.offset) && n.offset > n.onset ? n.offset : n.onset + 0.25),
       hand: handOf(n.hand),
-      ...(Number.isFinite(n.velocity) ? { velocity: n.velocity > 1 ? n.velocity / 127 : n.velocity } : {}),
+      ...(Number.isFinite(n.velocity) ? { velocity: n.velocity > 1 ? n.velocity / 127 : n.velocity, velocitySource: 'sound' } : {}),
     }))
     .sort((a, b) => a.start - b.start || a.midi - b.midi);
 }
@@ -609,9 +609,8 @@ export function passageExample(notes, { start, end, hand = null, semitones = 0, 
   const approach = pieces.length ? light : new Set();
   if (approach.size) pieces = pedalAfterApproaches(timed, approach, pieces);
   // [Claude] — 2026-10-09 — La force de chaque note (dynamics.js) : mesurée au son quand
-  // l'analyse l'a relevée (n.velocity), avec les règles de pianiste (dessus d'accord qui
-  // chante, voix intérieures plus douces, notes d'approche et de run plus légères). Avant :
-  // 0,72 pour presque toutes les notes.
+  // l'analyse l'a relevée note par note, sans modifier ses accents. Les règles
+  // de pianiste ne complètent que les nuances non relevées individuellement.
   const dynamics = shapeDynamics(picked, { light });
   const pedalEvents = [];
   for (const { down, up } of pieces) {
@@ -626,6 +625,7 @@ export function passageExample(notes, { start, end, hand = null, semitones = 0, 
     // Tenue au doigt pendant que la pédale change ; sans la pédale, elle s'arrête à sa vraie fin.
     ...(heldMs > endMs ? { holdMs: heldMs - endMs } : {}),
     velocity: dynamics.get(n) ?? n.velocity ?? 0.72,
+    velocitySource: n.velocitySource,
     hand: n.hand === 'lh' ? 'LH' : 'RH',
   })), {
     kind: 'tutorial',

@@ -1664,6 +1664,7 @@ async function runReading(path) {
         const merged = reconcileWithSound(built.noteEvents, piano.notes, {
           ...(sampled ? { spans: windowsToSpans(windows) } : {}),
           refineDurations: built.source === 'video',
+          refineTiming: built.source === 'video',
         });
         built.soundCheck = merged.report;
         if (merged.report.reliable) {
@@ -1692,7 +1693,9 @@ async function runReading(path) {
     if (api.pedagogie?.loudness && built.noteEvents?.length) {
       step('Force des attaques (au son)…');
       const loud = await api.pedagogie.loudness(path).catch(() => null);
-      if (loud?.ok) built.noteEvents = withMeasuredVelocity(built.noteEvents, loud);
+      if (loud?.ok) built.noteEvents = withMeasuredVelocity(built.noteEvents, loud, {
+        offset: built.soundCheck?.performanceAlignment ?? 0,
+      });
     }
     job.narrationView = alignNarration(narration.segments, built.segments);
 

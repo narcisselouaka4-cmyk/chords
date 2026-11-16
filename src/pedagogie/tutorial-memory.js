@@ -61,7 +61,9 @@ export const MEMORY_VERSION = 1;
 //   9 : [Codex] — 2026-11-15 — Le moteur Electron atteste sa propre version :
 //       un ancien processus principal ne doit pas produire un cache « à jour »
 //       après le seul rechargement de l'interface. Durées brèves recoupées au son.
-export const READING_REVISION = 9;
+//  10 : [Codex] — 2026-11-16 — Nuances individuelles et microtiming recoupés
+//       au son ; le volume global ne remplace plus les vélocités transcrites.
+export const READING_REVISION = 10;
 /** Version du lecteur d'images chargé dans le processus principal Electron. */
 export const IMAGE_READER_REVISION = 1;
 

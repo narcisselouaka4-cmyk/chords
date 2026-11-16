@@ -66,6 +66,8 @@ check('cache marqué récent sans version du lecteur : relu',
   unpackAnalysis({ ...drawnNew, analysis: { ...drawnNew.analysis, imageReaderRevision: undefined } }, STAT) === null);
 check('cache rev 8 fabriqué avec l’ancien moteur : relu',
   unpackAnalysis({ ...drawnNew, analysis: { ...drawnNew.analysis, readingRevision: 8, imageReaderRevision: undefined } }, STAT) === null);
+check('cache rev 9 avec volume global et attaques visuelles : relu pour les nuances',
+  unpackAnalysis({ ...drawnNew, analysis: { ...drawnNew.analysis, readingRevision: 9 } }, STAT) === null);
 check('relevé V2N : gardé (lecture inchangée)', unpackAnalysis(packed, STAT) !== null && !staleImageReading({ source: 'v2n', notesSource: 'image (V2N)' }));
 // [Claude] — 2026-10-14 — Relevé au son faute de clavier reconnu : relu une fois (révision 3), puis gardé.
 check('relevé au son d\'avant la révision 3 : relu (son clavier peut être reconnu)', staleImageReading({ source: 'audio' }) && !staleImageReading({ source: 'audio', readingRevision: READING_REVISION }));
