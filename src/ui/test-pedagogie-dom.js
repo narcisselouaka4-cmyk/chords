@@ -282,7 +282,7 @@ check('Plus de raccourci vers l\'onglet Copilote',
 check('Les styles du Copilote valent aussi dans le panneau (même spécificité)',
   practiceCss.includes(':is(#practice-view-copilot, #pedagogie-copilot-panel) .copilot-input')
   && readText('src/ui/refonte/astra-bridge.css').includes(':is(#practice-view-copilot, #pedagogie-copilot-panel) .copilot-example-text'));
-check('Le Copilote sait où en est la vidéo (le passage « ici »), affiché en lecture seule dans son en-tête',
+check('Le Copilote reçoit le moment ; son en-tête garde une description en lecture seule',
   tabCode.includes('momentContext(') && html.includes('id="pedagogie-moment-range"') && !html.includes('id="pedagogie-moment-length"'));
 check('Poser une question met la vidéo en pause ; un moment cité place la vidéo',
   tabCode.includes("'copilot-input') pauseVideo()") && tabCode.includes("'pedagogie-seek'")
@@ -426,10 +426,13 @@ check('Un tuto trop long, ou une analyse qui n\'aboutit pas, est dit (et « Rela
 // 10 bis. [Claude] — 2026-10-03 — Retour aux cartes (Narcisse : « une fois qu'on a choisi
 // un tutoriel, on n'a pas d'option qui permette d'en changer »)
 // ---------------------------------------------------------------------------
-check('« ← Mes tutoriels » remplace le tiroir : caché sur l\'accueil, montré quand un tuto est ouvert',
-  /<button[^>]*id="pedagogie-back-btn"[^>]*hidden/.test(html)
-  && /els\.backBtn\?\.addEventListener\('click', \(\) => \{ closeTutorial\(\); \}\)/.test(tabCode)
-  && /if \(els\.backBtn\) els\.backBtn\.hidden = !hasTutorial;/.test(tabCode));
+check('Une seule entrée Tutoriels dans la sous-navigation, plus de bande ni retour aux cartes',
+  !html.includes('id="pedagogie-back-btn"')
+  && html.indexOf('id="pedagogie-library-btn"') < html.indexOf('id="practice-body"')
+  && /id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"/.test(html)
+  && html.includes('<span>Tutoriels ·</span>')
+  && !/<div class="tr-view-heading">/.test(html.slice(html.indexOf('id="practice-view-pedagogie"'), html.indexOf('id="pedagogie-home"')))
+  && tabCode.includes('title.textContent = hasTutorial ? tutorialTitle(selectedPath)'));
 check('Le tiroir « Bibliothèque » (recherche, filtre, renommer, supprimer) remplace le dossier ; pas de liste « Mes tutoriels »',
   html.includes('id="pedagogie-library-drawer"') && html.includes('id="pedagogie-library-list"') && html.includes('data-astra-open="pedagogie-library-drawer"')
   && !html.includes('pedagogie-track-list') && !tabCode.includes('els.trackList')
@@ -452,6 +455,7 @@ check('Plus de sélecteur « Style » : la demande part en « auto », le style 
   && /const styledProgression\s*=\s*\(call,\s*askedText\)\s*=>/.test(stripComments(readText('src/pedagogie/copilot-client.js')))
   // La ligne de la case : « Qu'en penses-tu ? », la dictée, puis le bouton d'envoi.
   && /<div class="tr-composer-tools">[\s\S]*?id="copilot-review-btn"[\s\S]*?id="copilot-mic-btn"[\s\S]*?<button class="copilot-send-btn"/.test(html));
+
 
 // ---------------------------------------------------------------------------
 // 11. [Claude] — 2026-10-03 — Lot 6 : outils de travail
@@ -793,3 +797,27 @@ check('La tonalité annoncée par le prof l\'emporte encore, sur la structure du
   && /keyCoverage\(candidate, tokens\) >= keyCoverage\(measured, tokens\)/.test(tabCode));
 // [Claude] — 2026-10-16 — Ce que le prof annonce (tonalité, degrés, ses mots) remonte à l'écran et au
 // Copilote : le guide disait « 4 → 1 » quand le tuto dit « from the chord I to the chord V ».
+
+// Proposition A : chaque contrôle retiré possède son remplacement explicite.
+check('La plage et sa durée vivent sur la barre seule ; le Copilote décrit son contexte',
+  timelineCode.includes('durationText(r.end - r.start)')
+  && timelineCode.includes(' · ')
+  && tabCode.includes('els.regionChip.hidden = true;')
+  && tabCode.includes('els.regionChip.hidden = false;')
+  && tabCode.includes("win?.chosen ? 'Regarde le passage choisi sous la vidéo' : 'Suit la vidéo'")
+  && tabCode.includes('momentContext('));
+check('Deux icônes distinctes, avec libellés accessibles mis à jour',
+  /id="pedagogie-video-size"[^>]*aria-label="Agrandir la vidéo"[^>]*>[\s\S]*?⤢/.test(html)
+  && /id="pedagogie-copilot-size"[\s\S]*?aria-label="Élargir le Copilote"[^>]*>[\s\S]*?⇔/.test(html)
+  && tabCode.includes("els.sizeBtn.setAttribute('aria-label', els.sizeBtn.title)"));
+check('Les actions secondaires vivent dans un menu avec navigation clavier et retour du focus',
+  /id="pedagogie-options-btn"[^>]*aria-label="Plus d'options"[^>]*aria-haspopup="menu"/.test(html)
+  && /id="pedagogie-options-menu" role="menu"[\s\S]*?role="menuitem"[^>]*id="pedagogie-calibrate-btn"[\s\S]*?role="menuitem"[^>]*id="pedagogie-redo-btn"/.test(html)
+  && tabCode.includes("['ArrowDown', 'ArrowUp']") && tabCode.includes("event.key === 'Escape'")
+  && tabCode.includes("if (!event.target.closest('.pedago-options')) closeOptions()")
+  && tabCode.includes('optionsButton.focus({ preventScroll: true })')
+  && tabCode.includes('v2nState?.available && selectedPath && (needsKeyboard || getV2nCorners(selectedPath))'));
+check('Les quatre actions du tutoriel sont dans l’accueil vide, via les actions existantes',
+  /function renderTutorialWelcome\(\)[\s\S]*?renderActionChips\(TUTORIAL_QUICK_ACTIONS\)/.test(copilotTabCode)
+  && copilotTabCode.includes('toggleChooser(action.chooser,event.currentTarget) : prepareAction(message)')
+  && !html.includes('id="copilot-quick-actions"'));

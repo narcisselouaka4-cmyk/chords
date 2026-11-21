@@ -193,6 +193,11 @@
             <button class="practice-mode-btn" type="button" role="tab" aria-selected="false" data-view="exercise" title="Ouvrir Exercices"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg><span>Exercices</span><span class="practice-exercise-progress tr-points" id="exercise-collapsed-progress" style="display: none;"></span><span class="tr-active-underline" aria-hidden="true"></span></button>
           </nav>
           <div class="tr-session-tools practice-subnav-actions">
+            <div class="pedago-subnav-actions" id="pedagogie-subnav-actions">
+              <span id="pedagogie-title" class="pedago-subnav-title"></span>
+              <button class="tr-button tr-library-trigger" type="button" id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 6H3M16 12H3M13 18H3"/><path d="M21 6v12a2 2 0 0 1-2 2"/></svg><span>Tutoriels ·</span><span class="tr-count" id="pedagogie-library-count">0</span></button>
+              <button class="tr-button tr-primary panel-action" id="pedagogie-import-btn" type="button"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>Importer</button>
+            </div>
             <!-- [Claude] — 2026-10-02 — Un clic reconnecte le clavier (comme le débrancher et le rebrancher). -->
             <button class="tr-midi-connection practice-midi-status" id="practice-midi-status" type="button" title="Cliquer pour reconnecter le clavier MIDI">
               <span class="tr-status-dot practice-midi-status-dot" id="practice-midi-status-dot"></span>
@@ -976,19 +981,7 @@
              pilotait dans src/ui/pedagogie-tab.js.
              Tous les autres identifiants lus par pedagogie-tab.js sont conservés. -->
         <div class="tr-view practice-pedagogie" id="practice-view-pedagogie" style="display: none;">
-          <div class="tr-view-heading">
-            <!-- [Claude] — 2026-10-13 — Plus de titre ni de sous-titre (idem Sessions MIDI). -->
-            <div class="tr-heading-actions">
-              <!-- [Claude] — 2026-10-03 — Narcisse : « une fois qu'on a choisi un tutoriel, on n'a
-                   pas d'option qui permette d'en changer ». À la place du tiroir « Mes tutoriels »,
-                   un retour aux cartes, visible quand un tuto est ouvert. -->
-              <!-- [Claude] — 2026-10-13 — La bibliothèque de Pédagogie IA (comme Sessions MIDI, le Studio
-                   et l'Analyse) : un tiroir, plus de dossier à choisir. -->
-              <button class="tr-button tr-library-trigger" type="button" id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 6H3M16 12H3M13 18H3"/><path d="M21 6v12a2 2 0 0 1-2 2"/></svg><span>Bibliothèque</span><span class="tr-count" id="pedagogie-library-count">0</span></button>
-              <button class="tr-button pedago-back-btn" type="button" id="pedagogie-back-btn" hidden title="Revenir à tes tutoriels"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>Mes tutoriels</button>
-              <button class="tr-button tr-primary panel-action" id="pedagogie-import-btn" type="button"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>Importer une vidéo</button>
-            </div>
-          </div>
+
 
           <!-- [Claude] — 2026-10-03 — Pédagogie IA refaite avec Narcisse : la vidéo du prof à
                gauche, le Copilote à droite (« pourquoi ne pas intégrer directement Copilot IA
@@ -1064,11 +1057,7 @@
                   <section class="pedagogie-card is-video" id="pedagogie-video-card" style="display: none;">
                     <video class="pedagogie-video-player" id="pedagogie-video-player" preload="metadata" playsinline></video>
                   </section>
-                  <button type="button" class="pedago-video-size" id="pedagogie-video-size" aria-label="Agrandir la vidéo" aria-pressed="false" aria-controls="pedagogie-video-frame" title="Agrandir la vidéo">
-                    <svg class="is-grow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-                    <svg class="is-shrink" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
-                    <span>Agrandir</span>
-                  </button>
+                  <button type="button" class="pedago-video-size" id="pedagogie-video-size" aria-label="Agrandir la vidéo" aria-pressed="false" aria-controls="pedagogie-video-frame" title="Agrandir la vidéo"><span aria-hidden="true">⤢</span></button>
 
                   <div class="tr-video-topline">
                     <span><svg class="tr-i" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>TUTORIEL</span>
@@ -1113,11 +1102,13 @@
                        ou sur les temps de la vidéo (components/metronome-menu.js). -->
                   <div class="pedago-metronome" id="pedagogie-metronome" role="group" aria-label="Métronome"></div>
                   <span class="pedago-tools-spacer"></span>
-                  <!-- [Claude] — 2026-09-25 — Calibration d'un vrai clavier filmé (V2N) : visible
-                       seulement quand elle sert (V2N installé, pas de clavier dessiné reconnu). -->
-                  <button type="button" class="tr-text-button pedagogie-secondary-btn" id="pedagogie-calibrate-btn" hidden title="Cliquez ensuite les 4 coins du clavier sur la vidéo : l'application lira les touches à l'image">Calibrer le clavier</button>
-                  <!-- [Claude] — 2026-10-03 — L'analyse d'un tuto est gardée : la refaire est un choix. -->
-                  <button type="button" class="tr-text-button pedagogie-secondary-btn" id="pedagogie-redo-btn" hidden title="Relire toute la vidéo et refaire l'analyse de ce que joue le prof">Refaire l'analyse</button>
+                  <div class="pedago-options">
+                    <button type="button" id="pedagogie-options-btn" aria-label="Plus d'options" title="Plus d'options" aria-haspopup="menu" aria-expanded="false" aria-controls="pedagogie-options-menu">⋯</button>
+                    <div id="pedagogie-options-menu" role="menu" aria-label="Options du tutoriel" hidden>
+                      <button type="button" role="menuitem" class="tr-text-button pedagogie-secondary-btn" id="pedagogie-calibrate-btn" hidden title="Cliquez ensuite les 4 coins du clavier sur la vidéo : l'application lira les touches à l'image">Calibrer</button>
+                      <button type="button" role="menuitem" class="tr-text-button pedagogie-secondary-btn" id="pedagogie-redo-btn" hidden title="Relire toute la vidéo et refaire l'analyse de ce que joue le prof">Refaire l'analyse</button>
+                    </div>
+                  </div>
                 </div>
 
                 <div class="pedagogie-status" id="pedagogie-status" style="display: none;"></div>
@@ -1137,16 +1128,11 @@
               <header class="pedago-copilot-head">
                 <small class="pedago-copilot-name" id="pedagogie-copilot-name" hidden></small>
                 <div class="pedago-moment" id="pedagogie-moment" hidden>
-                  <span class="pedago-moment-label">Passage</span>
                   <strong class="pedago-moment-range" id="pedagogie-moment-range"></strong>
                 </div>
                 <!-- [Claude] — 2026-10-03 — Agrandir / Réduire d'un clic (la poignée fait de même). -->
                 <button type="button" class="pedago-copilot-size" id="pedagogie-copilot-size" aria-pressed="false" aria-controls="pedagogie-copilot-panel"
-                        title="Agrandir le Copilote (la vidéo rétrécit)">
-                  <svg class="tr-i is-grow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
-                  <svg class="tr-i is-shrink" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg>
-                  <span class="pedago-copilot-size-label">Agrandir</span>
-                </button>
+                        title="Élargir le Copilote" aria-label="Élargir le Copilote"><span aria-hidden="true">⇔</span></button>
               </header>
               <p class="pedago-copilot-notice" id="pedagogie-copilot-notice" hidden></p>
               <!-- [Claude] — 2026-10-16 — Le « Guide du tuto » est retiré (Narcisse : « je ne vois aucune

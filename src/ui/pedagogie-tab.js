@@ -1046,14 +1046,6 @@ function hideTimelineTip(remember) {
   if (remember) { try { localStorage.setItem(TIP_KEY, '1'); } catch (_) { /* stockage indisponible */ } }
 }
 
-/** [Claude] — 2026-10-04 — Une durée, dite comme on la lit : « 26 s », « 1 min 05 », « 10 min ». */
-function durationText(seconds) {
-  const total = Math.max(0, Math.round(Number(seconds) || 0));
-  const m = Math.floor(total / 60);
-  const sec = total % 60;
-  if (!m) return `${sec} s`;
-  return sec ? `${m} min ${String(sec).padStart(2, '0')}` : `${m} min`;
-}
 
 /**
  * [Claude] — 2026-10-14 — La barre du passage : les étapes du tuto, la région du Copilote, la tête
@@ -1078,11 +1070,12 @@ function renderPassageBar() {
     els.regionChip.dataset.key = chipKey;
     els.regionChip.textContent = '';
     if (passage) {
-      els.regionChip.append('Le Copilote regarde ', el('strong', { text: `${clock(passage.start)} → ${clock(passage.end)}` }), ` (${durationText(passage.end - passage.start)})`);
+      els.regionChip.hidden = true;
       els.regionChip.classList.remove('is-new');
       void els.regionChip.offsetWidth;
       els.regionChip.classList.add('is-new');
     } else {
+      els.regionChip.hidden = false;
       els.regionChip.append(el('span', { className: 'is-follow', text: `Le Copilote suit la vidéo (les ${FOLLOW_SECONDS} dernières secondes)` }));
     }
   }
@@ -1133,8 +1126,8 @@ function setCopilotShare(share, { save = true } = {}) {
   if (els.sizeBtn) {
     const wide = isWide(copilotShare);
     els.sizeBtn.setAttribute('aria-pressed', String(wide));
-    els.sizeBtn.title = wide ? 'Réduire le Copilote (la vidéo grandit)' : 'Agrandir le Copilote (la vidéo rétrécit)';
-    if (els.sizeLabel) els.sizeLabel.textContent = wide ? 'Réduire' : 'Agrandir';
+    els.sizeBtn.title = wide ? 'Réduire le Copilote' : 'Élargir le Copilote';
+    els.sizeBtn.setAttribute('aria-label', els.sizeBtn.title);
   }
   if (save) {
     try { localStorage.setItem(COPILOT_WIDTH_KEY, String(copilotShare)); } catch (_) { /* stockage indisponible */ }
@@ -1814,8 +1807,11 @@ function render() {
   const hasTutorial = Boolean(selectedPath);
   if (els.home) els.home.hidden = hasTutorial;
   if (els.split) els.split.hidden = !hasTutorial;
-  // [Claude] — 2026-10-03 — « ← Mes tutoriels » : seulement quand un tuto est ouvert.
-  if (els.backBtn) els.backBtn.hidden = !hasTutorial;
+  const title = document.getElementById('pedagogie-title');
+  if (title) {
+    title.textContent = hasTutorial ? tutorialTitle(selectedPath) : '';
+    title.title = title.textContent;
+  }
   renderHome();
   // [Claude] — 2026-10-03 — Tant que le tuto n'est pas analysé, l'écran d'attente le couvre
   // (pas de Copilote) ; analysé, la vidéo est prête et le Copilote s'ouvre.
@@ -2054,7 +2050,7 @@ function updateMoment() {
   if (!selectedPath) return;
   const win = currentWindow();
   if (els.momentRange) {
-    els.momentRange.textContent = win ? `${clock(win.start)} → ${clock(win.end)}` : 'lance la vidéo';
+    els.momentRange.textContent = win?.chosen ? 'Regarde le passage choisi sous la vidéo' : 'Suit la vidéo';
     els.momentRange.title = win
       ? (win.chosen ? 'Le passage que tu as choisi sous la vidéo : c\'est celui dont tu parles au Copilote.' : `Les ${FOLLOW_SECONDS} dernières secondes de la vidéo : « ici », « ce qu'il vient de faire ». Choisis un passage sous la vidéo pour le fixer.`)
       : '';
@@ -2220,7 +2216,6 @@ export function initPedagogieTab() {
   els.homeTitle = document.getElementById('pedagogie-home-title');
   els.homeText = document.getElementById('pedagogie-home-text');
   els.homeImportBtn = document.getElementById('pedagogie-home-import-btn');
-  els.backBtn = document.getElementById('pedagogie-back-btn');
   els.homeGrid = document.getElementById('pedagogie-home-grid');
   els.speed = document.getElementById('pedagogie-speed');
   els.metronome = document.getElementById('pedagogie-metronome');
@@ -2263,7 +2258,6 @@ export function initPedagogieTab() {
   els.momentRange = document.getElementById('pedagogie-moment-range');
 
   els.importBtn?.addEventListener('click', () => { importVideo(); });
-  els.backBtn?.addEventListener('click', () => { closeTutorial(); });
   els.homeImportBtn?.addEventListener('click', () => { importVideo(); });
   els.librarySearch?.addEventListener('input', () => { libraryQuery = els.librarySearch.value; renderLibraryDrawer(); });
   els.libraryFilters?.addEventListener('click', (e) => {
@@ -2278,6 +2272,46 @@ export function initPedagogieTab() {
     renderLibraryDrawer();
   });
   els.readingRetry?.addEventListener('click', () => { analyzeSelected(); });
+  const optionsButton = document.getElementById('pedagogie-options-btn');
+  const optionsMenu = document.getElementById('pedagogie-options-menu');
+  const menuItems = () => [...optionsMenu.querySelectorAll('[role="menuitem"]')].filter((item) => !item.hidden && !item.disabled);
+  const closeOptions = () => {
+    if (optionsMenu.hidden) return;
+    optionsMenu.hidden = true;
+    optionsButton.setAttribute('aria-expanded', 'false');
+    optionsButton.focus({ preventScroll: true });
+  };
+  const openOptions = (last = false) => {
+    optionsMenu.hidden = false;
+    optionsButton.setAttribute('aria-expanded', 'true');
+    const items = menuItems();
+    (last ? items.at(-1) : items[0])?.focus();
+  };
+  optionsButton.addEventListener('click', () => optionsMenu.hidden ? openOptions() : closeOptions());
+  optionsButton.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    openOptions(event.key === 'ArrowUp');
+  });
+  optionsMenu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeOptions();
+    } else if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      const items = menuItems();
+      const index = items.indexOf(document.activeElement);
+      items[(index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+    } else if (event.key === 'Tab') closeOptions();
+  });
+  optionsMenu.addEventListener('click', (event) => {
+    if (event.target.closest('[role="menuitem"]')) closeOptions();
+  });
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.pedago-options')) closeOptions();
+  });
+  document.addEventListener('app-switch-training-view', closeOptions);
   els.redoBtn?.addEventListener('click', () => { analyzeSelected(); });
   // [Refonte Astra 12/09] — Le bouton « Calibrer le clavier (V2N) » avait été
   // retiré de l'écran. [Claude] — 2026-09-25 — Il revient, mais seulement quand

@@ -877,3 +877,48 @@
 .pedago-ready-toast span { color: var(--tr-accent); font-size: 11.5px; }
 :root[data-theme='light'] .pedago-ready-toast { background: #ffffff; color: #1d1b22; border-color: #7c5fd6; box-shadow: 0 12px 32px rgba(40, 30, 70, 0.18); }
 :root[data-theme='light'] .pedago-ready-toast span { color: #6a4fc7; }
+
+/* Proposition A : actions dans la navigation, uniquement en Pédagogie IA. */
+#pedagogie-subnav-actions { display: none; }
+#practice-tab[data-training-view="pedagogie"] #pedagogie-subnav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#practice-tab[data-training-view="pedagogie"] .practice-subnav-actions { min-width: 0; }
+.pedago-subnav-title {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--tr-muted);
+}
+#practice-view-pedagogie .pedago-video-size,
+#pedagogie-copilot-panel .pedago-copilot-size { width: 30px; height: 30px; padding: 0; justify-content: center; flex-shrink: 0; font-size: 20px; }
+#pedagogie-copilot-panel .pedago-moment { flex: 1; min-width: 0; }
+#pedagogie-copilot-panel .pedago-moment-range { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#practice-view-pedagogie .pedago-options { position: relative; }
+#pedagogie-options-btn { width: 32px; height: 30px; border: 1px solid var(--tr-border); border-radius: 6px; background: var(--tr-surface); color: var(--tr-text); font-size: 22px; cursor: pointer; }
+#pedagogie-options-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid var(--tr-border);
+  border-radius: 8px;
+  background: var(--tr-surface);
+  box-shadow: 0 8px 24px #0004;
+}
+#pedagogie-options-menu [role="menuitem"] { display: block; width: 100%; padding: 9px 12px; text-align: left; }
+#pedagogie-options-menu [hidden] { display: none; }
+#pedagogie-options-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: -2px; }
+.copilot-tutorial-welcome .copilot-message-actions { justify-content: center; flex-wrap: wrap; }
+@media (max-width: 1500px) {
+  #practice-tab[data-training-view="pedagogie"] #practice-midi-status-text { display: none; }
+  #practice-tab[data-training-view="pedagogie"] .pedago-subnav-title { max-width: 120px; }
+  #practice-tab[data-training-view="pedagogie"] #pedagogie-subnav-actions .tr-button { padding: 6px 8px; }
+}

@@ -34,6 +34,16 @@ function node(tag, className, attrs = {}) {
   return el;
 }
 
+/** [Claude] — 2026-10-04 — Une durée, dite comme on la lit : « 26 s », « 1 min 05 », « 10 min ». */
+function durationText(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  if (!m) return `${sec} s`;
+  return sec ? `${m} min ${String(sec).padStart(2, '0')}` : `${m} min`;
+}
+
+
 /**
  * @param {object} options
  * @param {(t: number) => void} options.onSeek - un clic sur la barre
@@ -88,7 +98,7 @@ export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, 
     if (r) {
       region.style.left = `${pct(r.start)}%`;
       region.style.width = `${Math.max(0.4, pct(r.end) - pct(r.start))}%`;
-      regionLabel.textContent = `${clock(r.start)} → ${clock(r.end)}`;
+      regionLabel.textContent = `${clock(r.start)} → ${clock(r.end)} · ${durationText(r.end - r.start)}`;
       // Près d'un bord, l'étiquette se cale sur la région au lieu de déborder.
       const middle = (pct(r.start) + pct(r.end)) / 2;
       region.classList.toggle('is-near-start', middle < 8);

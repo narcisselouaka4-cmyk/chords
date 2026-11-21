@@ -40,7 +40,7 @@ import { transferTargets } from './copilot-client.js';
 import { applyTutorialPassage } from './tutorial-transfer.js';
 import { transposeChordLabel } from './teacher-notes.js';
 import {
-  TUTORIAL_KEYS, TRANSFER_KINDS, TUTORIAL_PROGRESSIONS,
+  TUTORIAL_KEYS, TRANSFER_KINDS, TUTORIAL_PROGRESSIONS, TUTORIAL_QUICK_ACTIONS,
   hisProgression, compatibleProgressions,
   otherKeyQuestion, applyQuestion, keyIdFrom, keyLabel,
 } from './tutorial-questions.js';
@@ -254,7 +254,7 @@ function sendFromChooser() {
 function closeChooser({ restore = true } = {}) {
   els.chooser?.remove();
   els.chooser = null;
-  els.quickActions?.querySelectorAll('.copilot-chip[data-chooser]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  chooserTrigger?.setAttribute('aria-expanded', 'false');
   if (restore && chooserDraft !== null && els.input) {
     els.input.value = chooserDraft;
     autoGrowInput();
@@ -500,6 +500,10 @@ function renderActionChips(actions) {
       title: message,
       onClick: (event) => action.chooser ? toggleChooser(action.chooser,event.currentTarget) : prepareAction(message),
     });
+    if (action.chooser) {
+      btn.dataset.chooser = action.chooser;
+      btn.setAttribute('aria-expanded', 'false');
+    }
     btn.innerHTML = ICON_SPARKLE;
     btn.appendChild(el('span', { text: action.label || message }));
     container.appendChild(btn);
@@ -573,6 +577,7 @@ function renderTutorialWelcome() {
     el('h2', { text: 'Une question sur ce passage ?' }),
     // [Claude] — 2026-10-14 — Plus court, et dit où se choisit le passage : la barre sous la vidéo.
     el('p', { text: 'Je regarde le passage que tu choisis sur la barre, sous la vidéo. Pose ta question, ou choisis une étiquette.' }),
+    renderActionChips(TUTORIAL_QUICK_ACTIONS),
     // Dans Pédagogie IA, le Copilote est à côté de la vidéo : son encart dit déjà ce qu'il sait.
     ...(document.getElementById('practice-view-copilot')?.contains(els.messages) ? [contextNoteNode()] : []),
   ]);

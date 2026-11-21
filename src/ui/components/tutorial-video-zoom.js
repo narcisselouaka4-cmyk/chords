@@ -4,7 +4,6 @@
  */
 export function bindTutorialVideoZoom({ root, frame, column, button }) {
   let expanded = false;
-  const label = button.querySelector('span');
 
   function close({ focus = false } = {}) {
     if (!expanded) return;
@@ -13,7 +12,6 @@ export function bindTutorialVideoZoom({ root, frame, column, button }) {
     button.setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-label', 'Agrandir la vidéo');
     button.title = 'Agrandir la vidéo';
-    label.textContent = 'Agrandir';
     if (focus) button.focus({ preventScroll: true });
   }
 
@@ -38,8 +36,7 @@ export function bindTutorialVideoZoom({ root, frame, column, button }) {
     frame.classList.add('is-enlarged');
     button.setAttribute('aria-pressed', 'true');
     button.setAttribute('aria-label', 'Réduire la vidéo');
-    button.title = 'Réduire la vidéo (Échap)';
-    label.textContent = 'Réduire';
+    button.title = 'Réduire la vidéo';
     place();
   });
   document.addEventListener('keydown', (event) => {
