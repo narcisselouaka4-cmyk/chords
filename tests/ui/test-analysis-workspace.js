@@ -1,13 +1,12 @@
 // [OpenCode] — 2026-08-08 — Lot D : clarifier et compacter l'interface
 // d'analyse. Exécutable avec : node tests/ui/test-analysis-workspace.js
 // Node seul, aucun navigateur ni dépendance : les comportements réels sont
-// testés via les modules purs (frHandLabel, génération du clavier) et les
+// testés via les modules purs (génération du clavier) et les
 // structures HTML/CSS finales du workspace d'analyse.
 
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { frHandLabel } from '../../src/ui/voicing-preview.js';
 import { generateKeyboard } from '../../src/ui/keyboard-svg.js';
 import { noteNameToMidi } from '../../src/chord-engine/intervals.js';
 
@@ -90,26 +89,21 @@ runTest('Défilement horizontal propre réservé au clavier', () => {
   assertTrue(pageRule.includes('overflow: hidden'), 'la page ne doit pas créer de scroll horizontal global');
 });
 
-// 5. Sous-onglet « Vue d’ensemble » au lieu de « Analyse ».
-runTest('Le sous-onglet affiche « Vue d’ensemble »', () => {
-  const tabsBlock = indexHtml.split('id="analyzer-section-tabs"')[1].split('</div>')[0];
-  assertTrue(tabsBlock.includes('data-section="analysis"'), 'le tab data-section analysis est conservé');
-  assertTrue(tabsBlock.includes('>Vue d\'ensemble<'), 'l’intitulé affiché doit être « Vue d’ensemble »');
-  assertTrue(!tabsBlock.includes('>Analyse<'), 'le tab ne doit plus s’intituler « Analyse »');
-  const reharmView = readSource('src/main.js');
-  assertTrue(true, 'maintenance du plan d’analyse conservée');
-  void reharmView;
+// 5. Sous-onglets de l'Analyse : seuls « Grille d’accords » et « Corriger » restent.
+runTest('Les sous-onglets sont Grille d’accords et Corriger', () => {
+  const tabsBlock = indexHtml.split('id="analyzer-section-tabs"')[1].split('</nav>')[0];
+  const sections = [...tabsBlock.matchAll(/data-section="([^"]+)"/g)].map((m) => m[1]);
+  assertEqual(sections.join(','), 'grid,corriger', 'sous-onglets attendus :');
+  assertTrue(tabsBlock.includes('Grille d’accords'), 'l’intitulé « Grille d’accords » doit être affiché');
+  assertTrue(!tabsBlock.includes('Vue d\'ensemble') && !tabsBlock.includes('Vue d’ensemble'), 'Vue d’ensemble est retiré');
 });
 
-// 6. Séparation claire entre réharmonisation réelle (à venir) et démonstration.
-runTest('Réharmonisation : séparation morceau réel / démonstration', () => {
-  assertTrue(indexHtml.includes('Réharmoniser ce morceau'), 'la section « Réharmoniser ce morceau » doit exister');
-  assertTrue(indexHtml.includes('sera disponible prochainement'), 'le statut « à venir » doit être visible');
-  assertTrue(indexHtml.includes('Démonstration du moteur'), 'la section « Démonstration du moteur » doit exister');
-  assertTrue(indexHtml.includes('mélodie d\'exemple indépendante'), 'la mention d\'indépendance du fichier chargé doit être présente');
-  assertTrue(indexHtml.includes('Lancer la démonstration'), 'le bouton de démonstration doit être présent');
-  assertTrue(!indexHtml.includes('id="analyzer-reharm-style"'), 'le sélecteur de style obsolète doit être supprimé');
-  assertTrue(!indexHtml.includes('Bientôt disponible'), 'le badge « Bientôt disponible » obsolète doit être supprimé');
+// 6. Réharmonisation et Masterclass ont quitté l'Analyse.
+runTest('Réharmonisation et Masterclass sont retirées', () => {
+  assertTrue(!indexHtml.includes('analyzer-reharm-run'), 'le bouton de réharmonisation doit être retiré');
+  assertTrue(!indexHtml.includes('analyzer-masterclass-run'), 'le bouton Masterclass doit être retiré');
+  assertTrue(!indexHtml.includes('data-section="masterclass"'), 'le panneau Masterclass doit être retiré');
+  assertTrue(!indexHtml.includes('data-section="reharm"'), 'le panneau Réharmonisation doit être retiré');
 });
 
 // 7. Message compact des futurs outils — la grande grille a disparu.
@@ -120,14 +114,10 @@ runTest('Zone « Outils » remplacée par le message compact', () => {
   assertTrue(!indexHtml.includes('Écoute isolée des accords détectés'), 'les cartes « à venir » détaillées doivent avoir disparu');
 });
 
-// 8. Traductions visibles : Fermer (bouton voicing Close), MG, MD.
-runTest('Traductions Fermer / MG / MD', () => {
-  assertEqual(frHandLabel('LH'), 'MG');
-  assertEqual(frHandLabel('RH'), 'MD');
-  assertEqual(frHandLabel('autre'), 'autre');
-  const voicingBlock = indexHtml.split('id="analyzer-voicing-style-selector"')[1].split('</button>')[0];
-  assertTrue(voicingBlock.includes('Fermer'), 'le sélecteur doit afficher « Fermer » au lieu de « Close »');
-  assertTrue(!voicingBlock.includes('>Close<'), 'le bouton « Close » ne doit plus apparaître dans le sélecteur');
+// 8. L'aperçu de voicing (Fermer / MG / MD) a été retiré avec la Vue d'ensemble.
+runTest('Aperçu de voicing retiré', () => {
+  assertTrue(!indexHtml.includes('analyzer-voicing-style-selector'), 'le sélecteur de voicing doit être retiré');
+  assertTrue(!fs.existsSync(join(root, 'src/ui/voicing-preview.js')), 'voicing-preview.js doit être supprimé');
 });
 
 // 9. Aucun contrôle fonctionnel existant supprimé.
@@ -143,12 +133,9 @@ runTest('Les contrôles fonctionnels existants restent présents', () => {
     'id="analyzer-export-midi-btn"',
     'id="analyzer-export-json-btn"',
     'id="analyzer-copy-text-btn"',
-    'id="analyzer-reharm-run"',
-    'id="analyzer-masterclass-run"',
     'id="analyzer-section-tabs"',
-    'data-section="chords"',
-    'data-section="masterclass"',
-    'data-section="tools"',
+    'data-section="grid"',
+    'data-section="corriger"',
     'id="chord-display"',
     'id="keyboard-panel"',
     'id="note-start" value="C0"',
