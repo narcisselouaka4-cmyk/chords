@@ -922,3 +922,86 @@
   #practice-tab[data-training-view="pedagogie"] .pedago-subnav-title { max-width: 120px; }
   #practice-tab[data-training-view="pedagogie"] #pedagogie-subnav-actions .tr-button { padding: 6px 8px; }
 }
+
+/* Un seul étage de commandes, qui revient à la ligne sur les fenêtres étroites. */
+#practice-view-pedagogie .pedago-passage-row:has(#pedagogie-region-chip[hidden]) { display: none; }
+#practice-view-pedagogie .pedago-transport { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+#practice-view-pedagogie .pedago-transport button { border: 1px solid var(--tr-border); border-radius: 6px; padding: 5px 8px; color: var(--tr-text); background: var(--tr-surface); cursor: pointer; white-space: nowrap; }
+#pedagogie-transport-modes { display: inline-flex; gap: 2px; }
+#pedagogie-transport-modes[hidden] { display: none; }
+#pedagogie-transport-modes [aria-pressed="true"] { color: var(--tr-accent); background: var(--tr-accent-soft); }
+#pedagogie-transport-time { font: 11px var(--tr-mono); white-space: nowrap; }
+#pedagogie-transport-volume { width: 65px; accent-color: var(--tr-accent); }
+#practice-view-pedagogie .pedago-tools .pedago-passage-actions { margin-left: 0; }
+#pedagogie-copilot-panel [data-tutorial-replay="true"] .copilot-example-transport,
+#pedagogie-copilot-panel [data-tutorial-replay="true"] .copilot-example-hands { display: none !important; }
+@media (max-width: 1500px) {
+  #practice-view-pedagogie .pedago-transport { flex-basis: 100%; }
+}
+
+/* Le papier occupe sa place dans la vue : ni le clavier ni la saisie ne sont recouverts. */
+.pedagogie-score-panel { flex: 0 0 260px; min-height: 0; overflow: auto; width: 100%; background: #fffdf8; color: #242424; border-top: 1px solid #cfc8b9; border-radius: 8px; }
+.pedagogie-score-panel .copilot-score-sheet { overflow-x: auto; background: #fffdf8; }
+.pedagogie-score-panel .copilot-score-body { padding: 8px 12px; }
+.copilot-score-toolbar, .copilot-score-align { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.copilot-score-align[hidden] { display: none; }
+.copilot-score-toolbar button { padding: 4px 8px; border: 1px solid #cfc8b9; border-radius: 5px; background: #fffdf8; color: #242424; cursor: pointer; }
+.copilot-score-toolbar { margin-bottom: 6px; }
+@media (max-height: 850px) { .pedagogie-score-panel { flex-basis: 210px; } }
+#practice-view-pedagogie #pedagogie-transport-modes [aria-pressed="true"] { color: var(--tr-accent); background: var(--tr-accent-soft); border-color: var(--tr-accent); }
+.copilot-score-alignment-status { font-size: 12px; color: #514b40; }
+/* Avec la partition ouverte, l'image cède la hauteur nécessaire aux commandes. */
+#practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-stage > .tr-cinema-shell { min-height: 140px; }
+@media (max-height: 850px) {
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .passage-timeline-track { height: 28px; }
+  .pedagogie-score-panel { flex-basis: 210px; }
+}
+.copilot-example-replay-meta, .pedagogie-replay-link { display: none; }
+#pedagogie-copilot-panel [data-tutorial-replay="true"] .copilot-example-replay-meta { display: block; }
+#pedagogie-copilot-panel [data-tutorial-replay="true"] .pedagogie-replay-link { display: inline-block; }
+#pedagogie-copilot-panel [data-tutorial-replay="true"] .copilot-example-text > small:not(.copilot-example-replay-meta) { display: none; }
+/* Le petit bloc garde son entrée d'agrandissement ; le calage et l'export vivent dans le panneau. */
+.copilot-score .copilot-score-toolbar > :not(:first-child) { display: none; }
+
+/* Sur une fenêtre basse, le papier et les commandes se compactent avant l'image. */
+@media (max-width: 1500px) and (max-height: 850px) {
+  #practice-view-pedagogie > .pedagogie-score-panel { flex-basis: 200px; }
+  #practice-view-pedagogie > .pedagogie-score-panel .copilot-score-body { padding: 6px 8px; }
+  #practice-view-pedagogie > .pedagogie-score-panel .copilot-score-toolbar { gap: 4px; }
+  #practice-view-pedagogie > .pedagogie-score-panel .copilot-score-toolbar button { padding: 4px 6px; font-size: 11px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-stage { gap: 4px; }
+  :root[data-skin] #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-under { padding: 6px 10px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-passage { position: relative; gap: 2px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-timeline-mount { padding-top: 18px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .passage-timeline-track { height: 16px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-passage-row { position: absolute; top: 0; left: 0; right: 0; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-region-chip { font-size: 10px; line-height: 16px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-timeline-tip { display: none; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-tools { gap: 4px 8px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-transport { gap: 4px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-transport button { padding: 3px 6px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-under > .pedagogie-video-actions {
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+}
+@media (max-width: 1500px) and (max-height: 850px) {
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-stage > .tr-cinema-shell { min-height: 142px; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) #pedagogie-video-frame { min-height: 0; height: 100%; }
+  #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-tools button {
+    box-sizing: border-box;
+    min-height: 24px;
+    height: 24px;
+    padding: 3px 6px;
+    font-size: 11px;
+    line-height: 16px;
+  }
+  #practice-view-pedagogie > .pedagogie-score-panel .copilot-score-toolbar { margin-bottom: 4px; }
+}
+@media (max-width: 1500px) and (max-height: 850px) {
+  :root[data-skin] #practice-view-pedagogie:has(> .pedagogie-score-panel) .pedago-under > #pedagogie-video-actions {
+    margin-top: 2px;
+    padding-top: 2px;
+    row-gap: 4px;
+  }
+}

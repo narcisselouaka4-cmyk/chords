@@ -3,7 +3,7 @@ import {samePlayingSource} from './personal-source.js';
 import {PROPOSAL_DIVERSITY} from './proposal-diversity.js';
 import {PROPOSAL_POLICY} from './proposal-policy.js';
 import {renderProposalChordGrid,refreshProposalChordGrids} from './proposal-chord-grid.js';
-import {renderProposalScore,refreshProposalScores} from './proposal-score-view.js';
+import {renderProposalScore,refreshProposalScores,closeProposalScorePanel} from './proposal-score-view.js';
 import {mountMemoryPanel} from './memory-panel.js';
 import {conversationSourceForTurn} from './copilot-memory.js';
 import {harmonyBriefLines} from './harmony-brief.js';
@@ -726,22 +726,28 @@ function renderExampleCard(msg) {
   }
   const example = msg.toolResult.example;
   const id = exampleIdOf(msg);
+  const linked = currentMode === 'tutorial' && videoTimeAt(example, 0) !== null;
+  if (linked) queueMicrotask(() => document.dispatchEvent(new CustomEvent('pedagogie-replay-available', { detail: { id, example, path: currentTutorialPath } })));
   const playing = playingExampleId === id;
-  const card = el('div', { className: `tr-chat-demos copilot-example${playing ? ' is-playing' : ''}`, 'data-example-id': id });
+  const card = el('div', { className: `tr-chat-demos copilot-example${playing ? ' is-playing' : ''}`, 'data-example-id': id, 'data-tutorial-replay': linked ? 'true' : 'false' });
   const button = el('button', {
     className: 'copilot-example-play',
     type: 'button',
     'aria-pressed': playing ? 'true' : 'false',
-    onClick: () => toggleExample(msg),
+    onClick: () => {
+      if (linked && card.closest('#pedagogie-copilot-panel')) document.dispatchEvent(new CustomEvent('pedagogie-replay-play', { detail: { id, example, path: currentTutorialPath } }));
+      else toggleExample(msg);
+    },
   });
   button.innerHTML = playing ? ICON_STOP : ICON_PLAY;
-  button.appendChild(el('span', { text: playing ? 'Arrêter' : 'Écouter l\'exemple' }));
+  button.appendChild(el('span', { text: linked && document.getElementById('practice-tab')?.dataset.trainingView === 'pedagogie' ? 'Lire le rejeu' : playing ? 'Arrêter' : 'Écouter l\'exemple' }));
   card.appendChild(el('div', { className: 'copilot-example-buttons' }, [button]));
   const subtitle = exampleSubtitle(example, { pedal: examplePedal });
   const text = el('div', { className: 'copilot-example-text' }, [
     el('strong', { text: example.title || 'Exemple' }),
     subtitle ? el('small', { text: subtitle }) : null,
   ]);
+  if (linked) text.appendChild(el('small', { className: 'copilot-example-replay-meta', text: `${example.events.filter((event) => event.type === 'noteOn').length} notes · ${Math.round(exampleSeconds(example))} s` }));
   // [Claude] — 2026-10-03 — Ce que fait le prof, appliqué à une progression : toutes ses
   // notes sont déjà écrites dans la réponse, accord par accord ; la carte ne les répète pas.
   const hands = example.kind === 'tutorial-transfer' ? []
@@ -764,7 +770,8 @@ function renderExampleCard(msg) {
   const transport = el('div', { className: 'copilot-example-transport' });
   transport.hidden = !playing;
   card.appendChild(transport);
-  if (playing) updateTransport(transport, example, id);
+  if (playing && !(linked && card.closest('#pedagogie-copilot-panel'))) updateTransport(transport, example, id);
+  if (linked) card.appendChild(el('button', { type: 'button', className: 'copilot-example-action pedagogie-replay-link', text: 'Voir dans la vidéo', onClick: () => document.dispatchEvent(new CustomEvent('pedagogie-seek', { detail: { seconds: videoTimeAt(example, 0) } })) }));
   // [Claude] — 2026-10-03 — Lot 6 : l'exemple se travaille ensuite dans Exercices.
   const exportRow = renderExampleExport(example, id);
   if (exportRow) card.appendChild(exportRow);
@@ -957,6 +964,7 @@ function updateTransport(box, example, id) {
 function refreshExampleTransport() {
   if (!els.messages || !playingExampleId) return;
   const card = [...els.messages.querySelectorAll('.copilot-example')].find((c) => c.dataset.exampleId === playingExampleId);
+  if (card?.dataset.tutorialReplay === 'true' && card.closest('#pedagogie-copilot-panel')) return;
   const box = card?.querySelector('.copilot-example-transport');
   const example = examplesById.get(playingExampleId);
   if (!box || !example) return;
@@ -1079,7 +1087,7 @@ function refreshExampleCards() {
     // [Claude] — 2026-10-04 — Le sous-titre dit « sans pédale » quand on l'a enlevée.
     const small = card.querySelector('.copilot-example-text > small');
     const example = examplesById.get(card.dataset.exampleId);
-    if (small && example) {
+    if (small && example && !(card.dataset.tutorialReplay === 'true' && card.closest('#pedagogie-copilot-panel'))) {
       const subtitle = exampleSubtitle(example, { pedal: examplePedal });
       if (small.textContent !== subtitle) small.textContent = subtitle;
     }
@@ -1093,8 +1101,10 @@ function refreshExampleCards() {
     const button = card.querySelector('.copilot-example-play');
     if (!button) return;
     button.setAttribute('aria-pressed', playing ? 'true' : 'false');
-    button.innerHTML = playing ? ICON_STOP : ICON_PLAY;
-    button.appendChild(el('span', { text: playing ? 'Arrêter' : card.dataset.playLabel || 'Écouter l\'exemple' }));
+    const compact = card.dataset.tutorialReplay === 'true' && card.closest('#pedagogie-copilot-panel');
+    button.innerHTML = compact ? (playing && !examplePaused ? '<span aria-hidden="true">❚❚</span>' : ICON_PLAY) : playing ? ICON_STOP : ICON_PLAY;
+    button.setAttribute('aria-pressed', String(compact ? playing && !examplePaused : playing));
+    button.appendChild(el('span', { text: card.dataset.tutorialReplay === 'true' && card.closest('#pedagogie-copilot-panel') ? (playing && !examplePaused ? 'Pause' : 'Lire le rejeu') : playing ? 'Arrêter' : card.dataset.playLabel || 'Écouter l\'exemple' }));
   });
   refreshExampleTransport();
   refreshProposalChordGrids(els.messages,playingExampleId,exampleProgress);
@@ -1273,6 +1283,7 @@ export async function reviewPassage(passage, { question = '' } = {}) {
 /** Rendu de la liste des messages, dans la structure d'Astra
  * (.tr-chat-message / .tr-message-avatar / .tr-message-content). */
 function renderMessages() {
+  closeProposalScorePanel();
   els.messages.innerHTML = '';
   if (messages.length === 0) {
     els.messages.classList.add('is-empty');
@@ -1446,7 +1457,7 @@ function renderOneMessage(msg, { last = false } = {}) {
     if(grid){content.appendChild(grid);refreshProposalChordGrids(content,playingExampleId,exampleProgress);}
     // [Claude] — 2026-11-11 — Partition (deux portées, accords au-dessus) pour les lecteurs : le jeu
     // d'origine, chaque proposition, ou l'exemple nommé. Repliée ; ce qui est estimé y est dit.
-    const sheet=renderProposalScore(msg.toolResult,{notation:document.getElementById('notation-select')?.value || 'english',id:exampleIdOf(msg),originalId:`${exampleIdOf(msg)}-original`,variantIds:variantMessages(msg).map(exampleIdOf)});
+    const sheet=renderProposalScore(msg.toolResult,{tutorialPath:currentMode === 'tutorial' ? currentTutorialPath : null,notation:document.getElementById('notation-select')?.value || 'english',id:exampleIdOf(msg),originalId:`${exampleIdOf(msg)}-original`,variantIds:variantMessages(msg).map(exampleIdOf)});
     if(sheet)content.appendChild(sheet);
   } else if (msg.toolResult?.played?.length) {
     // Anciennes conversations : notes jouées à l'époque, pour mémoire.
@@ -2326,6 +2337,7 @@ export async function initCopilotTab() {
     if (!id || id !== playingExampleId) return;
     exampleProgress = { id, position: Number(position) || 0, duration: Number(duration) || 0 };
     examplePaused = Boolean(paused);
+    refreshExampleCards();
     refreshTakePlayers(els.root?.ownerDocument, playingExampleId, exampleProgress, examplePaused);
     refreshExampleTransport();
     refreshProposalChordGrids(els.messages,playingExampleId,exampleProgress);

@@ -27,7 +27,7 @@ function staveNote(event, clef) {
  * @param {{formatChord?: (name: string) => string}} [options]
  * @returns {{highlight: (unit: number|null) => void}}
  */
-export function drawProposalScore(host, score, { formatChord = (name) => name } = {}) {
+export function drawProposalScore(host, score, { formatChord = (name) => name, scale = 0.72 } = {}) {
   host.replaceChildren();
   const byUnit = new Map();
   if (!score || score.empty) return { highlight() {} };
@@ -36,7 +36,7 @@ export function drawProposalScore(host, score, { formatChord = (name) => name } 
   // la lecture), plus basse ; chaque mesure a la largeur que demandent ses notes.
   const barWidthOf = (bar) => { const n = Math.max(bar.treble.length, bar.bass.length); return n > 10 ? 330 : n > 6 ? 260 : n > 3 ? 200 : 160; };
   const perSystem = score.bars.length;
-  const SCALE = 0.72;
+  const SCALE = scale;
   const describe = (bar) => ['treble', 'bass'].map((clef) => `${clef === 'treble' ? 'clé de sol' : 'clé de fa'} ${bar[clef].map((e) => (e.rest ? 'silence' : e.keys.map((k) => `${k.name.replace('b', '♭').replace('#', '♯')}${k.octave}`).join('+'))).join(' ')}`).join(' ; ');
   let carry = { treble: null, bass: null };
   for (let start = 0; start < score.bars.length; start += perSystem) {

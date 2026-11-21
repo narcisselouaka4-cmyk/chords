@@ -195,7 +195,7 @@
           <div class="tr-session-tools practice-subnav-actions">
             <div class="pedago-subnav-actions" id="pedagogie-subnav-actions">
               <span id="pedagogie-title" class="pedago-subnav-title"></span>
-              <button class="tr-button tr-library-trigger" type="button" id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 6H3M16 12H3M13 18H3"/><path d="M21 6v12a2 2 0 0 1-2 2"/></svg><span>Tutoriels ·</span><span class="tr-count" id="pedagogie-library-count">0</span></button>
+              <button class="tr-button tr-library-trigger" type="button" id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 6H3M16 12H3M13 18H3"/><path d="M21 6v12a2 2 0 0 1-2 2"/></svg><span>Tutoriels</span><span class="tr-count" id="pedagogie-library-count">0</span></button>
               <button class="tr-button tr-primary panel-action" id="pedagogie-import-btn" type="button"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>Importer</button>
             </div>
             <!-- [Claude] — 2026-10-02 — Un clic reconnecte le clavier (comme le débrancher et le rebrancher). -->
@@ -1088,15 +1088,26 @@
                   <div class="pedago-timeline-mount" id="pedagogie-timeline"></div>
                   <div class="pedago-passage-row">
                     <span class="pedago-region-chip" id="pedagogie-region-chip" aria-live="polite"></span>
-                    <span class="pedago-tools-spacer"></span>
-                    <div class="pedago-passage-actions">
-                      <button type="button" class="pedago-tool-btn pedago-passage-loop" id="pedagogie-passage-loop" aria-pressed="false" title="La vidéo tourne en boucle sur ce passage"><svg class="tr-i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>Boucler</button>
-                      <button type="button" class="pedago-tool-btn pedago-passage-follow" id="pedagogie-passage-follow" hidden title="Effacer le passage : le Copilote suit à nouveau la vidéo"><svg class="tr-i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Effacer</button>
-                    </div>
+
                   </div>
                 </div>
 
                 <div class="pedago-tools pedagogie-video-actions" id="pedagogie-video-actions" style="display: none;">
+                  <div class="pedago-transport" id="pedagogie-transport" role="group" aria-label="Lecture du tutoriel">
+                    <button type="button" id="pedagogie-transport-play" aria-label="Lire">▶</button>
+                    <button type="button" id="pedagogie-transport-back" aria-label="Revenir de cinq secondes">⟲ 5 s</button>
+                    <span id="pedagogie-transport-time">0:00 / 0:00</span>
+                    <span id="pedagogie-transport-modes" role="group" aria-label="Source de lecture" hidden>
+                      <button type="button" data-source="video" aria-pressed="true">La vidéo</button>
+                      <button type="button" data-source="replay" aria-pressed="false">Le rejeu au piano</button>
+                    </span>
+                    <button type="button" id="pedagogie-transport-mute" aria-label="Couper le son de la vidéo" aria-pressed="false">♫</button>
+                    <input type="range" id="pedagogie-transport-volume" min="0" max="1" step="0.05" value="1" aria-label="Volume de la vidéo">
+                  </div>
+                    <div class="pedago-passage-actions">
+                      <button type="button" class="pedago-tool-btn pedago-passage-loop" id="pedagogie-passage-loop" aria-pressed="false" title="La vidéo tourne en boucle sur ce passage"><svg class="tr-i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>Boucler</button>
+                      <button type="button" class="pedago-tool-btn pedago-passage-follow" id="pedagogie-passage-follow" hidden title="Effacer le passage : le Copilote suit à nouveau la vidéo"><svg class="tr-i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Effacer</button>
+                    </div>
                   <div class="pedago-speed" id="pedagogie-speed" role="group" aria-label="Vitesse de la vidéo"></div>
                   <!-- [Claude] — 2026-10-14 — Le métronome : tempo cherché dans le son du tuto, clics libres
                        ou sur les temps de la vidéo (components/metronome-menu.js). -->

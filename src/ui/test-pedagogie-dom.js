@@ -220,8 +220,9 @@ check('L\'import copie dans le dossier configuré (readBinary/writeBinary), sans
 // (l'overlay d'aperçu remplace les contrôles natifs), controls activé ensuite.
 check('Le lecteur vidéo principal existe dans le HTML',
   html.includes('id="pedagogie-video-player"') && /<video[^>]*id="pedagogie-video-player"/.test(html));
-check('Les contrôles natifs sont activés dynamiquement à la lecture',
-  tabCode.includes('els.videoPlayer.controls = playbackStarted'));
+check('Les contrôles natifs sont remplacés par le transport commun',
+  tabCode.includes('els.videoPlayer.controls = false')
+  && html.includes('id="pedagogie-transport-play"') && html.includes('id="pedagogie-transport-back"'));
 check('La vidéo est un SEUL élément natif avec le son (pas la paire muette + audio du Studio)',
   tabJs.includes("video/mp4") && !/video\.muted\s*=\s*true/.test(tabCode));
 check('Le montage vidéo passe par files.readBinary (CSP : jamais fetch(blob))',
@@ -430,7 +431,7 @@ check('Une seule entrée Tutoriels dans la sous-navigation, plus de bande ni ret
   !html.includes('id="pedagogie-back-btn"')
   && html.indexOf('id="pedagogie-library-btn"') < html.indexOf('id="practice-body"')
   && /id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"/.test(html)
-  && html.includes('<span>Tutoriels ·</span>')
+  && html.includes('<span>Tutoriels</span>') && tabCode.includes('`Tutoriels, ${tutorials.length}`')
   && !/<div class="tr-view-heading">/.test(html.slice(html.indexOf('id="practice-view-pedagogie"'), html.indexOf('id="pedagogie-home"')))
   && tabCode.includes('title.textContent = hasTutorial ? tutorialTitle(selectedPath)'));
 check('Le tiroir « Bibliothèque » (recherche, filtre, renommer, supprimer) remplace le dossier ; pas de liste « Mes tutoriels »',
@@ -821,3 +822,37 @@ check('Les quatre actions du tutoriel sont dans l’accueil vide, via les action
   /function renderTutorialWelcome\(\)[\s\S]*?renderActionChips\(TUTORIAL_QUICK_ACTIONS\)/.test(copilotTabCode)
   && copilotTabCode.includes('toggleChooser(action.chooser,event.currentTarget) : prepareAction(message)')
   && !html.includes('id="copilot-quick-actions"'));
+
+// Lecteur unique et partition : les commandes restent indépendantes de la colonne du Copilote.
+const tutorialTransportCode = stripComments(readText('src/ui/components/tutorial-transport.js'));
+const scoreViewCode = stripComments(readText('src/pedagogie/proposal-score-view.js'));
+check('Boucler / Effacer partagent la rangée du transport, de la vitesse et du métronome',
+  /id="pedagogie-video-actions"[\s\S]*?id="pedagogie-transport"[\s\S]*?id="pedagogie-passage-loop"[\s\S]*?id="pedagogie-passage-follow"[\s\S]*?id="pedagogie-speed"[\s\S]*?id="pedagogie-metronome"[\s\S]*?id="pedagogie-options-btn"/.test(html)
+  && pedagoCss.includes('.pedago-transport { flex-basis: 100%; }'));
+check('Le transport choisit la vidéo ou le même lecteur de piano, avec volume restitué',
+  html.includes('id="pedagogie-transport-modes"') && html.includes('id="pedagogie-transport-volume"')
+  && tutorialTransportCode.includes("emit('copilot-play-example'")
+  && tutorialTransportCode.includes("emit('copilot-example-control'")
+  && tutorialTransportCode.includes('video.muted = savedMuted;')
+  && tutorialTransportCode.includes('videoTimeAt(replay.example, position)'));
+check('L’image du rejeu respecte le seuil, le délai et la protection seeking du Studio',
+  tutorialTransportCode.includes('!video.seeking') && tutorialTransportCode.includes('> 0.12')
+  && tutorialTransportCode.includes('now - lastSeek >= 800'));
+check('Partition agrandie : le même corps, le même modèle, panneau ancré et export disponible',
+  scoreViewCode.includes("panel.append(body); host.append(panel)")
+  && scoreViewCode.includes('source.score ??= buildProposalScore')
+  && scoreViewCode.includes('Exporter (MusicXML)')
+  && pedagoCss.includes('.pedagogie-score-panel { flex: 0 0 260px;'));
+
+// Relecture tâche 2 : une seule entrée Partition et hauteurs utiles préservées.
+const replayCardCode = copilotTabCode.slice(copilotTabCode.indexOf('function renderExampleCard'), copilotTabCode.indexOf('function buildTransport'));
+check('Le bloc repliable est la seule entrée Partition du rejeu',
+  !/text: 'Partition'/.test(replayCardCode)
+  && scoreViewCode.includes("details.append(node('summary', '', 'Partition'))"));
+check('Panneau ouvert sur fenêtre basse : vidéo de 140 px au moins et papier lisible',
+  pedagoCss.includes('.pedago-stage > .tr-cinema-shell { min-height: 140px; }')
+  && pedagoCss.includes('> .pedagogie-score-panel { flex-basis: 200px; }')
+  && scoreViewCode.includes('window.innerHeight <= 850 ? 0.72 : 1'));
+check('Le tempo écrit distingue le calage manuel de la pulsation estimée',
+  scoreViewCode.includes("'Mesures calées par toi' : 'Pulsation estimée'")
+  && scoreViewCode.includes('`${pulseLabel} · ♩ = ${source.score.meter?.bpm'));

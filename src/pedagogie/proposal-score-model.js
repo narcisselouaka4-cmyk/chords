@@ -295,15 +295,19 @@ function staffSlices(notes, barStart) {
  *   timing : « performance » active la grille fine avec phase libre ; omis pour les prises courtes historiques.
  *   writtenTempo : pour un exemple ÉCRIT par l'application (temps en battues, tempo connu) : rien n'est estimé.
  */
-export function buildProposalScore({ events = [], chordLabels = [], key = '', splitAt = 60, pulse = null, writtenTempo = null, timing = null } = {}) {
+export function buildProposalScore({ events = [], chordLabels = [], key = '', splitAt = 60, pulse = null, writtenTempo = null, timing = null, alignment = null } = {}) {
   const notes = notesFromEvents(events);
   if (!notes.length) return { empty: true, bars: [], meter: null, noteCount: 0, limits: ['Aucune note à écrire.'] };
   const written = Number.isFinite(writtenTempo) && writtenTempo > 0;
-  const estimated = written ? { beatSeconds: 1, confidence: 1 } : pulse || (timing === 'performance' ? estimatePerformancePulse : estimatePulse)(notes.map((n) => n.start));
+  const estimated = { ...(written ? { beatSeconds: 1, confidence: 1 } : pulse || (timing === 'performance' ? estimatePerformancePulse : estimatePulse)(notes.map((n) => n.start))) };
+  const aligned = !written && Number.isFinite(alignment?.beatSeconds) && alignment.beatSeconds > 0 && Number.isFinite(alignment?.downbeatSeconds);
+  if (aligned) estimated.beatSeconds = alignment.beatSeconds;
   const unit = estimated.beatSeconds / UNITS_PER_BEAT;
   // La grille précède l'attaque : une levée ou un silence initial reste visible.
   const phase = estimated.phase;
-  const origin = !written && Number.isFinite(phase)
+  const origin = aligned
+    ? alignment.downbeatSeconds + Math.floor((notes[0].start - alignment.downbeatSeconds) / (estimated.beatSeconds * BEATS_PER_BAR)) * estimated.beatSeconds * BEATS_PER_BAR
+    : !written && Number.isFinite(phase)
     ? phase + Math.floor((notes[0].start - phase) / estimated.beatSeconds) * estimated.beatSeconds : notes[0].start;
   // Un accord ou quelques notes ne suffisent pas à déduire une armure.
   const context = { key, chordNames: chordLabels.map((c) => c.name) };
@@ -361,7 +365,7 @@ export function buildProposalScore({ events = [], chordLabels = [], key = '', sp
       : certain ? `Pulsation estimée : environ ${Math.round(60 / estimated.beatSeconds)} à la noire.`
         : fewOnsets ? 'Trop peu de notes pour reconnaître une pulsation : les durées écrites sont une approximation.'
           : 'Rythme libre : la pulsation n’est pas assez régulière pour être certaine. Les durées écrites sont une approximation.',
-    written ? 'Mesures à quatre temps.' : 'Barres de mesure supposées : quatre temps ; premier temps musical non identifié.',
+    aligned ? 'Mesures calées par toi.' : written ? 'Mesures à quatre temps.' : 'Barres de mesure supposées : quatre temps ; premier temps musical non identifié.',
     written ? 'Durées écrites à la double croche près.' : 'Hauteurs exactes ; durées arrondies à la double croche (pas de triolets).',
     ...(keySignature ? [keySignature.fifths === 0 ? 'Armure : aucune altération à la clé.'
       : `Armure déduite des notes : ${Math.abs(keySignature.fifths)} ${keySignature.fifths < 0 ? 'bémol' : 'dièse'}${Math.abs(keySignature.fifths) > 1 ? 's' : ''}.`] : []),

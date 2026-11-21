@@ -48,6 +48,7 @@
 //     cartes ou si l'on ouvre un autre tuto, ses résultats sont gardés sous SON tuto et ne
 //     s'affichent que si ce tuto est ouvert. Un seul relevé tourne à la fois.
 
+import { bindTutorialTransport } from './components/tutorial-transport.js';
 import { buildVideoAnalysis, buildAudioOnlyAnalysis } from '../pedagogie/video-analysis.js';
 import { reconcileWithSound, soundCheckSentence } from '../pedagogie/sound-reconcile.js';
 import { pickSoundWindows, windowsToSpans, busiestWindow } from '../pedagogie/sound-sampling.js';
@@ -158,6 +159,7 @@ let detectedKey = null;
 let v2nState = null;
 let notesUnavailable = null;
 // Lecteur vidéo blob : une seule URL vivante à la fois.
+let tutorialTransport = null;
 let videoBlobUrl = null;
 let videoZoom = null;
 // Chemin dont l'URL blob courante est issue : suivre la sélection, pas seulement
@@ -422,7 +424,7 @@ function resetTutorialView() {
 
 function selectTrack(path) {
   if (!path) return;
-  if (path !== selectedPath) { stopMetronome(); loadMetronomeFor(path); }
+  if (path !== selectedPath) { tutorialTransport?.reset(); stopMetronome(); loadMetronomeFor(path); }
   // [Claude] — 2026-10-03 — Plus bloqué par un relevé en cours : il continue de son côté
   // (runReading), sous son tuto.
   selectedPath = path;
@@ -466,6 +468,7 @@ function isTooLong(path) {
  * Copilote quitte le mode tuto ; un relevé en cours continue et sera gardé sous son tuto.
  */
 function closeTutorial() {
+  tutorialTransport?.reset();
   stopMetronome();
   pauseVideo();
   if (calibrationMode) cancelCalibration();
@@ -797,6 +800,7 @@ async function removeTutorial(tut) {
 /** La liste du tiroir : filtrée par la recherche et le filtre ; le compteur du bouton aussi. */
 function renderLibraryDrawer() {
   if (els.libraryCount) els.libraryCount.textContent = String(tutorials.length);
+  document.getElementById('pedagogie-library-btn')?.setAttribute('aria-label', `Tutoriels, ${tutorials.length}`);
   if (els.libraryCountAll) els.libraryCountAll.textContent = String(tutorials.length);
   const list = els.libraryList;
   if (!list) return;
@@ -844,6 +848,7 @@ function applySpeed() {
 function setSpeed(value) {
   speed = clampSpeed(value, 1);
   applySpeed();
+  tutorialTransport?.setRate(speed);
   renderTools();
 }
 
@@ -865,6 +870,7 @@ function loopSegment(start, end) {
  */
 let lastLoopTime = null;
 function keepInLoop() {
+  if (tutorialTransport?.isReplay()) return;
   const video = els.videoPlayer;
   if (!looping || !passage || !video) { lastLoopTime = null; return; }
   const t = Number(video.currentTime) || 0;
@@ -1872,9 +1878,8 @@ function renderVideo() {
   if (!videoBlobUrl || mountedVideoPath !== selectedPath) {
     mountVideo(selectedPath);
   }
-  // L'overlay de lecture masque les contrôles natifs tant que la lecture n'a pas
-  // commencé ; on laisse la vidéo visible en arrière-plan comme poster.
-  els.videoPlayer.controls = playbackStarted;
+  // Le transport commun sous la barre remplace toujours les commandes natives.
+  els.videoPlayer.controls = false;
 }
 
 function renderFormat() {
@@ -2186,6 +2191,7 @@ export function getPedagogieCopilotContext() {
 
 /** Fait sauter la lecture vidéo à un instant, si le lecteur est là. */
 function seekVideo(seconds) {
+  tutorialTransport?.videoMode();
   if (!els.videoPlayer || !Number.isFinite(seconds)) return;
   try {
     els.videoPlayer.currentTime = Math.max(0, seconds);
@@ -2320,6 +2326,7 @@ export function initPedagogieTab() {
   els.calibrateBtn?.addEventListener('click', () => { startCalibration(); });
   els.videoPlayer?.addEventListener('click', onCalibrationClick);
 
+  tutorialTransport = bindTutorialTransport({ root: els.root, video: els.videoPlayer, getPath: () => selectedPath });
   // Le passage suit la vidéo.
   for (const type of ['timeupdate', 'seeked', 'loadedmetadata', 'pause']) {
     els.videoPlayer?.addEventListener(type, updateMoment);
