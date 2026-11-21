@@ -1,3 +1,4 @@
+import { tutorialResponsePreview } from './tutorial-response-preview.js';
 import {isPersonalExample} from './personal-demo.js';
 import {samePlayingSource} from './personal-source.js';
 import {PROPOSAL_DIVERSITY} from './proposal-diversity.js';
@@ -262,10 +263,16 @@ function closeChooser({ restore = true } = {}) {
   chooserDraft = null;
 }
 
+function focusChooserTrigger() {
+  const visible = chooserTrigger?.getClientRects?.().length;
+  if (visible) chooserTrigger.focus();
+  else els.input?.focus();
+}
+
 function chooserCancel() {
   return el('button', {
     type: 'button', className: 'copilot-chooser-option copilot-chooser-cancel', text: 'Annuler',
-    onClick: () => { closeChooser(); chooserTrigger?.focus(); },
+    onClick: () => { closeChooser(); focusChooserTrigger(); },
   });
 }
 
@@ -456,7 +463,7 @@ function cancelChooserOnEscape(e) {
   if (e.key !== 'Escape' || !els.chooser) return;
   e.preventDefault();
   closeChooser();
-  chooserTrigger?.focus();
+  focusChooserTrigger();
 }
 
 /**
@@ -468,7 +475,7 @@ function cancelChooserOnEscape(e) {
  * décide ». L'encart disait ce que la case montrait déjà, et ajoutait un clic.
  * Le curseur va en fin de texte : compléter la demande ne demande rien de plus.
  */
-function prepareAction(message) {
+function prepareAction(message, { beforeDraft = null } = {}) {
   if (!els.input || turnBusy) return;
   closeChooser();
   // Une demande d'écoute explicite est un clic de lecture. Une prise non envoyée passe toujours par Envoyer.
@@ -476,6 +483,7 @@ function prepareAction(message) {
     void runCopilotTurn(message);
     return;
   }
+  beforeDraft?.();
   prepare(message);
   els.input.focus();
   const end = els.input.value.length;
@@ -1135,6 +1143,9 @@ function renderReviewButton(hint = null) {
   els.reviewBtn.innerHTML = capturing ? '<i class="copilot-review-dot" aria-hidden="true"></i>' : ICON_HEADPHONES;
   els.reviewBtn.appendChild(el('span', { text: state.label }));
   if (els.reviewHint) els.reviewHint.textContent = hint ?? state.hint;
+  if (currentMode === 'tutorial') document.dispatchEvent(new CustomEvent('pedagogie-review-state', {
+    detail: { path: currentTutorialPath, label: state.label, pressed: state.pressed, hint: hint ?? state.hint },
+  }));
 }
 
 /**
@@ -1280,10 +1291,21 @@ export async function reviewPassage(passage, { question = '' } = {}) {
   return review;
 }
 
+/** L'aperçu de la colonne suit la conversation du tutoriel, sans relire le DOM. */
+function publishTutorialPreview(received = false) {
+  if (currentMode !== 'tutorial' || !currentTutorialPath) return;
+  const last = [...messages].reverse().find((message) => message.role === 'assistant' && !message.isTyping);
+  const content = last ? splitAnswerNotes(extractTextToolCalls(last.content).content, last.toolResult?.transferText).text : '';
+  document.dispatchEvent(new CustomEvent('pedagogie-response-preview', {
+    detail: { path: currentTutorialPath, text: tutorialResponsePreview(content), received },
+  }));
+}
+
 /** Rendu de la liste des messages, dans la structure d'Astra
  * (.tr-chat-message / .tr-message-avatar / .tr-message-content). */
 function renderMessages() {
   closeProposalScorePanel();
+  publishTutorialPreview();
   els.messages.innerHTML = '';
   if (messages.length === 0) {
     els.messages.classList.add('is-empty');
@@ -2166,6 +2188,7 @@ async function runCopilotTurn(text, { review = false, take = null } = {}) {
   const onScreen = !entry || keeper.current() === entry;
   if (onScreen) {
     renderMessages();
+    publishTutorialPreview(true);
     renderReviewButton();
     if (autoplayMessage) {
       setTimeout(() => {
@@ -2228,6 +2251,28 @@ export async function initCopilotTab() {
   // [Claude] — 2026-09-26 — « Qu'en penses-tu ? » : dans la case, à la place de « IA connectée ».
   els.reviewBtn = document.getElementById('copilot-review-btn');
   els.reviewHint = document.getElementById('copilot-review-hint');
+  document.addEventListener('pedagogie-rail-action', (event) => {
+    const { path, action, trigger } = event.detail || {};
+    if (currentMode !== 'tutorial' || path !== currentTutorialPath || !action || turnBusy) return;
+    const openPanel = () => document.dispatchEvent(new CustomEvent('pedagogie-open-copilot', { detail: { path } }));
+    if (action.review) {
+      void toggleReviewCapture().then((passage) => {
+        if (passage?.events?.length) openPanel();
+      });
+      return;
+    }
+    const message = action.message || action.label;
+    if (action.chooser) {
+      openPanel();
+      const chooserButton = els.messages.querySelector(`[data-chooser="${action.chooser}"]`) || trigger;
+      toggleChooser(action.chooser, chooserButton);
+    }
+    else prepareAction(message, { beforeDraft: openPanel });
+  });
+  document.addEventListener('pedagogie-read-latest', (event) => {
+    if (event.detail?.path !== currentTutorialPath || currentMode !== 'tutorial') return;
+    els.messages.scrollTop = els.messages.scrollHeight;
+  });
   els.reviewBtn?.addEventListener('click', () => toggleReviewCapture());
   els.takeDraft = document.getElementById('copilot-take-draft');
   const mic = document.getElementById('copilot-mic-btn');

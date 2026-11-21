@@ -541,7 +541,7 @@ check('Le bouton « Agrandir » / « Réduire » dans l\'en-tête du Copilote, l
   && /els\.sizeBtn\?\.addEventListener\('click', \(\) => setCopilotShare\(toggledShare\(copilotShare\)\)\)/.test(tabCode)
   && /localStorage\.setItem\(COPILOT_WIDTH_KEY, String\(copilotShare\)\)/.test(tabCode) && /setCopilotShare\(storedShare\(savedShare\), \{ save: false \}\)/.test(tabCode));
 check('Fenêtre étroite (l\'un sous l\'autre) : ni poignée ni bouton',
-  /@media \(max-width: 1100px\)[\s\S]*?#practice-view-pedagogie \.pedago-resizer,\s*#pedagogie-copilot-panel \.pedago-copilot-size \{ display: none; \}/.test(pedagoCss));
+  /@media \(max-width: 1099px\)[\s\S]*?#practice-view-pedagogie \.pedago-resizer,\s*#pedagogie-copilot-panel \.pedago-copilot-size \{ display: none; \}/.test(pedagoCss));
 
 // ---------------------------------------------------------------------------
 // 16. [Claude] — 2026-10-04 — Étiquettes : ce qui est écrit part (Narcisse : « pour chaque
@@ -856,3 +856,27 @@ check('Panneau ouvert sur fenêtre basse : vidéo de 140 px au moins et papier l
 check('Le tempo écrit distingue le calage manuel de la pulsation estimée',
   scoreViewCode.includes("'Mesures calées par toi' : 'Pulsation estimée'")
   && scoreViewCode.includes('`${pulseLabel} · ♩ = ${source.score.meter?.bpm'));
+
+// Disposition C : le repli n'altère ni la largeur ouverte ni la conversation unique.
+const railCode = stripComments(readText('src/ui/components/tutorial-copilot-rail.js'));
+check('Le Copilote dispose de sa colonne et des commandes accessibles d’ouverture/repli',
+  html.includes('id="pedagogie-copilot-rail"') && html.includes('id="pedagogie-copilot-collapse"')
+  && /id="pedagogie-copilot-open" aria-expanded="false"\s*aria-controls="pedagogie-copilot-panel"/.test(html)
+  && /id="pedagogie-copilot-unread"[^>]*hidden/.test(html));
+check('Le repli est retenu, actif dès 1100 px, sans changer la part du panneau ouvert',
+  railCode.includes("'pedagogie-copilot-collapsed'")
+  && railCode.includes("window.matchMedia('(min-width: 1100px)')")
+  && railCode.includes('localStorage.setItem(COLLAPSED_KEY, String(collapsed))')
+  && !railCode.includes('--pedago-copilot-share')
+  && railCode.includes('rail.inert = !ready'));
+check('Les actions de colonne réutilisent la préparation et les choix existants',
+  railCode.includes('TUTORIAL_QUICK_ACTIONS') && railCode.includes('pedagogie-rail-action')
+  && copilotTabCode.includes('void toggleReviewCapture().then((passage)')
+  && copilotTabCode.includes('!draftTake && !els.input.value.trim() && wantsToHear(message)')
+  && copilotTabCode.includes('beforeDraft?.()')
+  && copilotTabCode.includes('else prepareAction(message, { beforeDraft: openPanel })')
+  && copilotTabCode.includes('toggleChooser(action.chooser, chooserButton)'));
+check('L’aperçu et la pastille suivent la réponse reçue dans le tutoriel courant',
+  copilotTabCode.includes('publishTutorialPreview(true)') && railCode.includes('event.detail?.path !== getPath()')
+  && railCode.includes('event.detail.received && wide.matches && collapsed')
+  && railCode.includes('if (!effective) unread.hidden = true'));

@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { tutorialResponsePreview } from './tutorial-response-preview.js';
+assert.equal(tutorialResponsePreview(null), '');
+assert.equal(tutorialResponsePreview('# Ton **accord**\nVoir [ce passage](https://exemple.test).'), 'Ton accord Voir ce passage.');
+assert.equal(tutorialResponsePreview('<b>Do</b> &amp; Mi &lt; Sol &gt;'), 'Do & Mi < Sol >');
+assert.equal(tutorialResponsePreview('```js\nDo majeur\n```'), 'Do majeur');
+assert.equal(tutorialResponsePreview('Do   majeur\n\n  Sol'), 'Do majeur Sol');
+assert.equal(tutorialResponsePreview('a'.repeat(180)).length, 160);
+assert.equal(tutorialResponsePreview('a'.repeat(180)).at(-1), '…');
+assert.equal(Array.from(tutorialResponsePreview('🎹'.repeat(180))).length, 160);
+assert.equal(tutorialResponsePreview('C#7 et F# restent écrits'), 'C#7 et F# restent écrits');
+console.log('Aperçu : texte brut, liens, HTML, espaces, limite et caractères Unicode vérifiés.');

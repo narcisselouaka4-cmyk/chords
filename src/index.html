@@ -1141,6 +1141,10 @@
                 <div class="pedago-moment" id="pedagogie-moment" hidden>
                   <strong class="pedago-moment-range" id="pedagogie-moment-range"></strong>
                 </div>
+                <button type="button" class="pedago-copilot-collapse" id="pedagogie-copilot-collapse"
+                        aria-label="Replier le Copilote" title="Replier le Copilote" aria-controls="pedagogie-copilot-panel">
+                  <span aria-hidden="true">›</span>
+                </button>
                 <!-- [Claude] — 2026-10-03 — Agrandir / Réduire d'un clic (la poignée fait de même). -->
                 <button type="button" class="pedago-copilot-size" id="pedagogie-copilot-size" aria-pressed="false" aria-controls="pedagogie-copilot-panel"
                         title="Élargir le Copilote" aria-label="Élargir le Copilote"><span aria-hidden="true">⇔</span></button>
@@ -1151,6 +1155,17 @@
                    Plus d'onglets : le panneau de droite est le Copilote, et rien d'autre. -->
               <div class="pedago-panel-slots" id="pedagogie-panel-slots">
                 <div class="pedago-copilot-slot" id="pedagogie-copilot-slot"></div>
+              </div>
+            </aside>
+            <aside class="pedago-copilot-rail" id="pedagogie-copilot-rail" aria-label="Actions du Copilote">
+              <button type="button" id="pedagogie-copilot-open" aria-expanded="false"
+                      aria-controls="pedagogie-copilot-panel">Ouvrir le Copilote</button>
+              <p class="pedago-rail-heading">Sur le passage choisi :</p>
+              <div class="pedago-rail-actions" id="pedagogie-copilot-rail-actions"></div>
+              <div class="pedago-rail-preview" id="pedagogie-copilot-preview" hidden>
+                <span class="pedago-rail-unread" id="pedagogie-copilot-unread" role="status" aria-live="polite" hidden>nouvelle réponse</span>
+                <p id="pedagogie-copilot-preview-text"></p>
+                <button type="button" id="pedagogie-copilot-read">… Lire</button>
               </div>
             </aside>
           </div>

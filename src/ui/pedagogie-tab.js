@@ -48,6 +48,7 @@
 //     cartes ou si l'on ouvre un autre tuto, ses résultats sont gardés sous SON tuto et ne
 //     s'affichent que si ce tuto est ouvert. Un seul relevé tourne à la fois.
 
+import { bindTutorialCopilotRail } from './components/tutorial-copilot-rail.js';
 import { bindTutorialTransport } from './components/tutorial-transport.js';
 import { buildVideoAnalysis, buildAudioOnlyAnalysis } from '../pedagogie/video-analysis.js';
 import { reconcileWithSound, soundCheckSentence } from '../pedagogie/sound-reconcile.js';
@@ -160,6 +161,7 @@ let v2nState = null;
 let notesUnavailable = null;
 // Lecteur vidéo blob : une seule URL vivante à la fois.
 let tutorialTransport = null;
+let copilotRail = null;
 let videoBlobUrl = null;
 let videoZoom = null;
 // Chemin dont l'URL blob courante est issue : suivre la sélection, pas seulement
@@ -1920,6 +1922,7 @@ function renderCopilotPanel() {
   // que l'analyse […] n'a pas été faite, je ne peux pas lui demander de reproduire ce que le
   // pianiste joue ») : avant, l'écran d'attente couvre le tuto et le dit.
   const ready = Boolean(selectedPath && analysis && !isReadingHere());
+  copilotRail?.update(ready);
   let notice = '';
   if (ready && !analysis.noteEvents?.length) notice = 'Le clavier n\'a pas pu être lu à l\'image : le Copilote connaît les accords (lus au son), pas les notes exactes du prof.';
   if (els.copilotNotice) {
@@ -2326,6 +2329,9 @@ export function initPedagogieTab() {
   els.calibrateBtn?.addEventListener('click', () => { startCalibration(); });
   els.videoPlayer?.addEventListener('click', onCalibrationClick);
 
+  copilotRail = bindTutorialCopilotRail({
+    root: els.root, split: els.split, panel: els.copilotPanel, getPath: () => selectedPath,
+  });
   tutorialTransport = bindTutorialTransport({ root: els.root, video: els.videoPlayer, getPath: () => selectedPath });
   // Le passage suit la vidéo.
   for (const type of ['timeupdate', 'seeked', 'loadedmetadata', 'pause']) {

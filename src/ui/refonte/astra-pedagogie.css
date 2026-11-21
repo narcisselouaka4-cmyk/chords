@@ -768,7 +768,7 @@
 .copilot-chooser-send:hover { background: var(--tr-accent-strong); }
 
 /* ---- Fenêtre étroite : la vidéo au-dessus, le Copilote dessous ------------- */
-@media (max-width: 1100px) {
+@media (max-width: 1099px) {
   #practice-view-pedagogie .pedago-split {
     grid-template-columns: minmax(0, 1fr);
     grid-auto-rows: max-content;
@@ -1004,4 +1004,91 @@
     padding-top: 2px;
     row-gap: 4px;
   }
+}
+
+/* Disposition C : la conversation reste à sa place ; seule sa colonne se replie. */
+#pedagogie-copilot-rail { display: none; }
+#pedagogie-copilot-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--tr-border);
+  border-radius: 6px;
+  background: var(--tr-surface);
+  color: var(--tr-secondary);
+  font-size: 22px;
+  cursor: pointer;
+}
+@media (min-width: 1100px) {
+  #practice-view-pedagogie .pedago-split.is-copilot-collapsed {
+    grid-template-columns: minmax(0, 1fr) 220px;
+    gap: 16px;
+  }
+  #practice-view-pedagogie .is-copilot-collapsed > #pedagogie-resizer,
+  #practice-view-pedagogie .is-copilot-collapsed > #pedagogie-copilot-panel { display: none; }
+  #practice-view-pedagogie .is-copilot-collapsed > #pedagogie-copilot-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    min-height: 0;
+    padding: 12px;
+    border: 1px solid var(--tr-border);
+    border-radius: 10px;
+    background: var(--tr-surface);
+    overflow: auto;
+    animation: pedago-rail-in 160ms ease-out;
+  }
+  #pedagogie-copilot-rail[aria-disabled="true"] { opacity: .5; }
+  #pedagogie-copilot-rail button {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--tr-border);
+    border-radius: 6px;
+    background: var(--tr-inset);
+    color: var(--tr-text);
+    font: inherit;
+    font-size: 11.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  #pedagogie-copilot-rail #pedagogie-copilot-open {
+    background: var(--tr-accent);
+    color: var(--tr-button-text);
+    font-weight: 600;
+    text-align: center;
+  }
+  #pedagogie-copilot-rail button:focus-visible,
+  #pedagogie-copilot-collapse:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 2px; }
+  #pedagogie-copilot-rail .pedago-rail-heading { margin: 4px 0 0; color: var(--tr-secondary); font-size: 11px; }
+  #pedagogie-copilot-rail .pedago-rail-actions { display: flex; flex-direction: column; gap: 6px; }
+  #pedagogie-copilot-rail .pedago-rail-preview { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--tr-border); }
+  #pedagogie-copilot-rail .pedago-rail-preview[hidden],
+  #pedagogie-copilot-rail .pedago-rail-unread[hidden] { display: none; }
+  #pedagogie-copilot-rail .pedago-rail-preview p { margin: 6px 0 10px; font-size: 11.5px; line-height: 1.5; color: var(--tr-secondary); }
+  #pedagogie-copilot-rail .pedago-rail-unread { color: var(--tr-accent); font-size: 10px; font-weight: 600; }
+}
+@keyframes pedago-rail-in { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: translateX(0); } }
+@media (max-width: 1099px) {
+  #pedagogie-copilot-collapse { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #practice-view-pedagogie .is-copilot-collapsed > #pedagogie-copilot-rail { animation: none; }
+}
+#pedagogie-copilot-rail .pedago-rail-unread {
+  display: inline-flex;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--tr-accent-soft);
+}
+@media (min-width: 1100px) {
+  #practice-view-pedagogie .pedago-split:not(.is-copilot-collapsed) > #pedagogie-copilot-panel {
+    animation: pedago-rail-in 160ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #practice-view-pedagogie .pedago-split:not(.is-copilot-collapsed) > #pedagogie-copilot-panel { animation: none; }
 }
