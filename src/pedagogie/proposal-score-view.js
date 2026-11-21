@@ -38,9 +38,9 @@ export function scoreSources(result, { originalId = '', variantIds = [], id = ''
   } else if (result.example?.events?.length) {
     // Exemple nommé : son nom au-dessus de la première mesure.
     const first = result.example.events.find((e) => e.type === 'noteOn');
-    // Ses temps sont en battues, à un tempo connu : rien n'est estimé, et le lecteur (en secondes) est converti.
+    // Le marqueur distingue des battues écrites des secondes du jeu ; le lecteur est converti.
     const tempo = Number(result.example.tempo) || 60;
-    sources.push({ label: result.example.title || 'Exemple', playbackId: id, events: result.example.events, chordLabels: result.example.title && first ? [{ at: first.time, name: result.example.title }] : [], key, writtenTempo: result.example.kind === 'playing' ? null : tempo, unitsPerSecond: tempo / 60 });
+    sources.push({ label: result.example.title || 'Exemple', playbackId: id, events: result.example.events, chordLabels: result.example.title && first ? [{ at: first.time, name: result.example.title }] : [], key, timing: result.example.timing || 'performance', writtenTempo: result.example.timing === 'written' ? tempo : null, unitsPerSecond: tempo / 60 });
   }
   // Le rejeu de la prise porte le même nom que la prise : une seule partition, pas deux onglets jumeaux.
   const seen = new Set();
@@ -53,7 +53,10 @@ export function scoreSources(result, { originalId = '', variantIds = [], id = ''
  * @param {{id?: string, originalId?: string, variantIds?: string[], notation?: string, formatChord?: Function}} options
  */
 export function renderProposalScore(result, options = {}) {
-  const sources = scoreSources(result, options).map((source) => ({ ...source, score: buildProposalScore({ events: source.events, chordLabels: source.chordLabels, key: source.key, writtenTempo: source.writtenTempo ?? null }) })).filter((s) => !s.score.empty);
+  // À la création du message, vérifie seulement qu'une attaque peut être écrite.
+  // La pulsation et les mesures attendent l'ouverture de leur onglet.
+  const sources = scoreSources(result, options).filter((source) => source.events.some((e) =>
+    (e.type === 'noteOn' || e.type === 'note_on') && (e.velocity ?? 1) > 0 && Number.isInteger(e.note)));
   if (!sources.length) return null;
   const details = node('details', 'copilot-score');
   details.append(node('summary', '', 'Partition'));
@@ -68,7 +71,12 @@ export function renderProposalScore(result, options = {}) {
   views.set(details, state);
 
   async function draw() {
-    const source = state.sources[state.selected];
+    if (!details.open) return;
+    const selected = state.selected;
+    const source = state.sources[selected];
+    // Cache propre à chaque source : changer d'onglet ou rouvrir ne réestime pas le jeu.
+    source.score ??= buildProposalScore(source);
+    if (source.score.empty) return;
     // [Claude] — 2026-11-12 — Plus léger (Narcisse : « ça prend trop de place ») : la première limite
     // reste lisible d'emblée ; les autres sont repliées sous « Ce qui est estimé », jamais retirées.
     const [head, ...rest] = source.score.limits;
@@ -83,8 +91,10 @@ export function renderProposalScore(result, options = {}) {
     details.dataset.playbackId = source.playbackId || '';
     try {
       const { drawProposalScore } = await import('./proposal-score-render.js');
+      // L'import peut finir après un changement d'onglet ou la fermeture du bloc.
+      if (!details.open || state.selected !== selected) return;
       state.drawing = drawProposalScore(sheet, source.score, { formatChord: options.formatChord });
-      state.drawnFor = state.selected;
+      state.drawnFor = selected;
     } catch (err) {
       console.warn('[Copilot] Partition non affichée :', err);
       sheet.replaceChildren(node('p', 'copilot-score-caption', 'La partition n’a pas pu être affichée. La lecture et la grille restent disponibles.'));
@@ -95,13 +105,13 @@ export function renderProposalScore(result, options = {}) {
     const button = node('button', 'copilot-score-tab', source.label);
     button.type = 'button';
     button.setAttribute('role', 'tab');
-    button.addEventListener('click', () => { state.selected = index; draw(); });
+    button.addEventListener('click', () => { state.selected = index; state.drawing = null; return draw(); });
     tabs.append(button);
   });
   if (state.sources.length < 2) tabs.hidden = true;
   details.addEventListener('toggle', () => {
     if (options.id) (details.open ? openScores.add(options.id) : openScores.delete(options.id));
-    if (details.open && state.drawnFor !== state.selected) draw();
+    if (details.open && state.drawnFor !== state.selected) return draw();
   });
   if (options.id && openScores.has(options.id)) { details.open = true; queueMicrotask(draw); }
   return details;

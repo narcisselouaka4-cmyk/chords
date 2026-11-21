@@ -45,7 +45,7 @@ export function drawProposalScore(host, score, { formatChord = (name) => name } 
     line.className = 'copilot-score-system';
     host.appendChild(line);
     const widths = group.map(barWidthOf);
-    const width = 24 + 70 + widths.reduce((a, b) => a + b, 0);
+    const width = 24 + 70 + Math.abs(score.keySignature?.fifths || 0) * 10 + widths.reduce((a, b) => a + b, 0);
     const height = 212;
     const renderer = new Renderer(line, Renderer.Backends.SVG);
     renderer.resize(width, height);
@@ -60,12 +60,12 @@ export function drawProposalScore(host, score, { formatChord = (name) => name } 
     let x = 12;
     group.forEach((bar, index) => {
       // La première mesure porte les clés et la signature : un peu plus large.
-      const barWidth = widths[index] + (index === 0 ? 70 : 0);
+      const barWidth = widths[index] + (index === 0 ? 70 + Math.abs(score.keySignature?.fifths || 0) * 10 : 0);
       const top = new Stave(x, 30, barWidth);
       const bottom = new Stave(x, 118, barWidth);
       x += barWidth;
       if (index === 0) { top.addClef('treble'); bottom.addClef('bass'); }
-      if (start === 0 && index === 0) { top.addTimeSignature('4/4'); bottom.addTimeSignature('4/4'); }
+      if (start === 0 && index === 0) { top.addKeySignature(score.keySignature?.name || 'C'); bottom.addKeySignature(score.keySignature?.name || 'C'); top.addTimeSignature('4/4'); bottom.addTimeSignature('4/4'); }
       top.setContext(context).draw();
       bottom.setContext(context).draw();
       if (index === 0) new StaveConnector(top, bottom).setType(StaveConnector.type.BRACE).setContext(context).draw();
@@ -80,8 +80,8 @@ export function drawProposalScore(host, score, { formatChord = (name) => name } 
         const notes = bar[clef].map((event) => staveNote(event, clef));
         drawn[clef] = notes;
         const voice = new Voice({ num_beats: 4, beat_value: 4 }).setStrict(false).addTickables(notes);
-        // Pas d'armure : altérations écrites devant les notes, annulées à chaque mesure.
-        Accidental.applyAccidentals([voice], 'C');
+        // Altérations annulées à chaque mesure, relativement à l'armure de la portée.
+        Accidental.applyAccidentals([voice], score.keySignature?.name || 'C');
         voices.push(voice);
         beams.push(...Beam.generateBeams(notes.filter((n) => !n.isRest())));
       }

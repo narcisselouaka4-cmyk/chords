@@ -6,7 +6,7 @@
 //   - Les DURÉES sont arrondies à la double croche d'une pulsation estimée ; si la pulsation
 //     n'est pas assez régulière, `meter.certain` est faux et l'affichage le dit. Une
 //     quantification supposée n'est jamais présentée comme une partition certaine.
-//   - Les barres de mesure sont SUPPOSÉES (quatre temps, première note sur le premier temps).
+//   - Les barres de mesure sont SUPPOSÉES (quatre temps, premier temps musical non identifié).
 //   - La portée (clé de sol ou de fa) est une répartition de NOTATION autour du Do central,
 //     pas la détection des mains.
 //   - La lecture garde le rythme exact : chaque évènement conserve ses secondes d'origine, et
@@ -51,6 +51,44 @@ export function prefersFlats({ key = '', chordNames = [] } = {}) {
 export function spellPitch(midi, flats = false) {
   const pc = ((midi % 12) + 12) % 12;
   return { midi, name: (flats ? FLAT_NAMES : SHARP_NAMES)[pc], octave: Math.floor(midi / 12) - 1 };
+}
+
+// Armures majeures équivalentes (la relative mineure partage exactement la même armure).
+const SIGNATURES = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
+const NATURALS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function signatureNames(fifths) {
+  const names = Object.keys(NATURALS);
+  const order = fifths < 0 ? 'BEADGCF' : 'FCGDAEB';
+  return names.map((name) => name + (order.indexOf(name) < Math.abs(fifths) ? (fifths < 0 ? 'b' : '#') : ''));
+}
+function pitchClass(name) {
+  return (NATURALS[name[0]] + (name.endsWith('b') ? -1 : name.endsWith('#') ? 1 : 0) + 12) % 12;
+}
+/** L'armure minimise les notes étrangères ; le contexte départage seulement les égalités. */
+export function chooseKeySignature(notes, { key = '', chordNames = [] } = {}) {
+  const match = /^\s*(do|ré|re|mi|fa|sol|la|si|[A-G])\s*(bémol|bemol|♭|b(?![a-z])|dièse|diese|♯|#)?\s*(.*)$/i.exec(key);
+  const root = match ? (FRENCH[match[1].toLowerCase()] || match[1].toUpperCase()) + (!match[2] ? '' : /bémol|bemol|♭|b/i.test(match[2]) ? 'b' : '#') : '';
+  const minor = match && /^(?:m(?!aj)|min|mineur)/i.test(match[3].trim());
+  const relativeMinors = ['Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#'];
+  const flats = prefersFlats({ key, chordNames });
+  return SIGNATURES.map((name, i) => {
+    const fifths = i - 7;
+    const pcs = signatureNames(fifths).map(pitchClass);
+    const alterations = notes.filter((n) => !pcs.includes(n.midi % 12)).length;
+    const known = (minor ? relativeMinors[i] : name) === root;
+    const chords = chordNames.filter((c) => {
+      const chord = /^([A-G](?:b|#)?)(.*)$/.exec(c);
+      return chord && (/^(?:m(?!aj)|min)/.test(chord[2]) ? relativeMinors[i] : name) === chord[1];
+    }).length;
+    return { name, fifths, alterations, known, chords };
+  }).sort((a, b) => a.alterations - b.alterations || Number(b.known) - Number(a.known) || b.chords - a.chords || Math.abs(a.fifths) - Math.abs(b.fifths) || (flats ? a.fifths - b.fifths : b.fifths - a.fifths))[0];
+}
+function spellInSignature(midi, signature) {
+  const pc = midi % 12;
+  const name = signatureNames(signature.fifths).find((n) => pitchClass(n) === pc);
+  if (!name) return spellPitch(midi, signature.fifths < 0);
+  const alteration = name.endsWith('b') ? -1 : name.endsWith('#') ? 1 : 0;
+  return { midi, name, octave: (midi - NATURALS[name[0]] - alteration) / 12 - 1 };
 }
 
 /** Notes avec début et fin (secondes), à partir des évènements du lecteur ou d'une prise. */
@@ -116,6 +154,81 @@ export function estimatePulse(onsets = []) {
   return { beatSeconds, bpm: Math.round(60 / beatSeconds), confidence: Math.round(best.score * 100) / 100 };
 }
 
+/** Recherche fine sur une grille de doubles croches, avec phase libre (tolérance de 30 ms).
+ * L'histogramme circulaire évite de comparer chaque attaque à chaque phase candidate.
+ * La phase fixe une grille, jamais un premier temps musical : les mesures restent supposées.
+ */
+export function estimatePerformancePulse(onsets = []) {
+  const times = [...new Set(onsets.filter(Number.isFinite).map((t) => Math.round(t * 1000) / 1000))].sort((a, b) => a - b);
+  if (times.length < 4) return estimatePulse(times);
+  const base = times[0];
+  const relative = times.map((t) => t - base);
+  const histogram = new Int32Array(126);
+  function candidateAt(step, attacks = relative) {
+    const beatSeconds = step / 10000;
+    const unit = beatSeconds / 4;
+    const bins = Math.ceil(unit / 0.002);
+    const width = unit / bins;
+    histogram.fill(0, 0, bins);
+    const inverseUnit = 1 / unit;
+    for (let i = 0; i < attacks.length; i += 1) {
+      const x = attacks[i] * inverseUnit;
+      histogram[Math.floor((x - Math.floor(x)) * bins)] += 1;
+    }
+    let phase = 0, maximum = -1;
+    const radius = Math.floor(0.03 / width);
+    let count = 0;
+    for (let j = -radius; j <= radius; j += 1) count += histogram[(j + bins) % bins];
+    // Fenêtre glissante circulaire : chaque case n'est visitée qu'une fois par candidat.
+    for (let i = 0; i < bins; i += 1) {
+      if (count > maximum) { maximum = count; phase = (i + 0.5) * width; }
+      count -= histogram[(i - radius + bins) % bins];
+      count += histogram[(i + radius + 1) % bins];
+    }
+    let sum = 0, near = 0;
+    for (let i = 0; i < attacks.length; i += 1) {
+      const delta = attacks[i] - phase;
+      const d = delta - Math.round(delta * inverseUnit) * unit;
+      if (Math.abs(d) <= 0.032) { sum += d; near += 1; }
+    }
+    phase += near ? sum / near : 0;
+    let close = 0, error = 0;
+    for (let i = 0; i < attacks.length; i += 1) {
+      const delta = attacks[i] - phase;
+      const d = Math.abs(delta - Math.round(delta * inverseUnit) * unit);
+      if (d <= 0.03) close += 1;
+      error += d;
+    }
+    return { step, beatSeconds, phase: base + phase, confidence: close / attacks.length, close, meanError: Math.round(error / attacks.length * 10000) };
+  }
+  // Deux passes : 1 ms sur toute la plage, puis 0,1 ms autour des deux meilleurs pics.
+  // D'abord les attaques proches, puis l'écart moyen et l'a priori de 100 à la noire.
+  const compare = (a, b) => b.close - a.close || a.meanError - b.meanError || Math.abs(a.beatSeconds - 0.6) - Math.abs(b.beatSeconds - 0.6);
+  // Le repérage grossier échantillonne toute la durée, pas seulement le début du passage.
+  // L'affinage et la confiance finale utilisent ensuite toutes les attaques.
+  const sample = relative.length <= 64 ? relative : Array.from({ length: 64 }, (_, i) => relative[Math.round(i * (relative.length - 1) / 63)]);
+  const coarse = [];
+  for (let step = 3750; step <= 10000; step += 10) coarse.push(candidateAt(step, sample));
+  coarse.sort(compare);
+  const peaks = [];
+  for (const c of coarse) {
+    if (peaks.every((p) => Math.abs(p.step - c.step) > 20)) peaks.push(c);
+    if (peaks.length === 2) break;
+  }
+  let best = candidateAt(coarse[0].step);
+  for (const peak of peaks) {
+    for (let step = Math.max(3750, peak.step - 10); step <= Math.min(10000, peak.step + 10); step += 1) {
+      const candidate = candidateAt(step);
+      if (compare(candidate, best) < 0) best = candidate;
+    }
+  }
+  // Parmi les grilles équivalentes, prend la phase positive la plus proche de zéro.
+  // L'origine ne dépend ainsi pas du choix arbitraire de la première attaque comme référence.
+  const unit = best.beatSeconds / 4;
+  const phase = ((best.phase % unit) + unit) % unit;
+  return { beatSeconds: best.beatSeconds, bpm: Math.round(60 / best.beatSeconds), confidence: Math.round(best.confidence * 100) / 100, phase };
+}
+
 // Durées écrivables (en doubles croches) et leur code : ronde, blanche pointée, blanche, noire
 // pointée, noire, croche pointée, croche, double croche.
 export const DURATION_CODES = { 16: 'w', 12: 'hd', 8: 'h', 6: 'qd', 4: 'q', 3: '8d', 2: '8', 1: '16' };
@@ -157,7 +270,10 @@ function staffSlices(notes, barStart) {
     const a = points[i];
     const b = points[i + 1];
     // Une même touche attaquée deux fois dans la même double croche ne s'écrit qu'une fois (revue indépendante).
-    const sounding = [...new Map(inside.filter((n) => n.from <= a && n.to > a).sort((x, y) => x.from - y.from).map((n) => [n.midi, n])).values()].sort((x, y) => x.midi - y.midi);
+    const active = new Map();
+    // Les notes sont déjà rangées par attaque ; une refrappe remplace la précédente.
+    for (const n of inside) if (n.from <= a && n.to > a) active.set(n.midi, n);
+    const sounding = [...active.values()].sort((x, y) => x.midi - y.midi);
     for (const piece of splitDuration(a - barStart, b - barStart)) {
       const from = barStart + piece.from;
       const to = barStart + piece.to;
@@ -176,20 +292,30 @@ function staffSlices(notes, barStart) {
  * Le modèle de partition.
  * @param {{events: object[], chordLabels?: {at: number, name: string}[], key?: string, splitAt?: number, pulse?: {beatSeconds: number, confidence: number}}} input
  *   chordLabels : accords et instant (secondes) ; splitAt : note MIDI à partir de laquelle on écrit en clé de sol.
+ *   timing : « performance » active la grille fine avec phase libre ; omis pour les prises courtes historiques.
  *   writtenTempo : pour un exemple ÉCRIT par l'application (temps en battues, tempo connu) : rien n'est estimé.
  */
-export function buildProposalScore({ events = [], chordLabels = [], key = '', splitAt = 60, pulse = null, writtenTempo = null } = {}) {
+export function buildProposalScore({ events = [], chordLabels = [], key = '', splitAt = 60, pulse = null, writtenTempo = null, timing = null } = {}) {
   const notes = notesFromEvents(events);
   if (!notes.length) return { empty: true, bars: [], meter: null, noteCount: 0, limits: ['Aucune note à écrire.'] };
   const written = Number.isFinite(writtenTempo) && writtenTempo > 0;
-  const estimated = written ? { beatSeconds: 1, confidence: 1 } : pulse || estimatePulse(notes.map((n) => n.start));
+  const estimated = written ? { beatSeconds: 1, confidence: 1 } : pulse || (timing === 'performance' ? estimatePerformancePulse : estimatePulse)(notes.map((n) => n.start));
   const unit = estimated.beatSeconds / UNITS_PER_BEAT;
-  const origin = notes[0].start;
-  const flats = prefersFlats({ key, chordNames: chordLabels.map((c) => c.name) });
+  // La grille précède l'attaque : une levée ou un silence initial reste visible.
+  const phase = estimated.phase;
+  const origin = !written && Number.isFinite(phase)
+    ? phase + Math.floor((notes[0].start - phase) / estimated.beatSeconds) * estimated.beatSeconds : notes[0].start;
+  // Un accord ou quelques notes ne suffisent pas à déduire une armure.
+  const context = { key, chordNames: chordLabels.map((c) => c.name) };
+  const hasEnoughOnsets = new Set(notes.map((n) => Math.round(n.start * 1000))).size >= 16;
+  const keySignature = hasEnoughOnsets ? chooseKeySignature(notes, context) : null;
+  const flats = keySignature ? keySignature.fifths < 0 : prefersFlats(context);
+  const pitches = new Map();
   const quantized = notes.map((n) => {
+    if (!pitches.has(n.midi)) pitches.set(n.midi, keySignature ? spellInSignature(n.midi, keySignature) : spellPitch(n.midi, flats));
     const from = Math.max(0, Math.round((n.start - origin) / unit));
     const to = Math.max(from + 1, Math.round((n.end - origin) / unit));
-    return { midi: n.midi, start: n.start, end: n.end, from, to, pitch: spellPitch(n.midi, flats), staff: n.midi >= splitAt ? 'treble' : 'bass' };
+    return { midi: n.midi, start: n.start, end: n.end, from, to, pitch: pitches.get(n.midi), staff: n.midi >= splitAt ? 'treble' : 'bass' };
   });
   // Une même touche ne se superpose pas à elle-même après arrondi.
   const byPitch = new Map();
@@ -214,13 +340,15 @@ export function buildProposalScore({ events = [], chordLabels = [], key = '', sp
   const barCount = Math.max(1, Math.ceil(lastUnit / UNITS_PER_BAR));
   const labels = chordLabels.filter((c) => Number.isFinite(c?.at) && c.name).map((c) => ({ name: String(c.name), seconds: c.at, at: Math.max(0, Math.round((c.at - origin) / unit)) }));
   const bars = [];
+  const treble = quantized.filter((n) => n.staff === 'treble');
+  const bass = quantized.filter((n) => n.staff === 'bass');
   for (let index = 0; index < barCount; index += 1) {
     const start = index * UNITS_PER_BAR;
     bars.push({
       index, from: start, to: start + UNITS_PER_BAR,
       startSeconds: origin + start * unit,
-      treble: staffSlices(quantized.filter((n) => n.staff === 'treble'), start),
-      bass: staffSlices(quantized.filter((n) => n.staff === 'bass'), start),
+      treble: staffSlices(treble, start),
+      bass: staffSlices(bass, start),
       chords: labels.filter((c) => c.at >= start && c.at < start + UNITS_PER_BAR),
     });
   }
@@ -233,14 +361,18 @@ export function buildProposalScore({ events = [], chordLabels = [], key = '', sp
       : certain ? `Pulsation estimée : environ ${Math.round(60 / estimated.beatSeconds)} à la noire.`
         : fewOnsets ? 'Trop peu de notes pour reconnaître une pulsation : les durées écrites sont une approximation.'
           : 'Rythme libre : la pulsation n’est pas assez régulière pour être certaine. Les durées écrites sont une approximation.',
-    written ? 'Mesures à quatre temps.' : 'Barres de mesure supposées : quatre temps, la première note sur le premier temps.',
+    written ? 'Mesures à quatre temps.' : 'Barres de mesure supposées : quatre temps ; premier temps musical non identifié.',
     written ? 'Durées écrites à la double croche près.' : 'Hauteurs exactes ; durées arrondies à la double croche (pas de triolets).',
+    ...(keySignature ? [keySignature.fifths === 0 ? 'Armure : aucune altération à la clé.'
+      : `Armure déduite des notes : ${Math.abs(keySignature.fifths)} ${keySignature.fifths < 0 ? 'bémol' : 'dièse'}${Math.abs(keySignature.fifths) > 1 ? 's' : ''}.`] : []),
     'Portées : répartition de lecture autour du Do central, pas la détection des mains.',
   ];
+  if (!written) limits[0] += ` Confiance : ${Math.round(estimated.confidence * 100)} %.`;
   return {
     empty: false,
     noteCount: notes.length,
     flats,
+    keySignature,
     origin,
     unitSeconds: unit,
     written,

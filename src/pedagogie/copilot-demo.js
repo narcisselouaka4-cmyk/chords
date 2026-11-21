@@ -268,7 +268,7 @@ export function buildChordExample(symbols, { styleId = 'auto', technique = 'auto
     const comping = relayed || buildGospelComping(chords, { seed, feel });
     if (comping) {
       return {
-        kind: 'progression',
+        kind: 'progression', timing: 'written',
         title: chords.map((c) => c.name).join(' → '),
         subtitle: `${feel === 'worship' ? 'Worship' : 'Gospel'} · ${chords.length} accords · ${comping.gestures.join(' ; ')}`,
         style,
@@ -306,7 +306,7 @@ export function buildChordExample(symbols, { styleId = 'auto', technique = 'auto
   }
   const played = chords.map((c) => ({ name: c.name, technique: c.voicing?.technique, ...playedHands(c, style) }));
   return {
-    kind: single ? 'voicing' : 'progression',
+    kind: single ? 'voicing' : 'progression', timing: 'written',
     title: chords.map((c) => c.name).join(' → '),
     subtitle: `${DEMO_STYLES[style].label} · ${single ? 'un accord' : `${chords.length} accords`} · ${handsText}`,
     style,
@@ -325,12 +325,13 @@ export function buildChordExample(symbols, { styleId = 'auto', technique = 'auto
  *   holdMs : [Claude] — 2026-10-04 — la note est tenue au doigt plus longtemps pendant que la
  *   pédale change (rejeu d'un passage du prof) ; sans la pédale, elle s'arrête à sa vraie fin
  *   (`withoutPedalAt` de son relâchement)
- * @param {{kind?: string, title?: string, subtitle?: string}} [options]
+ * @param {{kind?: string, title?: string, subtitle?: string, timing?: 'performance'|'written'}} [options]
  */
-export function buildNotesExample(notes, { kind = 'notes', title = 'Notes', subtitle = '' } = {}) {
+export function buildNotesExample(notes, { kind = 'notes', title = 'Notes', subtitle = '', timing = 'performance' } = {}) {
   const list = (notes || []).filter((n) => Number.isFinite(n.midi) && n.midi >= 21 && n.midi <= 108);
   if (list.length === 0) return null;
-  // Tempo 60 : un temps = une seconde, les millisecondes se lisent directement.
+  // Temps en secondes : 60 est la convention du lecteur, pas une pulsation musicale.
+  // Seul un appelant connaissant des battues écrites peut demander timing: « written ».
   const events = [];
   for (const n of list) {
     const start = Math.max(0, n.startOffsetMs || 0) / 1000;
@@ -350,5 +351,5 @@ export function buildNotesExample(notes, { kind = 'notes', title = 'Notes', subt
   const order = { noteOff: 0, noteOn: 1 };
   events.sort((a, b) => a.time - b.time || order[a.type] - order[b.type]);
   const beats = Math.max(...events.map((e) => e.time));
-  return { kind, title, subtitle, style: null, tempo: 60, events, beats, chords: [] };
+  return { kind, timing, title, subtitle, style: null, tempo: 60, events, beats, chords: [] };
 }

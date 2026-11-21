@@ -4,8 +4,11 @@
 
 import {
   buildProposalScore, estimatePulse, notesFromEvents, splitDuration, spellPitch, prefersFlats,
-  scorePositionAt, UNITS_PER_BAR, CERTAIN_PULSE,
+  scorePositionAt, chooseKeySignature, UNITS_PER_BAR, CERTAIN_PULSE,
 } from './proposal-score-model.js';
+
+import { buildNotesExample, buildChordExample } from './copilot-demo.js';
+import { renderProposalScore, scoreSources } from './proposal-score-view.js';
 
 let passed = 0;
 let failed = 0;
@@ -95,6 +98,100 @@ check('La lecture suit les secondes réelles (mesure 2 à 2 s)', scorePositionAt
 check('Avant la première note : aucune position', scorePositionAt(score, -1) === null);
 const late = freeScore.onsets.find((o) => o.seconds === 3.41);
 check('Prise libre : l\'attaque jouée à 3,41 s est suivie à 3,41 s, où qu\'elle soit écrite', Boolean(late) && scorePositionAt(freeScore, 3.42).unit === late.unit);
+
+// ── Secondes jouées : phase libre, doubles croches, silence initial, suivi réel ──
+const stableNotes = Array.from({ length: 200 }, (_, i) => ({
+  midi: i % 29 === 0 ? 71 : [60, 62, 63, 65, 67, 68, 70][i % 7],
+  startOffsetMs: Math.round((0.067 + (i + 1) * 0.577 / 4 + (i % 11 - 5) * 0.002) * 1000),
+  durationMs: 100,
+}));
+for (const kind of ['tutorial', 'tutorial-transfer', 'replay', 'notes']) {
+  const example = buildNotesExample(stableNotes, { kind });
+  const source = scoreSources({ example })[0];
+  const played = buildProposalScore(source);
+  check(`${kind} : secondes explicites, jamais écrit à 60`, example.timing === 'performance' && !played.written && !played.limits.some((l) => /écrit par l.application/.test(l)));
+  check(`${kind} : pulsation stable à 104 et confiance élevée`, played.meter.bpm === 104 && played.meter.confidence >= 0.95, JSON.stringify(played.meter));
+  check(`${kind} : premier silence et phase non forcée sur la note`, played.bars[0].treble[0].rest && played.origin < example.events[0].time && played.meter.driftSeconds < 0.01);
+  const onset = played.onsets[90];
+  check(`${kind} : suivi sur l'attaque réelle`, scorePositionAt(played, onset.seconds).unit === onset.unit && scorePositionAt(played, example.events[0].time - 0.04) === null);
+  check(`${kind} : confiance et hypothèses affichées`, played.limits.some((l) => /confiance/i.test(l)) && played.limits.some((l) => /Armure déduite des notes/.test(l)));
+  check(`${kind} : trois bémols malgré l'indication Bb`, played.keySignature.fifths === -3 && played.keySignature.name === 'Eb');
+}
+const composedSource = scoreSources({ example: buildChordExample(['Cmaj7'], { styleId: 'auto' }) })[0];
+check('Accord composé : battues explicitement écrites et tempo conservé', composedSource.timing === 'written' && buildProposalScore(composedSource).written && composedSource.writtenTempo > 0);
+const explicitWritten = scoreSources({ example: buildNotesExample(stableNotes, { timing: 'written' }) })[0];
+check('Notes explicitement écrites : pas de recherche de pulsation', buildProposalScore(explicitWritten).written && buildProposalScore(explicitWritten).meter.bpm === 60);
+const misleadingKey = buildProposalScore({ events: stableNotes.flatMap((n) => [{ type: 'noteOn', note: n.midi, time: n.startOffsetMs / 1000 }, { type: 'noteOff', note: n.midi, time: n.startOffsetMs / 1000 + 0.1 }]), key: 'Bb', writtenTempo: 60 });
+check('Les notes priment sur la tonalité connue ; les noms suivent les trois bémols', misleadingKey.keySignature.fifths === -3 && new Set(misleadingKey.bars.flatMap((b) => b.treble.flatMap((e) => e.keys.map((k) => k.name)))).size === 8 && misleadingKey.bars.some((b) => b.treble.some((e) => e.keys.some((k) => k.name === 'Ab'))));
+
+const ambiguous = [{ midi: 60 }, { midi: 67 }];
+check('Armures ex æquo : la tonalité connue tranche, y compris sa relative mineure', chooseKeySignature(ambiguous, { key: 'Do mineur' }).fifths === -3);
+check('Armures ex æquo : les accords tranchent sans tonalité connue', chooseKeySignature(ambiguous, { chordNames: ['Cm'] }).fifths === -3);
+for (const [key, midi, name, octave] of [['Cb', 59, 'Cb', 4], ['C#', 60, 'B#', 3], ['Gb', 59, 'Cb', 4], ['F#', 65, 'E#', 4]]) {
+  const extreme = buildProposalScore({ events: Array.from({ length: 16 }, (_, i) => [{ type: 'noteOn', note: midi, time: i }, { type: 'noteOff', note: midi, time: i + 0.8 }]).flat(), key, writtenTempo: 60 });
+  const pitch = extreme.bars[0][midi >= 60 ? 'treble' : 'bass'][0].keys[0];
+  check(`${key} : orthographe ${name}${octave} sans changer la hauteur MIDI`, pitch.name === name && pitch.octave === octave && pitch.midi === midi);
+}
+
+// ── Quelques notes ne constituent pas une tonalité : seuil de seize attaques distinctes ──
+for (const [chord, pitches] of [['C7', [48, 60, 64, 67, 70]], ['D7', [50, 62, 66, 69, 72]]]) {
+  const short = buildProposalScore({ events: pitches.flatMap((note) => [{ type: 'noteOn', note, time: 0 }, { type: 'noteOff', note, time: 1 }]), chordLabels: [{ at: 0, name: chord }], writtenTempo: 72 });
+  check(`${chord} seul : aucune armure déduite, même avec cinq notes simultanées`, short.keySignature === null && !short.limits.some((l) => /Armure/.test(l)));
+  check(`${chord} seul : orthographe antérieure et tempo écrit conservés`, short.meter.bpm === 72 && short.written && short.bars[0].treble.filter((e) => !e.rest).every((e) => e.keys.every((k) => k.name === spellPitch(k.midi, prefersFlats({ chordNames: [chord] })).name)));
+}
+const writtenPassage = (pitches, length) => buildProposalScore({ events: Array.from({ length }, (_, i) => [{ type: 'noteOn', note: pitches[i % pitches.length], time: i }, { type: 'noteOff', note: pitches[i % pitches.length], time: i + 0.8 }]).flat(), writtenTempo: 72 });
+check('Quinze attaques : pas encore d’armure', writtenPassage([60, 62, 63, 65, 67, 68, 70], 15).keySignature === null);
+check('Seize attaques : trois bémols déduits du passage', writtenPassage([60, 62, 63, 65, 67, 68, 70], 16).keySignature.fifths === -3);
+for (const [pitches, label] of [
+  [[60, 62, 64, 65, 67, 69, 71], 'Armure : aucune altération à la clé.'],
+  [[60, 62, 64, 65, 67, 69, 70], 'Armure déduite des notes : 1 bémol.'],
+  [[60, 62, 64, 66, 67, 69, 71], 'Armure déduite des notes : 1 dièse.'],
+  [[60, 62, 63, 65, 67, 68, 70], 'Armure déduite des notes : 3 bémols.'],
+]) check(`Libellé : ${label}`, writtenPassage(pitches, 28).limits.includes(label));
+
+// ── Rendu fermé : aucun modèle ; ouverture et changement d'onglet : cache par source ──
+// DOM minimal : on ferme avant la fin de l'import asynchrone, sans graver en Node.
+const previousDocument = globalThis.document;
+class ScoreElement {
+  constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.dataset = {}; this.open = false; this.classList = { toggle() {} }; }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute() {}
+  addEventListener(type, callback) { this.listeners[type] = callback; }
+}
+globalThis.document = { createElement: (tag) => new ScoreElement(tag), createTextNode: (text) => text };
+try {
+  const reads = [0, 0];
+  const variants = reads.map((_, index) => ({ example: { events: [
+    { type: 'noteOn', note: 60 + index, time: 0 },
+    { type: 'noteOff', note: 60 + index, get time() { reads[index] += 1; return 1; } },
+  ] } }));
+  const details = renderProposalScore({ variants });
+  check('Partition fermée : aucune lecture des temps pour construire un modèle', reads.every((n) => n === 0));
+  details.open = true;
+  const firstOpen = details.listeners.toggle();
+  details.open = false;
+  await firstOpen;
+  check('Première ouverture : seul le modèle de l’onglet choisi est construit', reads[0] > 0 && reads[1] === 0);
+  const firstReads = reads[0];
+  details.open = true;
+  const reopen = details.listeners.toggle();
+  details.open = false;
+  await reopen;
+  check('Réouverture : modèle de la source conservé sans nouveau calcul', reads[0] === firstReads && reads[1] === 0);
+  const tabs = details.children[1].children[0];
+  await tabs.children[1].listeners.click();
+  check('Sélection d’un onglet fermé : aucun modèle supplémentaire', reads[1] === 0);
+  details.open = true;
+  const secondOpen = details.listeners.toggle();
+  details.open = false;
+  await secondOpen;
+  check('Ouverture du second onglet : sa source est calculée indépendamment', reads[0] === firstReads && reads[1] > 0);
+  check('Aucune note attaquée : pas de bloc Partition vide', renderProposalScore({ example: { events: [{ type: 'noteOff', note: 60, time: 1 }] } }) === null);
+} finally {
+  if (previousDocument === undefined) delete globalThis.document;
+  else globalThis.document = previousDocument;
+}
 
 console.log(`\n=== Résultat : ${passed}/${passed + failed} tests passés ===`);
 process.exit(failed === 0 ? 0 : 1);
