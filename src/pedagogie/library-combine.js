@@ -1,3 +1,4 @@
+import { measuredTutorialPedals } from './pedal-choice.js';
 // [Claude] — 2026-11-12 — La bibliothèque entière au service du Copilote.
 //
 // Narcisse : « faut que copilote ait aussi accès à toute la bibliothèque pour qu'il puisse
@@ -83,7 +84,8 @@ export function tutorialItem(fileKey, saved) {
   // [Claude] — 2026-11-13 — Révision de lecture et recoupement au son : la confiance qu'on peut
   // accorder au relevé (tutorial-comping.js ne reprend pas le jeu d'une lecture ancienne).
   return {
-    id: `tuto-${fileKey}`, title, key: saved?.key || null, duration: end, notes, segments, savedAt: saved?.savedAt || '',
+    id: `tuto-${fileKey}`, path: saved?.path || fileKey, pedals: measuredTutorialPedals(analysis),
+    title, key: saved?.key || null, duration: end, notes, segments, savedAt: saved?.savedAt || '',
     revision: Number(analysis.readingRevision) || 0, soundChecked: analysis.soundCheck?.reliable === true,
   };
 }
@@ -240,7 +242,7 @@ function tutorialPart(tutorial, part) {
   const end = Number(part.end) > start ? Math.min(Number(part.end), start + 60) : Math.min(tutorial.duration, start + 16);
   const semitones = part.key && tutorial.key ? transposeInterval(tutorial.key, part.key) : Math.round(Number(part.transpose) || 0);
   const hand = part.hand === 'left' ? 'lh' : part.hand === 'right' ? 'rh' : null;
-  const ex = passageExample(tutorial.notes, { start, end, hand, semitones });
+  const ex = passageExample(tutorial.notes, { start, end, hand, semitones, tutorialPath: tutorial.path, pedals: tutorial.pedals });
   if (!ex) return { error: `pas de notes relevées entre ${clock(start)} et ${clock(end)} dans « ${tutorial.title} »` };
   const speed = Number(part.speed) > 0 ? Math.max(0.5, Math.min(1.5, Number(part.speed))) : 1;
   const scale = (ex.tempo ? 60 / ex.tempo : 1) / speed;

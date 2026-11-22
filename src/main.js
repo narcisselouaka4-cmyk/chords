@@ -3167,6 +3167,8 @@ function initPracticeExercise() {
     const pedal = e.detail.pedal !== false;
     demoContext = { kind: 'copilot', id, tempo, comparison: example.comparison, pedal };
     demoPlayer.play({ events: example.events, beats: example.beats }, { tempo, pedal, rate: Number(e.detail.rate) || 1 });
+    if (e.detail.paused) demoPlayer.pause();
+    if (Number.isFinite(e.detail.position)) demoPlayer.seek(e.detail.position * tempo / 60);
     document.dispatchEvent(new CustomEvent('copilot-example-state', { detail: { id, playing: true } }));
     clearInterval(exampleTicker);
     exampleTicker = setInterval(sendExampleProgress, 250);

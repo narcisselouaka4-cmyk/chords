@@ -1,3 +1,4 @@
+import { tutorialPedals, tutorialPedalChoice } from './pedal-choice.js';
 // [Claude] — 2026-09-25 — Les notes du professeur, gardées telles qu'elles sont jouées.
 //
 // Narcisse : « quand je demande à Copilot de me jouer un lick joué dans le
@@ -485,10 +486,16 @@ function harmonyChanges(picked) {
  * @param {string} [options.title]
  * @param {{start: number, end: number}[]|null} [options.pedals] - sa pédale ; [] interdit l'inférence, null garde le repli harmonique historique
  * @param {{start: number, end: number, kind: string}[]} [options.speech] - moments (teacherActivity)
+ * @param {string|null} [options.tutorialPath] - applique le défaut et la préférence propres au tuto, même pour un ancien relevé vide
+ * @param {'pianist'|'chord'|'none'} [options.pedalChoice] - choix explicite sur une carte, sinon préférence enregistrée
  * @returns {object|null} exemple (copilot-demo.js) avec `tutorialStart`, `markers` (les
  *   pauses, « le prof explique ») et `timeMap` (temps de l'exemple → temps de la vidéo)
  */
-export function passageExample(notes, { start, end, hand = null, semitones = 0, title = '', pedals = null, speech = [] } = {}) {
+export function passageExample(notes, {
+  start, end, hand = null, semitones = 0, title = '', pedals = null, speech = [], tutorialPath = null, pedalChoice,
+} = {}) {
+  const measuredPedals = pedals?.length ? pedals : null;
+  if (tutorialPath) pedals = tutorialPedals(tutorialPath, measuredPedals, pedalChoice);
   const from = Math.max(0, Number(start) || 0);
   const to = Math.max(from + 0.5, Math.min(Number(end) || from + 4, from + REPLAY_MAX_SECONDS));
   const picked = guessHands(notesInRange(notes, from, to, { hand }))
@@ -633,6 +640,7 @@ export function passageExample(notes, { start, end, hand = null, semitones = 0, 
     subtitle: `${out.length} notes jouées par le pianiste${hand ? ` (${handOf(hand) === 'lh' ? 'main gauche' : 'main droite'})` : ''}`
       + `${shift ? ` · transposées de ${shift > 0 ? '+' : ''}${shift} demi-ton${Math.abs(shift) > 1 ? 's' : ''}` : ''}`
       + `${pedalEvents.length ? (fromSound.length ? ' · avec sa pédale' : ' · pédale à chaque accord') : ''}`
+      + `${Array.isArray(pedals) && !pedals.length && !percussive.length ? ' · sans pédale' : ''}`
       + `${percussive.length ? ' · jeu détaché, sans pédale' : ''}`
       + `${explains ? ' · ses explications raccourcies à 2 s' : ''}`,
   });
@@ -642,7 +650,14 @@ export function passageExample(notes, { start, end, hand = null, semitones = 0, 
       example.events = [...example.events, ...pedalEvents].sort((a, b) => a.time - b.time || order[a.type] - order[b.type]);
       example.beats = Math.max(example.beats, ...pedalEvents.map((e) => e.time));
     }
+    if (tutorialPath) {
+      example.tutorialPath = tutorialPath;
+      example.pedalChoice = tutorialPedalChoice(tutorialPath, measuredPedals, pedalChoice);
+      example.pedalReplay = { notes: notesInRange(notes, from, to), start: from, end: to, hand, semitones: shift,
+        title, pedals: measuredPedals, speech, tutorialPath };
+    }
     example.tutorialTranspose = shift;
+    example.tutorialHand = hand;
     example.tutorialStart = from;
     example.tutorialEnd = to;
     example.markers = pauses.map((p) => ({

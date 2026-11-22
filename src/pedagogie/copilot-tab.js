@@ -1,4 +1,7 @@
 import { replayLinkReason, replayIsLinked } from '../ui/components/tutorial-replay-link.js';
+import { passageExample } from './teacher-notes.js';
+import { writePedalChoice, tutorialPedalChoice } from './pedal-choice.js';
+import { loadTutorialLibrary } from './library-combine.js';
 import { tutorialResponsePreview } from './tutorial-response-preview.js';
 import {isPersonalExample} from './personal-demo.js';
 import {samePlayingSource} from './personal-source.js';
@@ -677,6 +680,7 @@ export function hasPedalEvents(example) {
  * @param {{pedal?: boolean}} [options]
  */
 export function exampleSubtitle(example, { pedal = true } = {}) {
+  if (example?.pedalReplay) pedal = true;
   const text = String(example?.subtitle || '');
   if (pedal || !hasPedalEvents(example)) return text;
   const said = text.replace(/(?: · avec sa pédale| · pédale à chaque accord|, pédale comprise)/, ' · sans pédale');
@@ -731,6 +735,12 @@ function setExamplePedal(on) {
  * Carte « Écouter l'exemple » : titre (accords), style, et ce que fait chaque
  * main pour chaque accord (quatre accords au plus), sous l'explication.
  */
+function tutorialReplaySummary(example) {
+  const pedal = example.subtitle?.match(/avec sa pédale|pédale à chaque accord|sans pédale/)?.[0];
+  return `${example.events.filter((event) => event.type === 'noteOn').length} notes · ${Math.round(exampleSeconds(example))} s`
+    + (pedal ? ` · ${pedal}` : '');
+}
+
 function renderExampleCard(msg) {
   // Les anciennes cartes retrouvent aussi la comparaison avant leur premier Play.
   if (msg.toolResult.playingAdvice && !msg.toolResult.example?.comparison) {
@@ -760,7 +770,7 @@ function renderExampleCard(msg) {
     el('strong', { text: example.title || 'Exemple' }),
     subtitle ? el('small', { text: subtitle }) : null,
   ]);
-  if (linked) text.appendChild(el('small', { className: 'copilot-example-replay-meta', text: `${example.events.filter((event) => event.type === 'noteOn').length} notes · ${Math.round(exampleSeconds(example))} s` }));
+  if (linked) text.appendChild(el('small', { className: 'copilot-example-replay-meta', text: tutorialReplaySummary(example) }));
   // [Claude] — 2026-10-03 — Ce que fait le prof, appliqué à une progression : toutes ses
   // notes sont déjà écrites dans la réponse, accord par accord ; la carte ne les répète pas.
   const hands = example.kind === 'tutorial-transfer' ? []
@@ -778,6 +788,61 @@ function renderExampleCard(msg) {
     text.appendChild(list);
   }
   card.appendChild(text);
+  // Une ancienne carte conserve ses événements jusqu'au premier choix explicite.
+  const tutorial = readCopilotContext('tutorial');
+  const replay = example.pedalReplay || (example.kind === 'tutorial' && example.tutorialPath === tutorial?.path ? {
+    notes: tutorial.noteEvents, start: example.tutorialStart, end: example.tutorialEnd,
+    hand: example.tutorialHand || (/main gauche/.test(example.subtitle) ? 'lh' : /main droite/.test(example.subtitle) ? 'rh' : null),
+    semitones: example.tutorialTranspose || 0,
+    title: example.title, pedals: tutorial.pedals, speech: tutorial.activity || [], tutorialPath: tutorial.path,
+  } : null);
+  if (!replay && example.kind === 'tutorial' && example.tutorialPath) {
+    loadTutorialLibrary().then((items) => {
+      const source = items.find((item) => item.path === example.tutorialPath);
+      if (!source?.notes.length || !card.isConnected) return;
+      example.pedalReplay = {
+        notes: source.notes, start: example.tutorialStart, end: example.tutorialEnd,
+        hand: example.tutorialHand || (/main gauche/.test(example.subtitle) ? 'lh' : /main droite/.test(example.subtitle) ? 'rh' : null),
+        semitones: example.tutorialTranspose || 0, title: example.title,
+        pedals: source.pedals, speech: [], tutorialPath: source.path,
+      };
+      card.replaceWith(renderExampleCard(msg));
+    }).catch(() => {});
+  }
+  if (replay?.tutorialPath && replay.notes?.length) {
+    const group = el('div', { className: 'copilot-pedal-choice', role: 'group', 'aria-label': 'Pédale du rejeu' }, [
+      el('span', { text: 'Pédale :' }),
+    ]);
+    const selected = example.pedalChoice || tutorialPedalChoice(replay.tutorialPath, replay.pedals);
+    const options = [...(replay.pedals?.length ? [['pianist', 'comme le pianiste']] : []), ['chord', 'à chaque accord'], ['none', 'sans']];
+    for (const [choice, label] of options) {
+      group.appendChild(el('button', {
+        type: 'button', text: label, 'aria-pressed': String(choice === selected), 'data-pedal-choice': choice,
+        onClick: () => {
+          const rebuilt = passageExample(replay.notes, { ...replay, pedalChoice: choice });
+          if (!rebuilt) return;
+          const active = playingExampleId === id;
+          const position = exampleProgress?.id === id ? exampleProgress.position : 0;
+          const paused = examplePaused;
+          writePedalChoice(replay.tutorialPath, choice);
+          // Garder l'identité de l'objet pour les liens vidéo et les exports de cette carte.
+          Object.assign(example, rebuilt);
+          examplesById.set(id, example);
+          const small = text.querySelector('small');
+          if (small) small.textContent = exampleSubtitle(example);
+          const meta = text.querySelector('.copilot-example-replay-meta');
+          if (meta) meta.textContent = tutorialReplaySummary(example);
+          group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pedalChoice === choice)));
+          const box = card.querySelector('.copilot-example-transport');
+          if (box) delete box.dataset.builtFor;
+          if (active) document.dispatchEvent(new CustomEvent('copilot-play-example', {
+            detail: { id, example, pedal: true, rate: exampleRate, position, paused },
+          }));
+        },
+      }));
+    }
+    card.appendChild(group);
+  }
   // [Claude] — 2026-10-03 — La barre de lecture, sous l'exemple qui joue (ou en pause).
   examplesById.set(id, example);
   const transport = el('div', { className: 'copilot-example-transport' });
@@ -906,7 +971,7 @@ function buildTransport(box, example, id) {
   ]);
   // [Claude] — 2026-10-04 — La pédale, à enlever pour bien entendre les doigts (seulement pour
   // un exemple qui en a une) ; le choix est retenu pour les exemples suivants.
-  if (hasPedalEvents(example)) {
+  if (hasPedalEvents(example) && !example.pedalReplay) {
     settings.appendChild(el('button', {
       type: 'button',
       className: 'copilot-transport-btn copilot-transport-pedal',
@@ -1100,7 +1165,9 @@ function toggleExample(msg) {
   msg.toolResult = updated;
   const example = updated.example;
   examplesById.set(id, example);
-  document.dispatchEvent(new CustomEvent('copilot-play-example', { detail: { id, example, pedal: examplePedal, rate: exampleRate } }));
+  document.dispatchEvent(new CustomEvent('copilot-play-example', {
+    detail: { id, example, pedal: example.pedalReplay ? true : examplePedal, rate: exampleRate },
+  }));
 }
 
 /** Met à jour le bouton de la carte qui joue (ou vient de s'arrêter), sans tout redessiner. */

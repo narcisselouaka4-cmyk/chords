@@ -33,8 +33,8 @@ try {
     type: 'tutorial', path: '/fixture/clavier.mp4', name: 'Clavier de contrôle',
     noteEvents: sparse, pedals: [], moment: { start: 0, end: 1, chosen: true },
   } });
-  assert.ok(response.toolResult?.example && !response.toolResult.example.events.some((e) => e.type === 'sustain'),
-    'la route Copilot conserve l’absence explicite de pédale');
+  assert.ok(response.toolResult?.example?.events.some((e) => e.type === 'sustain'),
+    'la route Copilot traite le relevé vide comme aucune pédale mesurée et garde le repli harmonique');
   assert.equal(cloudCalls, 0, 'aucun modèle ne réinvente le rejeu');
 } finally { globalThis.fetch = previousFetch; }
 console.log('✓ Clavier dessiné : 11 contrôles de durée, attaques, pédale, persistance et route Copilot');

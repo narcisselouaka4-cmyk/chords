@@ -1,3 +1,4 @@
+import { measuredTutorialPedals } from '../pedagogie/pedal-choice.js';
 // TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
 import { bindDevSuperposition } from '../pedagogie/dev-superposition.js';
 // [Claude] — 2026-09-06 — Pédagogie IA : contrôleur d'écran.
@@ -2176,7 +2177,7 @@ export function getPedagogieCopilotContext() {
     notesTimeline: compactTimeline(noteEvents, chords),
     noteEvents,
     structure: tutorialStructure(structureChords, noteEvents),
-    pedals: Array.isArray(analysis.pedals) ? analysis.pedals : null,
+    pedals: measuredTutorialPedals(analysis),
     activity: view.spans,
     activitySummary: activitySummary(view.spans, { max: 40 }),
     notesUnavailable: rawNotes ? null : (notesUnavailable || (analysis.source === 'audio'

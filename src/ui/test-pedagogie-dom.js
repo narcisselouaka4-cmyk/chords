@@ -485,7 +485,7 @@ check('Le Copilote reçoit les notes JOUÉES (sans celles de sa voix), et les mo
   /const view = teacherView\(\);/.test(tabCode) && /const noteEvents = view\.played;/.test(tabCode)
   && /activity: view\.spans,/.test(tabCode) && /chordsWhilePlaying\(allChords, view\.spans\)/.test(tabCode));
 check('Sa pédale, entendue au son, est gardée avec le relevé et passée au Copilote',
-  /built\.pedals = \(piano\.pedals \|\| \[\]\)/.test(tabCode) && /pedals: Array\.isArray\(analysis\.pedals\)/.test(tabCode));
+  /built\.pedals = \(piano\.pedals \|\| \[\]\)/.test(tabCode) && /pedals: measuredTutorialPedals\(analysis\)/.test(tabCode));
 
 // ---------------------------------------------------------------------------
 // 13. [Claude] — 2026-10-03 — La plage du Copilote, choisie sans rien taper, 10 min au plus ; la
@@ -625,9 +625,9 @@ check('Le curseur tiré : « scrub » (le son se tait, le clavier suit), « scru
   && /if \(scrub\?\.resume\) demoPlayer\.resume\(\);/.test(mainCode)
   && /paused: demoPlayer\.isPaused\(\) && !demoContext\.scrub\?\.resume,/.test(mainCode));
 check('Sans la pédale : le bouton « Pédale » (exemples qui en ont une), le choix retenu et passé au lecteur',
-  /if \(hasPedalEvents\(example\)\) \{\s*(?:row|settings)\.appendChild\(el\('button', \{[\s\S]*?'data-action': 'pedal',/.test(copilotTabCode)
+  /if \(hasPedalEvents\(example\) && !example\.pedalReplay\) \{\s*(?:row|settings)\.appendChild\(el\('button', \{[\s\S]*?'data-action': 'pedal',/.test(copilotTabCode)
   && /localStorage\.setItem\(PEDAL_KEY, examplePedal \? 'on' : 'off'\);/.test(copilotTabCode)
-  && /new CustomEvent\('copilot-play-example', \{ detail: \{ id, example, pedal: examplePedal(?:, rate: exampleRate)? \} \}\)/.test(copilotTabCode)
+  && /detail: \{ id, example, pedal: example\.pedalReplay \? true : examplePedal, rate: exampleRate \}/.test(copilotTabCode)
   // [Claude] — 2026-11-13 — Le choix est aussi gardé dans le contexte de lecture (`demoContext.pedal`).
   && /const pedal = e\.detail\.pedal !== false;/.test(mainCode) && /\{ tempo, pedal, rate: Number\(e\.detail\.rate\) \|\| 1 \}/.test(mainCode)
   && /else if \(action === 'pedal'\) \{\s*demoContext\.pedal = e\.detail\.on !== false;\s*demoPlayer\.setPedal\(demoContext\.pedal\);/.test(mainCode)
@@ -664,7 +664,7 @@ check('La barre de lecture : le choix de vitesse (0,25× à 2×), retenu, passé
   && /exampleRate = clampSpeed\(rate, 1\);/.test(copilotTabCode) && /return clampSpeed\(localStorage\.getItem\(RATE_KEY\), 1\);/.test(copilotTabCode)
   && /localStorage\.setItem\(RATE_KEY, String\(exampleRate\)\);/.test(copilotTabCode)
   && /action: 'rate', rate: exampleRate/.test(copilotTabCode)
-  && /detail: \{ id, example, pedal: examplePedal, rate: exampleRate \}/.test(copilotTabCode)
+  && /detail: \{ id, example, pedal: example\.pedalReplay \? true : examplePedal, rate: exampleRate \}/.test(copilotTabCode)
   && /\{ tempo, pedal, rate: Number\(e\.detail\.rate\) \|\| 1 \}/.test(mainCode)
   && /else if \(action === 'rate'\) demoPlayer\.setRate\(Number\(e\.detail\.rate\) \|\| 1\);/.test(mainCode)
   && /function setRate\(rate\) \{/.test(playerCode) && /const MIN_RATE = 0\.25;\s*const MAX_RATE = 2;/.test(playerCode));

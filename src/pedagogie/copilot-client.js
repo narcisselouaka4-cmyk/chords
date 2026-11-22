@@ -1199,7 +1199,7 @@ export function executeToolCalls(toolCalls, assistantContent = '', { styleId = '
       // explications raccourcies et signalées (teacher-notes.js).
       example = passageExample(notes, {
         start: Number(args.start), end: Number(args.end), hand: args.hand === 'both' ? null : args.hand, semitones, title: args.title ? String(args.title) : '',
-        pedals: tutorial.pedals || null, speech: tutorial.activity || [],
+        tutorialPath: tutorial.path, pedals: tutorial.pedals || null, speech: tutorial.activity || [],
       });
       if (!example) {
         ignored += 1;

@@ -1083,3 +1083,11 @@
 #tutorial-permanent-actions { flex: none; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
 .pedagogie-replay-link-choice { display: block; flex: 0 0 100%; box-sizing: border-box; padding: 8px; font-size: 12px; }
 .pedagogie-replay-link-choice small { display: block; }
+.copilot-pedal-choice {
+  display: flex; flex: 0 0 100%; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px; font-size: 12px;
+}
+.copilot-pedal-choice button {
+  font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 5px; padding: 4px 8px;
+}
+.copilot-pedal-choice button[aria-pressed="true"] { background: var(--tr-accent-soft, #8883); font-weight: 700; }
+.copilot-pedal-choice button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
