@@ -87,7 +87,7 @@ export function analyzePlayingStyle(take) {
 }
 
 function styleQuestion(text) {
-  if (/prof|tutoriel|video|bibliotheque|disponible|style de voicing|comment jouer|explique|apprends/.test(text)) return false;
+  if (/(?:prof|pianiste)|tutoriel|video|bibliotheque|disponible|style de voicing|comment jouer|explique|apprends/.test(text)) return false;
   return /(?:quel|quoi comme|detect|identifi|reconn|devin).*(?:style|genre)|(?:style|genre).*(?:je joue|mon jeu|ma prise|musique|de jeu)|(?:est.ce.*(?:je joue|mon jeu|cette prise|du|de la)|c'est (?:du|de la|un|une)).*(?:salsa|montuno|merengue|jazz|pop|gospel|classique)/.test(text);
 }
 

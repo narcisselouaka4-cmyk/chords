@@ -995,7 +995,7 @@
             <div class="pedago-home-empty" id="pedagogie-home-empty">
               <div class="pedago-home-icon" aria-hidden="true"><svg class="tr-i" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg></div>
               <h2 id="pedagogie-home-title">Ta bibliothèque de tutoriels est vide</h2>
-              <p id="pedagogie-home-text">Ouvre un tuto : la vidéo du prof s'affiche à gauche, et le Copilote à droite répond à tes questions sur ce qu'il vient de jouer.</p>
+              <p id="pedagogie-home-text">Ouvre un tuto : la vidéo du pianiste s'affiche à gauche, et le Copilote à droite répond à tes questions sur ce qu'il vient de jouer.</p>
               <div class="pedago-home-actions">
                 <button class="tr-button tr-primary" type="button" id="pedagogie-home-import-btn">Importer une vidéo</button>
                 <!-- [Claude] — 2026-10-13 — Plus de dossier : si un ancien dossier de tutoriels était
@@ -1055,7 +1055,7 @@
               <section class="tr-cinema-shell" id="pedagogie-main" aria-label="Lecteur de tutoriel">
                 <div class="tr-cinema-stage" id="pedagogie-video-frame">
                   <section class="pedagogie-card is-video" id="pedagogie-video-card" style="display: none;">
-                    <video class="pedagogie-video-player" id="pedagogie-video-player" preload="metadata" playsinline></video>
+                    <video class="pedagogie-video-player" id="pedagogie-video-player" preload="metadata" controls playsinline></video>
                   </section>
                   <button type="button" class="pedago-video-size" id="pedagogie-video-size" aria-label="Agrandir la vidéo" aria-pressed="false" aria-controls="pedagogie-video-frame" title="Agrandir la vidéo"><span aria-hidden="true">⤢</span></button>
 
@@ -1070,7 +1070,7 @@
               <!-- [Claude] — 2026-10-04 — La fenêtre sous la vidéo, en une seule carte (Narcisse :
                    « plus épurée, plus lisible, mieux organisée, visuellement plus moderne, moins
                    chargée », sans changer son fonctionnement). En haut, le passage : sa plage
-                   (Début / Fin), sa durée, « Boucler », « Suivre la vidéo », et ce que fait le prof
+                   (Début / Fin), sa durée, « Boucler », « Suivre la vidéo », et ce que fait le pianiste
                    dedans. Au milieu, les accords relevés (repliés). En bas, la vitesse de la
                    vidéo, ses outils, et le message de lecture. -->
               <section class="pedago-under" id="pedagogie-under" aria-label="Le passage et les réglages de la vidéo">
@@ -1082,7 +1082,7 @@
                      servait pas). -->
                 <div class="pedago-passage" id="pedagogie-passage" hidden>
                   <div class="pedago-timeline-tip" id="pedagogie-timeline-tip" hidden>
-                    <span>Glisse sur la barre pour choisir un passage : le Copilote regardera ce que le prof y joue, pour te l'expliquer ou te le rejouer.</span>
+                    <span>Glisse sur la barre pour choisir un passage : le Copilote regardera ce que le pianiste y joue, pour te l'expliquer ou te le rejouer.</span>
                     <button type="button" class="pedago-timeline-tip-ok" id="pedagogie-timeline-tip-ok">Compris</button>
                   </div>
                   <div class="pedago-timeline-mount" id="pedagogie-timeline"></div>
@@ -1093,17 +1093,6 @@
                 </div>
 
                 <div class="pedago-tools pedagogie-video-actions" id="pedagogie-video-actions" style="display: none;">
-                  <div class="pedago-transport" id="pedagogie-transport" role="group" aria-label="Lecture du tutoriel">
-                    <button type="button" id="pedagogie-transport-play" aria-label="Lire">▶</button>
-                    <button type="button" id="pedagogie-transport-back" aria-label="Revenir de cinq secondes">⟲ 5 s</button>
-                    <span id="pedagogie-transport-time">0:00 / 0:00</span>
-                    <span id="pedagogie-transport-modes" role="group" aria-label="Source de lecture" hidden>
-                      <button type="button" data-source="video" aria-pressed="true">La vidéo</button>
-                      <button type="button" data-source="replay" aria-pressed="false">Le rejeu au piano</button>
-                    </span>
-                    <button type="button" id="pedagogie-transport-mute" aria-label="Couper le son de la vidéo" aria-pressed="false">♫</button>
-                    <input type="range" id="pedagogie-transport-volume" min="0" max="1" step="0.05" value="1" aria-label="Volume de la vidéo">
-                  </div>
                     <div class="pedago-passage-actions">
                       <button type="button" class="pedago-tool-btn pedago-passage-loop" id="pedagogie-passage-loop" aria-pressed="false" title="La vidéo tourne en boucle sur ce passage"><svg class="tr-i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>Boucler</button>
                       <button type="button" class="pedago-tool-btn pedago-passage-follow" id="pedagogie-passage-follow" hidden title="Effacer le passage : le Copilote suit à nouveau la vidéo"><svg class="tr-i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>Effacer</button>
@@ -1117,7 +1106,7 @@
                     <button type="button" id="pedagogie-options-btn" aria-label="Plus d'options" title="Plus d'options" aria-haspopup="menu" aria-expanded="false" aria-controls="pedagogie-options-menu">⋯</button>
                     <div id="pedagogie-options-menu" role="menu" aria-label="Options du tutoriel" hidden>
                       <button type="button" role="menuitem" class="tr-text-button pedagogie-secondary-btn" id="pedagogie-calibrate-btn" hidden title="Cliquez ensuite les 4 coins du clavier sur la vidéo : l'application lira les touches à l'image">Calibrer</button>
-                      <button type="button" role="menuitem" class="tr-text-button pedagogie-secondary-btn" id="pedagogie-redo-btn" hidden title="Relire toute la vidéo et refaire l'analyse de ce que joue le prof">Refaire l'analyse</button>
+                      <button type="button" role="menuitem" class="tr-text-button pedagogie-secondary-btn" id="pedagogie-redo-btn" hidden title="Relire toute la vidéo et refaire l'analyse de ce que joue le pianiste">Refaire l'analyse</button>
                     </div>
                   </div>
                 </div>
@@ -1143,7 +1132,7 @@
                 </div>
                 <button type="button" class="pedago-copilot-collapse" id="pedagogie-copilot-collapse"
                         aria-label="Replier le Copilote" title="Replier le Copilote" aria-controls="pedagogie-copilot-panel">
-                  <span aria-hidden="true">›</span>
+                  <span aria-hidden="true">›</span> Replier le Copilote
                 </button>
                 <!-- [Claude] — 2026-10-03 — Agrandir / Réduire d'un clic (la poignée fait de même). -->
                 <button type="button" class="pedago-copilot-size" id="pedagogie-copilot-size" aria-pressed="false" aria-controls="pedagogie-copilot-panel"
@@ -1159,13 +1148,13 @@
             </aside>
             <aside class="pedago-copilot-rail" id="pedagogie-copilot-rail" aria-label="Actions du Copilote">
               <button type="button" id="pedagogie-copilot-open" aria-expanded="false"
-                      aria-controls="pedagogie-copilot-panel">Ouvrir le Copilote</button>
+                      aria-controls="pedagogie-copilot-panel">Déployer le Copilote</button>
               <p class="pedago-rail-heading">Sur le passage choisi :</p>
               <div class="pedago-rail-actions" id="pedagogie-copilot-rail-actions"></div>
               <div class="pedago-rail-preview" id="pedagogie-copilot-preview" hidden>
                 <span class="pedago-rail-unread" id="pedagogie-copilot-unread" role="status" aria-live="polite" hidden>nouvelle réponse</span>
                 <p id="pedagogie-copilot-preview-text"></p>
-                <button type="button" id="pedagogie-copilot-read">… Lire</button>
+                <button type="button" id="pedagogie-copilot-read">Voir la réponse en entier</button>
               </div>
             </aside>
           </div>

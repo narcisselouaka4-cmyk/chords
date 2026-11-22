@@ -171,10 +171,10 @@ function testCopilotErrorText() {
 // trop d'inscriptions » ; son choix : des réponses courtes, le détail sur demande).
 function testSplitAnswerNotes() {
   const notes = 'Sur Fmaj7 : main gauche Fa2 Do3 Mi3 · main droite La3 Do4 Mi4\nSur E7 : main gauche Mi2 Ré3 Sol#3 · main droite Si3 Ré4 Sol#4';
-  const answer = `Le prof garde la tierce et la septième en main gauche.\n\n${notes}\n\nÉcoute l'exemple ci-dessous.`;
+  const answer = `Le pianiste garde la tierce et la septième en main gauche.\n\n${notes}\n\nÉcoute l'exemple ci-dessous.`;
   const split = splitAnswerNotes(answer, `${notes}\n`);
   check('Les notes écrites par l\'application sont repliées : la réponse garde son texte, sans elles',
-    split.notes === notes && split.text === 'Le prof garde la tierce et la septième en main gauche.\n\nÉcoute l\'exemple ci-dessous.',
+    split.notes === notes && split.text === 'Le pianiste garde la tierce et la septième en main gauche.\n\nÉcoute l\'exemple ci-dessous.',
     JSON.stringify(split));
   check('Sans notes de l\'application : rien n\'est replié',
     splitAnswerNotes('Une réponse.', undefined).notes === '' && splitAnswerNotes('Une réponse.', '').text === 'Une réponse.');
@@ -209,12 +209,12 @@ function testAnswerActions() {
 // flopée de notes qu'on ne distingue pas bien le jeu du prof »).
 function testExampleSubtitle() {
   const pedal = [{ time: 0, type: 'sustain', value: true }, { time: 0, type: 'noteOn', note: 60 }];
-  const prof = { subtitle: '15 notes jouées par le professeur · avec sa pédale · ses explications raccourcies à 2 s', events: pedal };
-  check('Avec la pédale : le sous-titre tel quel', exampleSubtitle(prof) === prof.subtitle && hasPedalEvents(prof));
+  const pianiste = { subtitle: '15 notes jouées par le pianiste · avec sa pédale · ses explications raccourcies à 2 s', events: pedal };
+  check('Avec la pédale : le sous-titre tel quel', exampleSubtitle(pianiste) === pianiste.subtitle && hasPedalEvents(pianiste));
   check('Sans la pédale : « sans pédale » à la place de « avec sa pédale »',
-    exampleSubtitle(prof, { pedal: false }) === '15 notes jouées par le professeur · sans pédale · ses explications raccourcies à 2 s');
+    exampleSubtitle(pianiste, { pedal: false }) === '15 notes jouées par le pianiste · sans pédale · ses explications raccourcies à 2 s');
   check('« pédale à chaque accord » et « pédale comprise » aussi',
-    exampleSubtitle({ subtitle: '8 notes jouées par le professeur · pédale à chaque accord', events: pedal }, { pedal: false }) === '8 notes jouées par le professeur · sans pédale'
+    exampleSubtitle({ subtitle: '8 notes jouées par le pianiste · pédale à chaque accord', events: pedal }, { pedal: false }) === '8 notes jouées par le pianiste · sans pédale'
     && exampleSubtitle({ subtitle: '12 notes comme tu les as jouées, pédale comprise · transposées de +2 demi-tons', events: pedal }, { pedal: false }) === '12 notes comme tu les as jouées · sans pédale · transposées de +2 demi-tons');
   check('Un sous-titre qui ne parle pas de pédale : « sans pédale » ajouté',
     exampleSubtitle({ subtitle: 'Repris de 0:00–0:09', events: pedal }, { pedal: false }) === 'Repris de 0:00–0:09 · sans pédale');

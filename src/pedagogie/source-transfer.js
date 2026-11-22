@@ -41,7 +41,7 @@ export function sourceTransferRequest(message, context = {}, options = {}) {
   if (options.resume?.sourceId && options.resume.sourceId !== sourceId) return refused('La source de la demande précédente n’est plus ouverte. Rouvre-la pour reprendre cette adaptation ; je ne la remplace pas par une autre source.');
   const tooLong = 'Ce passage est trop long pour une adaptation précise. Sélectionne le mouvement voulu (dix minutes au maximum) ; je ne travaille pas seulement sur son début à ton insu.';
   const mine = Boolean(options.resume?.playingSource) || /\b(?:mon|ma|mes)\s+(?:jeu|mouvement|voicing|accord|lick|passage|encha[iî]nement|session)|ce que (?:j’ai|j'ai|je viens de) jou/i.test(message);
-  const teacher = /\b(?:prof|professeur|tuto|tutoriel|vidéo|video|cover)\b|\b(?:son|ses)\s+(?:jeu|mouvement|voicing|accord|lick|passage)/i.test(message);
+  const teacher = /\b(?:prof|(?:professeur|pianiste)|tuto|tutoriel|vidéo|video|cover)\b|\b(?:son|ses)\s+(?:jeu|mouvement|voicing|accord|lick|passage)/i.test(message);
   let source;
   let label;
   let playingSource = null;
@@ -128,7 +128,7 @@ export function sourceTransferRequest(message, context = {}, options = {}) {
   }
   // Le moteur historique dit « prof » ; une session personnelle reste attribuée au pianiste.
   const wording = (text) => label === 'passage vidéo' ? text : String(text || '')
-    .replace(/du prof/g, 'de ton jeu').replace(/Ses voicings/g, 'Tes voicings').replace(/ses voicings/g, 'tes voicings')
+    .replace(/du pianiste/g, 'de ton jeu').replace(/Ses voicings/g, 'Tes voicings').replace(/ses voicings/g, 'tes voicings')
     .replace(/Son lick/g, 'Ton lick').replace(/son lick/g, 'ton lick');
   if (result.example) {
     result.example.title = wording(result.example.title);
@@ -164,7 +164,7 @@ function previousTransfer(message, messages) {
 
 /** « Entre le 1 et le 6 » précise un emplacement dans la grille précédente. */
 export function insertionFollowup(message, messages = [], context = {}) {
-  if (!/jou|rejou|ins[èée]r|gliss|plac|ajout|appliqu/i.test(message) || /^(?:pourquoi|quelle?\b|comment (?:il|le prof))/i.test(String(message).trim())) return null;
+  if (!/jou|rejou|ins[èée]r|gliss|plac|ajout|appliqu/i.test(message) || /^(?:pourquoi|quelle?\b|comment (?:il|le (?:prof|pianiste)))/i.test(String(message).trim())) return null;
   const placement = insertionBetween(message);
   if (!placement) return null;
   const previous = previousTransfer(message, messages);

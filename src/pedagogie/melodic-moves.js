@@ -231,7 +231,7 @@ const span = (m) => (clock(m.start) === clock(m.end) ? clock(m.start) : `${clock
 export function movesLines(moves, { max = 8 } = {}) {
   if (!moves?.length) return [];
   const sharps = false;
-  const out = ['Lignes du prof ici (calculées d\'après ses notes : lick sur un accord, approche qui mène à l\'accord suivant, ou ligne à la place d\'un accord de la boucle) :'];
+  const out = ['Lignes du pianiste ici (calculées d\'après ses notes : lick sur un accord, approche qui mène à l\'accord suivant, ou ligne à la place d\'un accord de la boucle) :'];
   for (const m of moves.slice(0, max)) {
     const where = `${span(m)} ${HAND_WORDS[m.hand]}`;
     const melody = m.notes.map((midi) => noteLabel(midi, { sharps })).join(' ');

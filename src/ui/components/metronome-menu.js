@@ -129,7 +129,7 @@ export function createMetronomeMenu({ state = {}, onChange = () => {}, onToggle 
   const followLabel = node('label', 'metronome-menu-follow');
   const follow = node('input', '', { type: 'checkbox' });
   const followText = node('span', '', {}, 'Suivre la vidéo');
-  const followHint = node('small', '', {}, 'Les clics tombent sur les temps du prof, seulement quand la vidéo joue.');
+  const followHint = node('small', '', {}, 'Les clics tombent sur les temps du pianiste, seulement quand la vidéo joue.');
   const followCol = node('span', 'metronome-menu-follow-text');
   followCol.append(followText, followHint);
   followLabel.append(follow, followCol);

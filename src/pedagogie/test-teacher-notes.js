@@ -107,7 +107,7 @@ function testTranspose() {
 function testPassageExample() {
   const ex = passageExample(TEACHER, { start: 0, end: 3, title: 'Le passage de 0:00' });
   const ons = ex.events.filter((e) => e.type === 'noteOn');
-  check('Passage en exemple : les notes exactes du professeur', ons.map((e) => e.note).join(',') === '38,53,57,60,64,74,75,76', ons.map((e) => e.note).join(','));
+  check('Passage en exemple : les notes exactes du pianiste', ons.map((e) => e.note).join(',') === '38,53,57,60,64,74,75,76', ons.map((e) => e.note).join(','));
   check('Passage en exemple : moments gardés (lick à 2 s), mains gardées', ons.find((e) => e.note === 74).time === 2 && ons.find((e) => e.note === 38).hand === 'lh');
   check('Passage en exemple : le moment de la vidéo est gardé', ex.kind === 'tutorial' && ex.tutorialStart === 0 && ex.tutorialEnd === 3 && ex.title === 'Le passage de 0:00');
   check('Passage en exemple : rien à marquer au clavier (touches en jaune), seulement notes et pédale', ex.steps === undefined && ex.events.every((e) => ['noteOn', 'noteOff', 'sustain'].includes(e.type)));
@@ -152,7 +152,7 @@ function testPassageExample() {
   const gap = passageExample([{ midi: 60, start: 0, end: 1 }, { midi: 64, start: 12, end: 13 }], { start: 0, end: 14, speech: talk });
   const second = gap.events.find((e) => e.type === 'noteOn' && e.note === 64).time;
   check('Rejeu : une explication de 11 s est ramenée à 2 s', Math.abs(second - 3) < 0.01, `${second}`);
-  check('Rejeu : la pause est signalée (« le prof explique », avec ses instants dans la vidéo)',
+  check('Rejeu : la pause est signalée (« le pianiste explique », avec ses instants dans la vidéo)',
     JSON.stringify(gap.markers) === JSON.stringify([{ at: 1, until: 3, videoStart: 1, videoEnd: 12, kind: 'parle' }]) && /explications raccourcies à 2 s/.test(gap.subtitle),
     `${JSON.stringify(gap.markers)} — ${gap.subtitle}`);
   check('Rejeu : la pédale est relevée pendant l\'explication', pedalOf(gap) === '↓0.04 ↑1.3 ↓3 ↑4.3', pedalOf(gap));

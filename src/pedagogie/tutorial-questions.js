@@ -143,10 +143,9 @@ export function applyQuestion({ kind = 'voicing', progression = '4-5-3-6-2-5-1',
  * s'écrit dans la case.
  */
 export const TUTORIAL_QUICK_ACTIONS = [
-  { label: 'Explique ce passage', message: 'Explique ce passage.' },
-  { label: 'Rejoue ce passage', message: 'Rejoue ce passage.' },
-  { label: 'Rejoue-le en…', chooser: 'key' },
-  { label: 'Applique-le à…', chooser: 'apply' },
+  { label: 'Explique-moi ce passage', message: 'Explique-moi ce passage.' },
+  { label: 'Rejoue-le au piano', message: 'Rejoue-le au piano.' },
+  { label: 'Transpose-le…', chooser: 'key' },
 ];
 
 // ── Ce que demande le pianiste (repli déterministe du Copilote) ─────────────────
@@ -255,7 +254,7 @@ function classifyTutorialRequest(text) {
   // d'entendre ? » (vidéo de Narcisse), « rejoue ce passage » : SES notes, sur le passage
   // affiché. « Rejoue ma mélodie » parle du jeu du pianiste (play_my_playing) : exclu.
   if (REPLAY.test(text)) return { kind: 'replay' };
-  if (/c'est quoi (?:ce|le|son|cet|cette) (?:voicing|accord)|quel (?:est )?(?:ce |le |son )?voicing|(?:ce|son) voicing ?\?|comment (?:il|le prof) (?:pose|construit|joue|voice) (?:cet? accord|ce voicing)/i.test(text)) {
+  if (/c'est quoi (?:ce|le|son|cet|cette) (?:voicing|accord)|quel (?:est )?(?:ce |le |son )?voicing|(?:ce|son) voicing ?\?|comment (?:il|le (?:prof|pianiste)|le pianiste) (?:pose|construit|joue|voice) (?:cet? accord|ce voicing)/i.test(text)) {
     return { kind: 'voicing' };
   }
   if (/voulu (?:dire|montrer)|qu'est-ce qu'il (?:dit|veut dire|montre|explique)|que (?:dit|veut dire|montre)-t-il|(?:explique|r[ée]explique)(?:-moi)? (?:ce qu'il|ce passage|ce moment)/i.test(text)) {

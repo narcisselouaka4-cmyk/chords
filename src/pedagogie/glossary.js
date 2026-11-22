@@ -220,7 +220,7 @@ export function transcriptionUnavailableState() {
     available: false,
     reason: NARRATION_REASON.DEPENDENCY,
     message: 'La reconnaissance vocale n\'est pas installée sur cet ordinateur : la parole du '
-      + 'professeur n\'a donc pas pu être transcrite. Cela ne dit rien du contenu de la vidéo. '
+      + 'pianiste n\'a donc pas pu être transcrite. Cela ne dit rien du contenu de la vidéo. '
       + 'Pour l\'activer : pip install faster-whisper dans l\'environnement Python du projet.',
   };
 }
@@ -236,7 +236,7 @@ export function transcriptionFailedState(detail = null) {
     available: false,
     reason: NARRATION_REASON.FAILED,
     detail: detail || null,
-    message: 'La transcription de la bande son a échoué : la parole du professeur n\'a pas pu '
+    message: 'La transcription de la bande son a échoué : la parole du pianiste n\'a pas pu '
       + 'être lue. Le relevé d\'accords ci-dessus, lui, reste valable.',
   };
 }

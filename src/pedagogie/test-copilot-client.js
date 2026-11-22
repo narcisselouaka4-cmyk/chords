@@ -1293,16 +1293,16 @@ function testTutorialPassageTool() {
   const call = (args) => ({ function: { name: 'play_tutorial_passage', arguments: JSON.stringify(args) } });
   const lick = executeToolCalls([call({ start: 2, end: 3, title: 'Le lick de 0:02' })], 'Voici le lick.', { tutorial: TUTORIAL });
   const ons = (ex) => (ex?.events || []).filter((e) => e.type === 'noteOn').map((e) => e.note).join(',');
-  check('play_tutorial_passage : les notes exactes du professeur', ons(lick.example) === '74,75,76' && lick.example.title === 'Le lick de 0:02', ons(lick.example));
+  check('play_tutorial_passage : les notes exactes du pianiste', ons(lick.example) === '74,75,76' && lick.example.title === 'Le lick de 0:02', ons(lick.example));
   check('play_tutorial_passage : l\'exemple garde le moment de la vidéo', lick.example.tutorialStart === 2 && lick.example.tutorialEnd === 3);
   const inF = executeToolCalls([call({ start: 2, end: 3, transposeTo: 'F' })], 'En Fa.', { tutorial: TUTORIAL });
   check('play_tutorial_passage : transposé de Do en Fa (+5)', ons(inF.example) === '79,80,81', ons(inF.example));
   const lh = executeToolCalls([call({ start: 0, end: 2, hand: 'LH' })], '', { tutorial: TUTORIAL });
   check('play_tutorial_passage : main gauche seule', ons(lh.example) === '38');
   const none = executeToolCalls([call({ start: 2, end: 3 })], 'Voici le lick.', { tutorial: null });
-  check('Sans notes du professeur : pas d\'exemple, message honnête', !none.example && /pas les notes exactes jouées par le professeur/.test(none.content || ''), none.content);
+  check('Sans notes du pianiste : pas d\'exemple, message honnête', !none.example && /pas les notes exactes jouées par le pianiste/.test(none.content || ''), none.content);
   const empty = executeToolCalls([call({ start: 30, end: 32 })], '', { tutorial: TUTORIAL });
-  check('Aucune note lue entre deux instants : dit tel quel', !empty.example && /Aucune note du professeur/.test(empty.content || ''), empty.content);
+  check('Aucune note lue entre deux instants : dit tel quel', !empty.example && /Aucune note du pianiste/.test(empty.content || ''), empty.content);
 }
 
 // [Claude] — 2026-10-03 — Vidéo de Narcisse (tuto GHM) : de 0:04 à 0:24 le prof PARLE. Le
@@ -1314,12 +1314,12 @@ function testSpeechAndReplay() {
   const call = (args) => ({ function: { name: 'play_tutorial_passage', arguments: JSON.stringify(args) } });
   const talking = { ...TUTORIAL, activity: [{ start: 0, end: 4, kind: 'joue' }, { start: 4, end: 24, kind: 'parle' }] };
   const speech = executeToolCalls([call({ start: 4, end: 24 })], 'Voici.', { tutorial: talking });
-  check('Passage où il parle : rien n\'est rejoué, et le Copilote le dit', !speech.example && /Entre 0:04 et 0:24, le prof parle : il ne joue pas/.test(speech.content || ''), speech.content);
+  check('Passage où il parle : rien n\'est rejoué, et le Copilote le dit', !speech.example && /Entre 0:04 et 0:24, le pianiste parle : il ne joue pas/.test(speech.content || ''), speech.content);
   check('… sans le message « n\'a pas pu lire son clavier »', !/pas pu lire son clavier/.test(speech.content || ''));
   const reason = executeToolCalls([call({ start: 0, end: 2 })], '', { tutorial: { ...TUTORIAL, noteEvents: [], notesUnavailable: 'transcription des notes au son non installée' } });
   check('Notes vraiment absentes : la raison est dite', /transcription des notes au son non installée/.test(reason.content || ''), reason.content);
   const apply = executeToolCalls([{ function: { name: 'apply_tutorial_passage', arguments: JSON.stringify({ start: 4, end: 24, what: 'voicing', chords: ['Fmaj7', 'G7', 'Cmaj7'] }) } }], '', { tutorial: { ...talking, chords: TUTORIAL.segments } });
-  check('Appliquer un passage où il parle : on le dit, sans exemple', !apply.example && /le prof parle/.test(apply.content || ''), apply.content);
+  check('Appliquer un passage où il parle : on le dit, sans exemple', !apply.example && /le pianiste parle/.test(apply.content || ''), apply.content);
   const withPedal = executeToolCalls([call({ start: 0, end: 4 })], '', { tutorial: { ...TUTORIAL, pedals: [{ start: 0.05, end: 1.95 }] } });
   const pedal = (withPedal.example?.events || []).filter((e) => e.type === 'sustain').map((e) => `${e.value ? '↓' : '↑'}${e.time}`).join(' ');
   check('Rejeu : la pédale relevée au son est reprise', pedal.startsWith('↓0.05 ↑1.95') && /avec sa pédale/.test(withPedal.example?.subtitle || ''), `${pedal} — ${withPedal.example?.subtitle}`);
@@ -1334,7 +1334,7 @@ function testSpeechAndReplay() {
   check('… le choix du modèle est gardé quand c\'est bien ce passage',
     tutorialToolCalls(parseTutorialRequest('Reproduis ce qu\'il a joué'), [call({ start: 0.2, end: 4, hand: 'RH' })], tutorial) === null);
   check('… et imposé quand le modèle n\'appelle aucun outil', tutorialToolCalls(parseTutorialRequest('Rejoue ce passage'), undefined, tutorial)?.[0]?.function?.name === 'play_tutorial_passage');
-  check('« Rejoue ma mélodie » parle de son jeu à lui, pas du prof', parseTutorialRequest('Rejoue ma mélodie') === null && parseTutorialRequest('rejoue-moi ma main gauche') === null);
+  check('« Rejoue ma mélodie » parle de son jeu à lui, pas du pianiste', parseTutorialRequest('Rejoue ma mélodie') === null && parseTutorialRequest('rejoue-moi ma main gauche') === null);
 }
 
 async function testTutorialContextInPrompt() {
@@ -1352,7 +1352,7 @@ async function testTutorialContextInPrompt() {
   global.localStorage.store = FULL_PROMPT_CONFIG();
   const context = {
     type: 'tutorial', path: '/t/cours.mp4', name: 'Cours de gospel', key: 'C', sourceLabel: 'lu à l\'image (clavier dessiné)',
-    summary: 'Le professeur enchaîne Dm9 et G13 puis joue un lick chromatique.',
+    summary: 'Le pianiste enchaîne Dm9 et G13 puis joue un lick chromatique.',
     chords: TUTORIAL.segments, transcript: [{ start: 1, text: 'On pose le Dm9.' }],
     notesTimeline: ['- 0:00 Dm9 : Ré2 | Fa3 La3 Do4 Mi4', '- 0:02 G13 : — | Ré5 · puis Ré#5 Mi5'],
     noteEvents: TUTORIAL.noteEvents,
@@ -1387,8 +1387,8 @@ async function testTutorialContextInPrompt() {
     moment: { now: 24, start: 4, end: 24, chords: [], timeline: [], transcript: [{ start: 4.2, text: 'Welcome back.' }], activity: [{ start: 4, end: 24, kind: 'parle' }], spokenOnly: true },
   } });
   const system3 = body?.messages?.[0]?.content || '';
-  check('Prompt : « Ce que fait le prof » (il joue, il parle) et « Ici, le prof ne joue pas »',
-    /## Ce que fait le prof/.test(system3) && /il parle 0:04–0:24/.test(system3) && /Dans ce passage : il parle 0:04–0:24\./.test(system3) && /Ici, le prof ne joue pas : il parle/.test(system3), system3.slice(-1200));
+  check('Prompt : « Ce que fait le pianiste » (il joue, il parle) et « Ici, le pianiste ne joue pas »',
+    /## Ce que fait le pianiste/.test(system3) && /il parle 0:04–0:24/.test(system3) && /Dans ce passage : il parle 0:04–0:24\./.test(system3) && /Ici, le pianiste ne joue pas : il parle/.test(system3), system3.slice(-1200));
   check('Règle 19 : là où il parle sans jouer, il explique ce qu\'il dit', /là où il parle sans jouer, explique ce qu'il dit/.test(system3));
   global.fetch = originalFetch;
 }
@@ -1430,7 +1430,7 @@ function testApplyTutorialPassageTool() {
   ], '', { tutorial: TEACHER });
   check('apply_tutorial_passage l\'emporte sur play_progression (voicings de l\'application)', both.example?.kind === 'tutorial-transfer' && both.ignored === 1, `${both.example?.kind} ${both.ignored}`);
   const none = executeToolCalls([call({ start: 0, end: 6, what: 'voicing', chords: ['Fmaj7'] })], 'Voici.', { tutorial: null });
-  check('apply_tutorial_passage sans notes du prof : pas d\'exemple, message honnête', !none.example && /pas les notes exactes jouées par le professeur/.test(none.content || ''), none.content);
+  check('apply_tutorial_passage sans notes du pianiste : pas d\'exemple, message honnête', !none.example && /pas les notes exactes jouées par le pianiste/.test(none.content || ''), none.content);
   const far = executeToolCalls([call({ start: 30, end: 40, what: 'voicing', chords: ['Fmaj7'] })], '', { tutorial: TEACHER });
   check('apply_tutorial_passage sur un passage sans notes : dit simplement', !far.example && /pas les notes jouées/.test(far.content || ''), far.content);
 
@@ -1442,7 +1442,7 @@ function testApplyTutorialPassageTool() {
   const passingTutorial = { key: 'C', noteEvents: passingNotes, chords: passingGrid, moment: { ...TEACHER_MOMENT, chords: passingGrid } };
   const ench = executeToolCalls([call({ start: 0, end: 6, what: 'enchainement', chords: ['Dm7', 'G7', 'Cmaj7', 'Fmaj7'] })], 'Il glisse une dominante un demi-ton au-dessus.', { tutorial: passingTutorial });
   check('apply_tutorial_passage, son enchaînement : sa substitution tritonique glissée devant chaque accord qui s\'y prête',
-    names(ench) === 'Dm7 G7 Db9 Cmaj7 Fmaj7' && /Enchaînement repris du prof \(0:03 : G13 → Db9 → Cmaj9, dominante un demi-ton au-dessus de l'arrivée \(substitution tritonique\)\)/.test(ench.content || ''),
+    names(ench) === 'Dm7 G7 Db9 Cmaj7 Fmaj7' && /Enchaînement repris du pianiste \(0:03 : G13 → Db9 → Cmaj9, dominante un demi-ton au-dessus de l'arrivée \(substitution tritonique\)\)/.test(ench.content || ''),
     `${names(ench)} | ${(ench.content || '').split('\n')[2]}`);
 
   // Lot 4 : son lick. Le prof joue Ré5 Do5 Si4 La4 Fa♯4 Sol4 sur G13 (après son accord).
@@ -1450,7 +1450,7 @@ function testApplyTutorialPassageTool() {
   const lickTutorial = { key: 'C', noteEvents: lickNotes, chords: TEACHER_GRID, moment: TEACHER_MOMENT };
   const lick = executeToolCalls([call({ start: 0, end: 6, what: 'lick', chords: ['Dm7', 'G7', 'Cmaj7'] })], 'Il part de la quinte et descend jusqu\'à la fondamentale.', { tutorial: lickTutorial });
   check('apply_tutorial_passage, son lick : sa ligne posée sur la dominante de la progression, notes écrites',
-    /Lick repris du prof \(0:02–0:03, main droite, sur G13 : 5 · 11 · 3 · 9 · \(7\) · 1/.test(lick.content || '') && /- \*\*G7\*\* : main droite Ré5 Do5 Si4 La4 Fa♯4 Sol4/.test(lick.content || '')
+    /Lick repris du pianiste \(0:02–0:03, main droite, sur G13 : 5 · 11 · 3 · 9 · \(7\) · 1/.test(lick.content || '') && /- \*\*G7\*\* : main droite Ré5 Do5 Si4 La4 Fa♯4 Sol4/.test(lick.content || '')
     && lick.example?.kind === 'tutorial-transfer', (lick.content || '').split('\n').slice(1, 4).join(' / '));
 }
 
@@ -1460,7 +1460,7 @@ function testTutorialRouting() {
   const free = parseTutorialRequest('Comment est-ce qu\'on appliquerait ce qu\'il vient de faire dans une progression 4-5-3-6-2-5-1 ?');
   check('la question de Narcisse, tapée telle quelle : reconnue', free?.kind === 'apply' && free.progression === '4-5-3-6-2-5-1' && free.what === null, JSON.stringify(free));
   check('« Que donnerait ce voicing en Fa dièse alors qu\'il est en Do ? » : autre tonalité (Fa dièse)', parseTutorialRequest('Que donnerait ce voicing dans la gamme de Fa dièse alors qu\'il est en Do ?')?.key === 'Fa dièse');
-  check('« Joue-moi un 2-5-1 en Do » : question générale, pas le passage du prof', parseTutorialRequest('Joue-moi un 2-5-1 en Do') === null);
+  check('« Joue-moi un 2-5-1 en Do » : question générale, pas le passage du pianiste', parseTutorialRequest('Joue-moi un 2-5-1 en Do') === null);
   check('« C\'est quoi ce voicing ? » et « Explique ce passage. » reconnus', parseTutorialRequest('C\'est quoi ce voicing ?')?.kind === 'voicing' && parseTutorialRequest('Explique ce passage.')?.kind === 'meaning');
   // [Claude] — 2026-10-04 — Les phrases des étiquettes (ce qui est écrit part).
   const replayIn = parseTutorialRequest(otherKeyQuestion('F'));
@@ -1529,8 +1529,8 @@ async function testTutorialStructureInPrompt() {
     && /## Grille relevée \(chaque changement d'accord, du début à la fin : ce n'est pas la progression/.test(system), system.slice(structureAt, structureAt + 600));
   check('Le passage désigné est situé dans la structure (tour, accords de la boucle, passage)',
     /Dans la structure : boucle 1 – 6 – 4 – 5 \(G – Em – C – D\), tour 3 sur 6\./.test(system) && /Accords de passage ici : 0:17 B7 avant le 6 \(Em\)/.test(system));
-  check('Les lignes du prof dans le passage : un lick sur G (le 1), décrit par ses notes',
-    /Lignes du prof ici \(calculées d'après ses notes/.test(system) && /- 0:16 main droite : lick sur G \(le 1\) — 5 · 13 · 5 · 3\./.test(system), system.slice(system.indexOf('Lignes du prof'), system.indexOf('Lignes du prof') + 300));
+  check('Les lignes du pianiste dans le passage : un lick sur G (le 1), décrit par ses notes',
+    /Lignes du pianiste ici \(calculées d'après ses notes/.test(system) && /- 0:16 main droite : lick sur G \(le 1\) — 5 · 13 · 5 · 3\./.test(system), system.slice(system.indexOf('Lignes du pianiste'), system.indexOf('Lignes du pianiste') + 300));
   check('Règle 21 : la progression, c\'est la boucle, jamais la liste des accords',
     /21\. Progression d'un tutoriel/.test(system) && /jamais avec la liste des accords joués du début à la fin/.test(system)
     && /D'abord la boucle : combien d'accords, lesquels en degrés/.test(system)
@@ -1551,7 +1551,7 @@ async function testTutorialApplyInSend() {
   global.localStorage.store = { 'piano-jazz-ai-config': JSON.stringify({ apiKey: 'fake-key', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-20b', monthlyCap: 50 }) };
   const context = { type: 'tutorial', path: '/t/cours.mp4', name: 'Cours de gospel', key: 'C', chords: TEACHER_GRID, noteEvents: TEACHER_NOTES, notesTimeline: TEACHER_MOMENT.timeline, moment: TEACHER_MOMENT };
 
-  reply = { role: 'assistant', content: 'Le prof garde la fondamentale seule à gauche et une forme à quatre sons à droite. En Fa♯, la progression devient **G#m7 → C#7 → F#maj7**.' };
+  reply = { role: 'assistant', content: 'Le pianiste garde la fondamentale seule à gauche et une forme à quatre sons à droite. En Fa♯, la progression devient **G#m7 → C#7 → F#maj7**.' };
   const res = await sendCopilotMessage({ message: applyQuestion({ kind: 'voicing', progression: '2-5-1', key: 'F#' }), messages: [], context });
   const tools = (bodies[0]?.tools || []).map((t) => t.function?.name);
   check('Pédagogie : adaptation calculée avant tout appel au modèle', bodies.length === 0);

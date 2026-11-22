@@ -30,10 +30,10 @@ const saved = upsertGrid([], grid, () => 'perso-1');
 check('… et la grille s\'enregistre telle quelle dans Perso', saved.grid?.chords.map((c) => c.name).join(' ') === 'Fmaj7 F#dim7 G7 Cmaj7 G7');
 
 console.log('Favoris');
-const favs = favoritesFromExample(transfer, { technique: 'Voicing du prof' });
+const favs = favoritesFromExample(transfer, { technique: 'Voicing du pianiste' });
 check('chaque voicing exact, sans doublon (G7 deux fois = un favori)', favs.length === 4 && favs.map((f) => f.name).join(' ') === 'Fmaj7 F#dim7 G7 Cmaj7', favs.map((f) => f.name).join(' '));
 check('mains, notes, accord et libellé gardés', favs[0].rootPc === 5 && favs[0].quality === 'maj7' && favs[0].lh.join(',') === '41,52' && favs[0].rh.join(',') === '57,60,67'
-  && favs[0].technique === 'Voicing du prof' && favs[0].key === '5|maj7|41,52|57,60,67');
+  && favs[0].technique === 'Voicing du pianiste' && favs[0].key === '5|maj7|41,52|57,60,67');
 const store = { data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = v; } };
 saveFavorites(store, favs);
 check('… et ils se relisent comme des favoris de l\'Accord cible', loadFavorites(store).length === 4);

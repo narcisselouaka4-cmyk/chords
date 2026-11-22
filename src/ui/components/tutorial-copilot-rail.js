@@ -1,12 +1,12 @@
 // Le repli ne déplace pas la conversation : son moteur, ses choix et son lecteur restent uniques.
 import { TUTORIAL_QUICK_ACTIONS } from '../../pedagogie/tutorial-questions.js';
-export const COLLAPSED_KEY = 'pedagogie-copilot-collapsed';
+export const COLLAPSED_KEY = 'pedagogie-copilot-collapsed-v2';
 
 export function storedCopilotCollapsed(storage = null) {
   try {
     const value = (storage ?? globalThis.localStorage)?.getItem(COLLAPSED_KEY);
-    return value !== 'false' && value !== '0';
-  } catch { return true; }
+    return value === 'true' || value === '1';
+  } catch { return false; }
 }
 
 export function bindTutorialCopilotRail({ root, split, panel, getPath }) {

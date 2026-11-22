@@ -70,8 +70,8 @@ export function markerNote(marker) {
   const seconds = Math.round((marker.until - marker.at) * 10) / 10;
   const short = `${String(seconds).replace('.', ',')} s`;
   return marker.kind === 'parle'
-    ? `Ici, le prof explique (${range}) : sa pause est raccourcie à ${short}.`
-    : `Ici, le prof s'arrête de jouer (${range}) : sa pause est raccourcie à ${short}.`;
+    ? `Ici, le pianiste explique (${range}) : sa pause est raccourcie à ${short}.`
+    : `Ici, le pianiste s'arrête de jouer (${range}) : sa pause est raccourcie à ${short}.`;
 }
 
 /**
@@ -87,7 +87,7 @@ export function markerSpans(example, duration = exampleSeconds(example)) {
       kind: m.kind === 'parle' ? 'parle' : 'pause',
       left: pct(m.at),
       width: Math.max(0.5, pct(Math.min(m.until, duration) - m.at)),
-      title: `${m.kind === 'parle' ? 'Le prof explique' : 'Le prof s\'arrête'} (${clock(m.videoStart)} → ${clock(m.videoEnd)})`,
+      title: `${m.kind === 'parle' ? 'Le pianiste explique' : 'Le pianiste s\'arrête'} (${clock(m.videoStart)} → ${clock(m.videoEnd)})`,
     }));
 }
 

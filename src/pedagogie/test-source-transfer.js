@@ -63,11 +63,11 @@ await test('Le jeu MIDI personnel suit le même refus', () => {
   assert.equal(result.example, null);
   assert.match(result.error, /changerait le mouvement/);
 });
-await test('Un voicing MIDI personnel est adapté sans attribution au professeur', () => {
+await test('Un voicing MIDI personnel est adapté sans attribution au pianiste', () => {
   const result = request('Applique mes voicings sur 2-5-1 en Fa.', own);
   assert.ok(result.example, result.error);
   assert.equal(result.source, 'ton passage joué');
-  assert.doesNotMatch(result.text + result.example.title, /du prof/);
+  assert.doesNotMatch(result.text + result.example.title, /du pianiste/);
 });
 await test('Une session demandée ne se remplace pas par le dernier essai', () => {
   assert.equal(request('Applique le mouvement de ma session sur 2-5-1 en Do.', own).example, null);
@@ -75,7 +75,7 @@ await test('Une session demandée ne se remplace pas par le dernier essai', () =
 await test('La demande explicite de son propre jeu ne prend jamais la vidéo à sa place', () => {
   assert.match(request('Applique mon mouvement sur 2-5-1 en Do.').error, /pas ton jeu/);
 });
-await test('La demande explicite du prof ne prend jamais le jeu personnel à sa place', () => {
+await test('La demande explicite du pianiste ne prend jamais le jeu personnel à sa place', () => {
   assert.match(request('Applique ses voicings sur 2-5-1 en Do.', own).error, /Ouvre le tutoriel/);
 });
 await test('Sans sélection, sans notes, sans cible, les informations manquantes sont demandées', () => {
@@ -94,7 +94,7 @@ await test('La cible implicite reste dans sa tonalité d’origine après dépla
   assert.equal(result.example.source.start, 0);
   assert.equal(result.example.source.end, 4);
 });
-await test('Une relance du jeu personnel ouvert à côté d’une vidéo ne prend pas les notes du prof', () => {
+await test('Une relance du jeu personnel ouvert à côté d’une vidéo ne prend pas les notes du pianiste', () => {
   const ctx = { ...context, playing: own.playing };
   const first = request('Applique mon mouvement sur 2-5-1 en Fa.', ctx);
   const followup = transferFollowup('Conserve ce qui est possible.', [{ role: 'assistant', toolResult: { transferIntent: first.transferIntent } }]);

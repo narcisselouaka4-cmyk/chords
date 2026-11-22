@@ -5,7 +5,7 @@ import {
   passageWindow, chordsInWindow, momentContext, linkClockTimes, clock, DEFAULT_PASSAGE_SECONDS,
 } from './tutorial-moment.js';
 import {
-  applyQuestion, hisProgression, compatibleProgressions, otherKeyQuestion, keyIdFrom, keyLabel, TUTORIAL_QUICK_ACTIONS, TUTORIAL_PROGRESSIONS,
+  parseTutorialRequest, applyQuestion, hisProgression, compatibleProgressions, otherKeyQuestion, keyIdFrom, keyLabel, TUTORIAL_QUICK_ACTIONS, TUTORIAL_PROGRESSIONS,
 } from './tutorial-questions.js';
 import { tutorialMomentLines } from './copilot-client.js';
 
@@ -74,13 +74,13 @@ console.log('Questions toutes prêtes');
 // [Claude] — 2026-11-01 — Quatre propositions depuis le retrait du Guide du tuto (a511dc5, 16/10,
 // demande de Narcisse) : « Joue le résultat final » rejouait une progression RECONSTITUÉE, elle est
 // partie avec le Guide.
-check('quatre propositions : deux demandes et deux choix', TUTORIAL_QUICK_ACTIONS.length === 4
-  && TUTORIAL_QUICK_ACTIONS.filter((a) => a.message).length === 2 && TUTORIAL_QUICK_ACTIONS.filter((a) => a.chooser).length === 2);
+check('quatre propositions : deux demandes et deux choix', TUTORIAL_QUICK_ACTIONS.length === 3
+  && TUTORIAL_QUICK_ACTIONS.filter((a) => a.message).length === 2 && TUTORIAL_QUICK_ACTIONS.filter((a) => a.chooser).length === 1);
 // [Claude] — 2026-10-04 — Ce qui est écrit part (choix de Narcisse) : une étiquette directe
 // envoie son propre texte, rien de caché.
 check('ce qui est écrit part : « Explique ce passage », « Rejoue ce passage »',
   TUTORIAL_QUICK_ACTIONS.filter((a) => a.message).every((a) => a.message === `${a.label}.`)
-  && TUTORIAL_QUICK_ACTIONS.map((a) => a.label).join(' | ') === 'Explique ce passage | Rejoue ce passage | Rejoue-le en… | Applique-le à…',
+  && TUTORIAL_QUICK_ACTIONS.map((a) => a.label).join(' | ') === 'Explique-moi ce passage | Rejoue-le au piano | Transpose-le…',
   TUTORIAL_QUICK_ACTIONS.map((a) => `${a.label} → ${a.message || a.chooser}`).join(' / '));
 check('la progression de Narcisse est proposée en premier', TUTORIAL_PROGRESSIONS[0] === '4-5-3-6-2-5-1');
 check('« Applique… » : quoi, progression en degrés, tonalité en français',
@@ -123,6 +123,13 @@ check('l\'ordre du menu est gardé',
 check('un test qui échoue ne rend rien compatible', compatibleProgressions(['a', 'b'], () => { throw new Error('x'); }).length === 0);
 check('sans test, rien n\'est déclaré compatible', compatibleProgressions(['a', 'b'], null).length === 0);
 check('un test qui ne rend pas vrai ne compte pas', compatibleProgressions(['a'], () => 'oui').length === 0);
+
+check('La nouvelle demande de rejeu reste déterministe', parseTutorialRequest('Rejoue-le au piano.').kind === 'replay');
+check('La nouvelle demande d’explication reste déterministe', parseTutorialRequest('Explique-moi ce passage.').kind === 'meaning');
+check('La demande de transposition reste déterministe', parseTutorialRequest('Transpose-le en Fa.').kind === 'otherKey');
+
+check('Le vocabulaire historique reste reconnu', parseTutorialRequest('Comment le prof joue ce voicing ?').kind === 'voicing');
+check('Le nouveau vocabulaire est reconnu', parseTutorialRequest('Comment le pianiste joue ce voicing ?').kind === 'voicing');
 
 console.log(`\n=== Résultat : ${passed}/${passed + failed} contrôles passés ===`);
 if (failed) process.exit(1);

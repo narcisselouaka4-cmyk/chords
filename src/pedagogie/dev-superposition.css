@@ -1,0 +1,13 @@
+/* TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer. */
+.pedagogie-dev-superposition {
+  position: fixed; bottom: 70px; left: 24px; z-index: 1000; width: 390px; max-width: calc(100vw - 48px);
+  padding: 16px; border: 1px solid var(--tr-border); border-radius: 12px; color: var(--tr-text); background: var(--tr-surface);
+  box-shadow: 0 8px 32px #0004; font-size: 12px;
+}
+.pedagogie-dev-superposition label, .pedagogie-dev-superposition output { display: block; margin: 10px 0; }
+.pedagogie-dev-superposition input { vertical-align: middle; }
+
+.pedagogie-dev-superposition button {
+  padding: 5px 10px; border: 1px solid var(--tr-border); border-radius: 6px;
+  background: var(--tr-accent-soft); color: var(--tr-text); cursor: pointer;
+}

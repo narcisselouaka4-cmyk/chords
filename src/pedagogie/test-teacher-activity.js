@@ -64,10 +64,10 @@ const speech = [
   { start: 16.9, end: 24.0, text: 'How to play in multiple keys, so stay with me.' },
 ];
 
-console.log('\n1. Le prof parle (0:04 → 0:24), sa voix transcrite comme un piano');
+console.log('\n1. Le pianiste parle (0:04 → 0:24), sa voix transcrite comme un piano');
 const talk = teacherActivity({ notes: voice, speech, start: 4, end: 24, source: 'son' });
 const playedInTalk = talk.played.filter((n) => n.start >= 4 && n.start < 24);
-check('Aucune des 150 notes de la voix n\'est gardée comme jeu du prof', playedInTalk.length === 0, `${playedInTalk.length} gardées`);
+check('Aucune des 150 notes de la voix n\'est gardée comme jeu du pianiste', playedInTalk.length === 0, `${playedInTalk.length} gardées`);
 check('Le passage est « il parle », sans moment où il joue', onlySpeech(talk.spans, 4, 24), JSON.stringify(talk.spans));
 check('Résumé : « il parle 0:04–0:24 »', activitySummary(talk.spans) === 'il parle 0:04–0:24', activitySummary(talk.spans));
 const cleanedVoice = cleanTeacherNotes(voice, { source: 'son' });

@@ -40,10 +40,10 @@ check('la tierce : mineure, majeure, ou la quarte d\'un sus4', intervalForRole({
   && intervalForRole({ role: '3', alt: 4 }, '7sus4') === 5);
 check('la 13 d\'une dominante devient b13 sur un altéré qui l\'appelle, la 9 reste 9', intervalForRole({ role: '13', alt: 9 }, 'm7b5') === 8 && intervalForRole({ role: '9', alt: 2 }, 'dim7') === 2);
 
-console.log('Le voicing du prof');
+console.log('Le voicing du pianiste');
 const shapes = voicingShapes(CMAJ7_NOTES, CMAJ7_GRID, { start: 0, end: 5 });
 check('un gabarit par accord, main par main, de bas en haut', shapes.length === 1 && describeShape(shapes[0]) === 'main gauche 1 · 7 | main droite 3 · 5 · 9', shapes[0] && describeShape(shapes[0]));
-check('les écarts du prof sont gardés', same(shapes[0].hands.rh.map((n) => n.gap), [0, 3, 7]) && same(shapes[0].hands.lh.map((n) => n.gap), [0, 11]));
+check('les écarts du pianiste sont gardés', same(shapes[0].hands.rh.map((n) => n.gap), [0, 3, 7]) && same(shapes[0].hands.lh.map((n) => n.gap), [0, 11]));
 
 // La basse posée avant l'accord est gardée ; un reste de l'accord précédent qui
 // n'appartient pas au nouvel accord est écarté.
@@ -74,10 +74,10 @@ const expected = {
 check('Fmaj7 : Fa2 Mi3 | La3 Do4 Sol4', hands(realized[0]) === expected.Fmaj7, hands(realized[0]));
 check('G7 : Sol2 Fa3 | Si3 Ré4 La4', hands(realized[1]) === expected.G7, hands(realized[1]));
 check('Em7 : Mi2 Ré3 | Sol3 Si3 Fa♯4', hands(realized[2]) === expected.Em7, hands(realized[2]));
-check('Am7 : La2 Sol3 | Do4 Mi4 Si4 (pas plus boueux que le prof)', hands(realized[3]) === expected.Am7, hands(realized[3]));
+check('Am7 : La2 Sol3 | Do4 Mi4 Si4 (pas plus boueux que le pianiste)', hands(realized[3]) === expected.Am7, hands(realized[3]));
 check('Dm7 : Ré2 Do3 | Fa3 La3 Mi4', hands(realized[4]) === expected.Dm7, hands(realized[4]));
-check('le Cmaj7 final retombe sur le voicing du prof', hands(realized[6]) === expected.Cmaj7, hands(realized[6]));
-check('les mains restent dans le registre du prof, à l\'octave près (pas de montée d\'accord en accord)',
+check('le Cmaj7 final retombe sur le voicing du pianiste', hands(realized[6]) === expected.Cmaj7, hands(realized[6]));
+check('les mains restent dans le registre du pianiste, à l\'octave près (pas de montée d\'accord en accord)',
   realized.every((c) => Math.abs(c.leftHand[0] - 36) <= 12 && Math.abs(c.rightHand[0] - 52) <= 12), realized.map(hands).join(' / '));
 check('la main droite reste au-dessus de la gauche', realized.every((c) => Math.min(...c.rightHand) > Math.max(...c.leftHand)));
 
@@ -221,14 +221,14 @@ check('marche I-IV : transposée vers D-G, pas dans F-G', /la basse marche vers 
 console.log('L\'outil, pour ses enchaînements');
 const ench = applyTutorialPassage({ notes: PASS_NOTES, chords: PASS_GRID, start: 0, end: 7, what: 'enchainement', targets: compatibleProg, key: 'C' });
 const enchLines = ench.text.split('\n');
-check('le texte dit ses enchaînements, puis ses voicings', /^_Enchaînement repris du prof \(0:02 : Cmaj7 → C#dim7 → Dm7, diminué un demi-ton sous l'accord d'arrivée/.test(enchLines[0])
+check('le texte dit ses enchaînements, puis ses voicings', /^_Enchaînement repris du pianiste \(0:02 : Cmaj7 → C#dim7 → Dm7, diminué un demi-ton sous l'accord d'arrivée/.test(enchLines[0])
   && /^_Joués avec ses voicings \(0:00 Cmaj7, joué 2 fois : main gauche 1 · 7 \| main droite 3 · 5 · 9 ; 0:02 C#dim7 : main gauche 1 \| main droite b3 · b5 · bb7/.test(enchLines[1]), enchLines.slice(0, 2).join(' / '));
 check('les accords de passage gardent leurs propres formes', enchLines[3] === '- _F#dim7_ (passage) : main gauche Fa♯2 · main droite La3 Do4 Mi♭4'
   && /_Gb7_ \(passage\)/.test(enchLines[5] || '') && enchLines.length === 7, enchLines.join(' / '));
 const onsAt = (ex, t) => (ex?.events || []).filter((e) => e.type === 'noteOn' && Math.abs(e.time - t) < 1e-6).map((e) => e.note).sort((a, b) => a - b).join(',');
 check('l\'exemple : le passage arrive à 1,6 s, le mineur suivant à 2 s', onsAt(ench.example, 1.6) === '42,57,60,63' && onsAt(ench.example, 2) === '43,53,58,62,69', `${onsAt(ench.example, 1.6)} | ${onsAt(ench.example, 2)}`);
 const auto = applyTutorialPassage({ notes: PASS_NOTES, chords: PASS_GRID, start: 0, end: 7, what: 'auto', targets: compatibleProg, key: 'C' });
-check('« auto » : ses accords de passage quand le passage en a', /^_Enchaînement repris du prof/.test(auto.text));
+check('« auto » : ses accords de passage quand le passage en a', /^_Enchaînement repris du pianiste/.test(auto.text));
 const none = applyTutorialPassage({ notes: CMAJ7_NOTES, chords: CMAJ7_GRID, start: 0, end: 5, what: 'enchainement', targets: ['Dm7', 'G7'], key: 'C' });
 check('pas d\'accord de passage : refus sans voicings de remplacement', /Pas d'accord de passage identifié/.test(none.error) && !none.example);
 check('« auto » sans accord de passage : adaptation explicite des rôles', /^_Adaptation des rôles/.test(applyTutorialPassage({ notes: CMAJ7_NOTES, chords: CMAJ7_GRID, start: 0, end: 5, what: 'auto', targets: ['Dm7'] }).text));
@@ -272,7 +272,7 @@ check('un accord arpégé n\'est pas un lick', rolled === null);
 console.log('L\'outil, pour sa ligne');
 const lickTool = applyTutorialPassage({ notes: LICK_NOTES, chords: LICK_GRID, start: 0, end: 4, what: 'lick', targets: progressionFromDegrees('4-5-3-6-2-5-1', 'C') });
 const lickLines = lickTool.text.split('\n');
-check('le texte dit sa ligne, puis ses notes sur chaque place', /^_Lick repris du prof \(0:01–0:02, main droite, sur G7 → Cmaj7 : 5 · 11 · 3 · 9 · \(7\) · 1 \| 3/.test(lickLines[0])
+check('le texte dit sa ligne, puis ses notes sur chaque place', /^_Lick repris du pianiste \(0:01–0:02, main droite, sur G7 → Cmaj7 : 5 · 11 · 3 · 9 · \(7\) · 1 \| 3/.test(lickLines[0])
   && lickLines[1] === '- **G7 → Cmaj7** : main droite Ré5 Do5 Si4 La4 Fa♯4 Sol4 Mi4'
   && lickLines[2] === '_Accompagné de ses voicings là où leurs rôles peuvent être conservés._', lickLines.join(' / '));
 // Accords toutes les 2 s : Am7 à 6 s, Dm7 à 8 s ; la note d'arrivée (Fa4) tombe avec Dm7.
@@ -280,7 +280,7 @@ const lickOns = (lickTool.example?.events || []).filter((e) => e.type === 'noteO
 check('l\'exemple garde rythme et arrivée sur Cmaj7', lickOns.some((e) => e.note === 64 && Math.abs(e.time - 12) < 1e-6)
   && lickOns.some((e) => e.note === 74 && Math.abs(e.time - 11) < 1e-6) && lickOns.some((e) => e.note === 72 && Math.abs(e.time - 11.15) < 1e-6));
 check('… et la main gauche l\'accompagne avec ses voicings', lickOns.some((e) => e.hand === 'lh' && Math.abs(e.time - 6) < 1e-6));
-check('« auto » : sa ligne sur un mouvement compatible', /^_Lick repris du prof/.test(applyTutorialPassage({ notes: LICK_NOTES, chords: LICK_GRID, start: 0, end: 4, what: 'auto', targets: ['G7', 'Cmaj7'] }).text));
+check('« auto » : sa ligne sur un mouvement compatible', /^_Lick repris du pianiste/.test(applyTutorialPassage({ notes: LICK_NOTES, chords: LICK_GRID, start: 0, end: 4, what: 'auto', targets: ['G7', 'Cmaj7'] }).text));
 const noLine = applyTutorialPassage({ notes: CMAJ7_NOTES, chords: CMAJ7_GRID, start: 0, end: 5, what: 'lick', targets: ['Dm7', 'G7'] });
 check('pas de ligne : refus sans changer la demande en voicings', /Pas de ligne de notes seules/.test(noLine.error) && !noLine.example);
 

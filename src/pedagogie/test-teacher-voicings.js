@@ -24,7 +24,7 @@ const CHORDS = [
   { start: 2, end: 4, label: 'G7' },
 ];
 
-console.log('Les voicings du prof');
+console.log('Les voicings du pianiste');
 const v = teacherVoicings(NOTES, CHORDS, { start: 0, end: 4 });
 check('un voicing par accord du passage', v.length === 2, `${v.length}`);
 check('les mains sont séparées', v[0].leftHand.join(',') === '50,57' && v[0].rightHand.join(',') === '65,72',

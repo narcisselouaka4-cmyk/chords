@@ -630,7 +630,7 @@ export function passageExample(notes, { start, end, hand = null, semitones = 0, 
   })), {
     kind: 'tutorial',
     title: title || `Passage du tutoriel ${clock(from)}–${clock(to)}`,
-    subtitle: `${out.length} notes jouées par le professeur${hand ? ` (${handOf(hand) === 'lh' ? 'main gauche' : 'main droite'})` : ''}`
+    subtitle: `${out.length} notes jouées par le pianiste${hand ? ` (${handOf(hand) === 'lh' ? 'main gauche' : 'main droite'})` : ''}`
       + `${shift ? ` · transposées de ${shift > 0 ? '+' : ''}${shift} demi-ton${Math.abs(shift) > 1 ? 's' : ''}` : ''}`
       + `${pedalEvents.length ? (fromSound.length ? ' · avec sa pédale' : ' · pédale à chaque accord') : ''}`
       + `${percussive.length ? ' · jeu détaché, sans pédale' : ''}`
@@ -642,6 +642,7 @@ export function passageExample(notes, { start, end, hand = null, semitones = 0, 
       example.events = [...example.events, ...pedalEvents].sort((a, b) => a.time - b.time || order[a.type] - order[b.type]);
       example.beats = Math.max(example.beats, ...pedalEvents.map((e) => e.time));
     }
+    example.tutorialTranspose = shift;
     example.tutorialStart = from;
     example.tutorialEnd = to;
     example.markers = pauses.map((p) => ({

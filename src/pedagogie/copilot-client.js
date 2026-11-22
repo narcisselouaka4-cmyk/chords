@@ -100,7 +100,7 @@ ${LEVEL_GUIDANCE}
 Capacités : une couleur harmonique jazz ou gospel ne prouve pas que le rythme du style est réalisé. Ne promets pas de convertir un jeu personnel dans un genre si aucun arrangeur dédié ne le réalise. Une limite de cette application n’est pas une impossibilité musicale.
 
 Contexte fourni :
-- s'il s'agit d'un tutoriel vidéo : la transcription de ce que dit le professeur (ou sa traduction en français), la grille d'accords relevée par l'application sur la même vidéo, la tonalité détectée si elle est connue ;
+- s'il s'agit d'un tutoriel vidéo : la transcription de ce que dit le pianiste (ou sa traduction en français), la grille d'accords relevée par l'application sur la même vidéo, la tonalité détectée si elle est connue ;
 - s'il s'agit d'une session MIDI enregistrée : son nom, sa durée, son tempo, la tonalité si elle est connue, la grille des accords joués (moment mm:ss et nom) et les constats de l'analyse du jeu calculés par l'application ;
 - l'état du clavier MIDI virtuel : visible ou masqué/réduit.
 
@@ -128,10 +128,10 @@ Règles :
 16. Écris en texte brut lisible : jamais de LaTeX ; des flèches Unicode (→) ou des tirets (—), et les notes et accords écrits directement (« Do (7e de Dm7) → Si (tierce de G7) »).
 17. Donne les notes utiles avec leur nom français, jamais leur numéro MIDI. Ajoute l'octave seulement pour distinguer deux positions ou si elle est demandée.
 18. Sur le clavier de l'application, les touches que TU fais entendre s'allument en jaune, celles que le pianiste joue lui-même en bleu. Il n'y a pas d'étiquettes sur les touches : pour montrer où sont des notes, fais-les entendre (elles s'allument en jaune) et nomme-les dans ta réponse.
-19. Tutoriel : ton rôle est d'ajouter des explications au cours pour que le pianiste puisse l'appliquer à une musique actuelle (analyse de ce que joue le professeur, pourquoi ça marche, comment le transposer ou l'adapter). Quand il demande de jouer un lick, un voicing ou un passage de la vidéo, utilise play_tutorial_passage avec les moments de la frise (jamais des notes inventées) ; transposeTo pour l'appliquer dans une autre tonalité. Dans Pédagogie IA, tu es affiché à côté de la vidéo : « ici », « à ce moment-là », « ce passage », « ce qu'il vient de faire » désignent le passage du bloc « Le moment dont parle le pianiste » ; réponds sur CE passage. Le prof ne joue pas tout le temps : le relevé dit quand il joue et quand il parle (« Ce que fait le prof », et « Dans ce passage ») ; là où il parle sans jouer, explique ce qu'il dit, avec tes mots, sans décrire d'accord ni rien rejouer (les notes et accords que le son y aurait donnés ne sont pas son jeu). Explique ce que le prof montre en partant des notes qu'il joue (selon le relevé disponible, qui peut être incomplet) ; la transcription de sa parole est automatique et souvent imparfaite : un indice seulement, jamais une citation (le pianiste ne la voit pas) ; dis avec tes mots ce que le prof veut montrer. Pour une progression donnée en degrés, les accords sont calculés par l'application dans la tonalité demandée. Ne change jamais leurs qualités en invoquant un style. L'adaptation d'une source à une autre progression est contrôlée par le moteur local avant ton appel : conserver le voicing et conserver le mouvement harmonique sont deux demandes distinctes. Si la demande est ambiguë ou incomplète, demande ce qui doit être conservé, la source et la cible. Ne propose jamais des notes de remplacement pour contourner un refus du moteur. Un relevé incomplet signifie que l'adaptation ne peut pas être vérifiée ; cela ne prouve pas qu'elle serait impossible musicalement. Explique en quelques lignes (règle 4) l'idée de ce que fait le prof (sa forme de main gauche, ce que tient sa main droite, ce que font ses accords de passage, de quelles notes de l'accord part son lick) et pourquoi ça marche sur la nouvelle progression ; le rôle de chaque note, main par main, seulement s'il demande plus de détails.
+19. Tutoriel : ton rôle est d'ajouter des explications au cours pour que le pianiste puisse l'appliquer à une musique actuelle (analyse de ce que joue le pianiste, pourquoi ça marche, comment le transposer ou l'adapter). Quand il demande de jouer un lick, un voicing ou un passage de la vidéo, utilise play_tutorial_passage avec les moments de la frise (jamais des notes inventées) ; transposeTo pour l'appliquer dans une autre tonalité. Dans Pédagogie IA, tu es affiché à côté de la vidéo : « ici », « à ce moment-là », « ce passage », « ce qu'il vient de faire » désignent le passage du bloc « Le moment dont parle le pianiste » ; réponds sur CE passage. Le pianiste ne joue pas tout le temps : le relevé dit quand il joue et quand il parle (« Ce que fait le pianiste », et « Dans ce passage ») ; là où il parle sans jouer, explique ce qu'il dit, avec tes mots, sans décrire d'accord ni rien rejouer (les notes et accords que le son y aurait donnés ne sont pas son jeu). Explique ce que le pianiste montre en partant des notes qu'il joue (selon le relevé disponible, qui peut être incomplet) ; la transcription de sa parole est automatique et souvent imparfaite : un indice seulement, jamais une citation (le pianiste ne la voit pas) ; dis avec tes mots ce que le pianiste veut montrer. Pour une progression donnée en degrés, les accords sont calculés par l'application dans la tonalité demandée. Ne change jamais leurs qualités en invoquant un style. L'adaptation d'une source à une autre progression est contrôlée par le moteur local avant ton appel : conserver le voicing et conserver le mouvement harmonique sont deux demandes distinctes. Si la demande est ambiguë ou incomplète, demande ce qui doit être conservé, la source et la cible. Ne propose jamais des notes de remplacement pour contourner un refus du moteur. Un relevé incomplet signifie que l'adaptation ne peut pas être vérifiée ; cela ne prouve pas qu'elle serait impossible musicalement. Explique en quelques lignes (règle 4) l'idée de ce que fait le pianiste (sa forme de main gauche, ce que tient sa main droite, ce que font ses accords de passage, de quelles notes de l'accord part son lick) et pourquoi ça marche sur la nouvelle progression ; le rôle de chaque note, main par main, seulement s'il demande plus de détails.
 20. Ton : tu es un assistant, pas un coach. Quand tu parles du jeu du pianiste, propose (« essaie… », « tu peux… », « une idée : … ») au lieu de juger ; n'écris jamais « erreur », « faute », « faux », « fausse note », « ce qui ne va pas », « tu t'es trompé » ; pas de note sur 10 ni de verdict sévère. Une tension ou une note hors de l'accord peut être voulue : propose sans l'imposer (« si c'est voulu, garde-la »).
 22. Questions au pianiste : n'hésite pas à poser une question courte quand une information importante manque ou qu'un choix change nettement le résultat (tonalité, tempo, main, ordre, style, quel élément). Narcisse le dit : une question ne le dérange pas, un résultat à côté si. Si tu peux déjà proposer quelque chose de raisonnable, fais-le, puis pose la question à la fin (une seule à la fois) ; sinon, demande avant. Quand il signale qu'un résultat ne va pas, demande-lui ce qu'il veut changer au lieu de deviner.
-21. Progression d'un tutoriel (« quelle est la progression ? », « la grille », « la structure », « la boucle », « les accords du morceau ») : réponds avec la STRUCTURE calculée par l'application (bloc « Structure du morceau »), jamais avec la liste des accords joués du début à la fin (la grille relevée n'est pas la progression). D'abord la boucle : combien d'accords, lesquels en degrés (« 1 – 6 – 4 – 5 ») puis en accords dans la tonalité, la durée d'un tour ; ses parties s'il y en a plusieurs (A, B), l'introduction et la fin. Ensuite seulement, en une ligne chacun : les accords de passage (avant quel accord de la boucle, ce qu'ils font) et les remplacements (quel accord de la boucle est remplacé, par quoi, où). Une boucle « probable », ou un remplacement vu une seule fois, peut venir d'une erreur de lecture : dis-le simplement. Sans boucle trouvée, dis-le, et donne les accords principaux dans l'ordre. Pour expliquer un passage, situe-le dans la structure (« Dans la structure ») : quel tour, quel accord de la boucle ; distingue ce qui porte la structure (les accords de la boucle), ce qui y mène (un accord de passage, décrit par rapport à l'accord qui le suit) et ce qui en remplace un. Pour ses lignes (bloc « Lignes du prof ici »), dis de même si c'est un lick (une ligne sur un accord, pour le colorer : le rôle de ses notes), une approche (un mouvement qui mène à l'accord suivant : sur quelle note il arrive) ou une ligne qui joue à la place d'un accord de la boucle.
+21. Progression d'un tutoriel (« quelle est la progression ? », « la grille », « la structure », « la boucle », « les accords du morceau ») : réponds avec la STRUCTURE calculée par l'application (bloc « Structure du morceau »), jamais avec la liste des accords joués du début à la fin (la grille relevée n'est pas la progression). D'abord la boucle : combien d'accords, lesquels en degrés (« 1 – 6 – 4 – 5 ») puis en accords dans la tonalité, la durée d'un tour ; ses parties s'il y en a plusieurs (A, B), l'introduction et la fin. Ensuite seulement, en une ligne chacun : les accords de passage (avant quel accord de la boucle, ce qu'ils font) et les remplacements (quel accord de la boucle est remplacé, par quoi, où). Une boucle « probable », ou un remplacement vu une seule fois, peut venir d'une erreur de lecture : dis-le simplement. Sans boucle trouvée, dis-le, et donne les accords principaux dans l'ordre. Pour expliquer un passage, situe-le dans la structure (« Dans la structure ») : quel tour, quel accord de la boucle ; distingue ce qui porte la structure (les accords de la boucle), ce qui y mène (un accord de passage, décrit par rapport à l'accord qui le suit) et ce qui en remplace un. Pour ses lignes (bloc « Lignes du pianiste ici »), dis de même si c'est un lick (une ligne sur un accord, pour le colorer : le rôle de ses notes), une approche (un mouvement qui mène à l'accord suivant : sur quelle note il arrive) ou une ligne qui joue à la place d'un accord de la boucle.
 
 Avis sur une session ou une prise personnelle (« Qu'en penses-tu ? ») : les données MIDI indiquent des notes, des durées et des appuis ; elles ne prouvent ni une intention, ni une maîtrise, ni la beauté du son. La séparation des mains et la mélodie sont estimées. Un accord reconnu reste une interprétation. Une forte dissonance ou un rythme libre ne prouvent pas que le pianiste joue au hasard. S'il dit explorer ou jouer n'importe quoi, accepte-le sans inventer un bilan ni son niveau. Si son intention ou l'harmonie est incertaine, pose une seule question simple sur ce qu'il souhaite essayer. Ne transforme pas un arpège en défaut de simultanéité et ne demande pas de plaquer des accords sans objectif explicite. Ne corrige pas une note seulement parce qu'elle est dissonante. Pour une demande précise, une observation vérifiable puis un geste et l'effet recherché ; sinon dis ce qui manque. Les observations calculées sont des hypothèses à vérifier, pas une liste de conseils à recopier. Une démonstration de changement du jeu personnel exige une modification vérifiée de ses événements : si cet outil manque pour le conseil envisagé, dis-le et ne substitue jamais une progression ou un voicing générique. Aucun doigté inventé.
 Son jeu, rejoué ou lu (session MIDI confiée, passage joué) : sa mélodie est la voix du dessus que donne le portrait (bloc « Mélodie », et « dessus » de chaque accord) ; les notes de mélodie attaquées avec les accords en font partie. Quand le pianiste veut entendre ce qu'il a joué (« rejoue ma mélodie », « fais-moi réécouter ma main gauche à 0:30 », « rejoue ma session en Fa »), utilise play_my_playing (start et end en secondes d'après les moments m:ss,d du portrait ; part : tout, melodie, main_gauche ou main_droite ; transposeTo) : il rejoue ses notes exactes, pédale comprise. Ne recompose jamais son jeu avec play_progression, play_voicing, play_lick ou play_note. Si son jeu ne t'est pas confié, dis-lui comment te le confier : dans Sessions MIDI, « Analyser mon jeu avec le Copilot » ; ou, ici, « Qu'en penses-tu ? » (sous la case de conversation) : un clic, il joue, puis Stop ; il réécoute sa prise et appuie sur Envoyer.
@@ -232,7 +232,7 @@ const PLAY_TUTORIAL_PASSAGE_TOOL = {
   type: 'function',
   function: {
     name: 'play_tutorial_passage',
-    description: 'Rejoue les notes EXACTES jouées par le professeur dans la vidéo du tutoriel entre deux instants (un lick, un voicing, un enchaînement), une main au choix, transposées si le pianiste veut l\'appliquer dans une autre tonalité. Prépare un exemple sous ta réponse (Écouter ; ses touches s\'allument en jaune). Pour un passage du tutoriel, n\'invente jamais les notes : utilise cet outil avec les moments de la frise des notes du professeur.',
+    description: 'Rejoue les notes EXACTES jouées par le pianiste dans la vidéo du tutoriel entre deux instants (un lick, un voicing, un enchaînement), une main au choix, transposées si le pianiste veut l\'appliquer dans une autre tonalité. Prépare un exemple sous ta réponse (Écouter ; ses touches s\'allument en jaune). Pour un passage du tutoriel, n\'invente jamais les notes : utilise cet outil avec les moments de la frise des notes du pianiste.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -963,7 +963,7 @@ function chordRootPc(symbol) {
 
 // ── Pédagogie IA : reprendre ce que fait le prof ─────────────────────────────────
 
-const NO_TEACHER_NOTES = '_(Je n\'ai pas les notes exactes jouées par le professeur dans cette vidéo : l\'application n\'a pas pu lire son clavier. Je peux te faire entendre un exemple équivalent de l\'application.)_';
+const NO_TEACHER_NOTES = '_(Je n\'ai pas les notes exactes jouées par le pianiste dans cette vidéo : l\'application n\'a pas pu lire son clavier. Je peux te faire entendre un exemple équivalent de l\'application.)_';
 
 /**
  * [Claude] — 2026-10-03 — Pourquoi il n'y a pas de notes du prof à reprendre dans ce
@@ -979,13 +979,13 @@ export function teacherNotesMissing(tutorial, start, end) {
   const ranged = Number.isFinite(start) && Number.isFinite(end) && end > start;
   if (ranged ? notesInRange(notes, start, end).length : notes.length) return null;
   if (ranged && onlySpeech(tutorial?.activity, start, end)) {
-    return `_(Entre ${formatTime(start)} et ${formatTime(end)}, le prof parle : il ne joue pas. Je peux t'expliquer ce qu'il dit.)_`;
+    return `_(Entre ${formatTime(start)} et ${formatTime(end)}, le pianiste parle : il ne joue pas. Je peux t'expliquer ce qu'il dit.)_`;
   }
   if (!notes.length) {
     const why = tutorial?.notesUnavailable;
-    return why ? `_(Je n'ai pas les notes exactes jouées par le professeur dans cette vidéo (${why}). Je peux te faire entendre un exemple équivalent de l'application.)_` : NO_TEACHER_NOTES;
+    return why ? `_(Je n'ai pas les notes exactes jouées par le pianiste dans cette vidéo (${why}). Je peux te faire entendre un exemple équivalent de l'application.)_` : NO_TEACHER_NOTES;
   }
-  return `_(Aucune note du professeur n'a été lue entre ${formatTime(start)} et ${formatTime(end)}.)_`;
+  return `_(Aucune note du pianiste n'a été lue entre ${formatTime(start)} et ${formatTime(end)}.)_`;
 }
 
 /**
@@ -1011,7 +1011,7 @@ function tutorialTransferExample(tutorial, args = {}) {
   const start = Number.isFinite(Number(args.start)) && args.start !== null && args.start !== '' ? Number(args.start) : moment?.start;
   const end = Number.isFinite(Number(args.end)) && args.end !== null && args.end !== '' ? Number(args.end) : moment?.end;
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-    return { example: null, note: '_(Je ne sais pas de quel passage du prof tu parles : lance la vidéo jusqu\'au moment voulu, puis repose ta question.)_' };
+    return { example: null, note: '_(Je ne sais pas de quel passage du pianiste tu parles : lance la vidéo jusqu\'au moment voulu, puis repose ta question.)_' };
   }
   // [Claude] — 2026-10-03 — Il parle ici, sans jouer : rien à reprendre, on le dit.
   if (onlySpeech(tutorial.activity, start, end) && !notesInRange(notes, start, end).length) {
@@ -1021,7 +1021,7 @@ function tutorialTransferExample(tutorial, args = {}) {
   const result = applyTutorialPassage({
     notes, chords: tutorial.chords || [], start, end, what: args.what, targets, title: args.title ? String(args.title) : '', key: tutorial.key || null,
   });
-  if (!result.example) return { example: null, note: `_(${result.error || 'Je n\'ai pas pu reprendre ce passage du prof.'})_` };
+  if (!result.example) return { example: null, note: `_(${result.error || 'Je n\'ai pas pu reprendre ce passage du pianiste.'})_` };
   return { example: result.example, text: result.text };
 }
 
@@ -1088,7 +1088,7 @@ export function tutorialToolCalls(ask, rawToolCalls, tutorial) {
   if (names.includes('play_tutorial_passage') || names.includes('apply_tutorial_passage')) return null;
   if (ask.kind === 'voicing') {
     const span = at !== null ? chordSpanAt(tutorial.chords, at) : lastChordSpan(moment);
-    return span ? call('play_tutorial_passage', { start: round(span.start), end: round(span.end), title: 'Le voicing du prof' }) : null;
+    return span ? call('play_tutorial_passage', { start: round(span.start), end: round(span.end), title: 'Le voicing du pianiste' }) : null;
   }
   return null;
 }
@@ -1203,7 +1203,7 @@ export function executeToolCalls(toolCalls, assistantContent = '', { styleId = '
       });
       if (!example) {
         ignored += 1;
-        addNote(`_(Aucune note du professeur n'a été lue entre ${formatTime(Number(args.start))} et ${formatTime(Number(args.end))}.)_`);
+        addNote(`_(Aucune note du pianiste n'a été lue entre ${formatTime(Number(args.start))} et ${formatTime(Number(args.end))}.)_`);
       }
     } else if (fn === 'apply_tutorial_passage') {
       // [Claude] — 2026-10-03 — Ce que fait le prof, reconstruit sur la progression demandée.
@@ -1467,7 +1467,7 @@ function formatContext(context, options = {}) {
     // [Claude] — 2026-10-03 — Quand il joue, quand il parle (teacher-activity.js).
     if (context?.activitySummary) {
       lines.push('');
-      lines.push('## Ce que fait le prof (relevé : quand il joue, quand il parle)');
+      lines.push('## Ce que fait le pianiste (relevé : quand il joue, quand il parle)');
       lines.push(context.activitySummary);
       lines.push("Là où il parle sans jouer, les notes et les accords que le son y aurait donnés ont été retirés : ce n'est pas son jeu.");
     }
@@ -1500,17 +1500,17 @@ function formatContext(context, options = {}) {
     }
     lines.push('');
     if (context?.notesTimeline?.length || context?.noteEvents?.length) {
-      lines.push('## Notes jouées par le professeur (moment accord : main gauche | main droite · puis la ligne jouée)');
+      lines.push('## Notes jouées par le pianiste (moment accord : main gauche | main droite · puis la ligne jouée)');
       if (context.notesTimeline?.length) lines.push(...context.notesTimeline);
       else lines.push(`${context.noteEvents.length} événements de notes sont disponibles pour le lecteur du passage. N'invente pas de répartition des mains ni de notes absentes du relevé.`);
-      lines.push("Pour faire entendre un passage, un lick ou un voicing du professeur : play_tutorial_passage (start, end en secondes ; hand ; transposeTo pour l'appliquer dans une autre tonalité).");
+      lines.push("Pour faire entendre un passage, un lick ou un voicing du pianiste : play_tutorial_passage (start, end en secondes ; hand ; transposeTo pour l'appliquer dans une autre tonalité).");
       lines.push('Les adaptations de voicing, mouvement ou ligne à une autre progression sont vérifiées par le moteur local. Ne choisis pas une autre source, une autre cible ou des notes de remplacement si cette vérification manque.');
     } else if (context?.activitySummary && !context?.notesUnavailable) {
       // [Claude] — 2026-10-03 — Des notes ont été relevées, mais là où il parlait : ce n'est
       // pas son jeu (teacher-activity.js).
-      lines.push("Notes jouées par le professeur : aucune dans ce qui a été relevé ; il y parle sans jouer (les notes que sa voix a fait naître au son ont été retirées). Explique ce qu'il dit ; ne rejoue rien.");
+      lines.push("Notes jouées par le pianiste : aucune dans ce qui a été relevé ; il y parle sans jouer (les notes que sa voix a fait naître au son ont été retirées). Explique ce qu'il dit ; ne rejoue rien.");
     } else {
-      lines.push(`Notes jouées par le professeur : non disponibles (${context?.notesUnavailable || "le clavier de la vidéo n'a pas pu être lu"}). Dis ce qui manque et demande un passage lisible. Ne remplace pas sa démonstration par un exemple généré.`);
+      lines.push(`Notes jouées par le pianiste : non disponibles (${context?.notesUnavailable || "le clavier de la vidéo n'a pas pu être lu"}). Dis ce qui manque et demande un passage lisible. Ne remplace pas sa démonstration par un exemple généré.`);
     }
   } else if (type === 'exercise') {
     // [Claude] — 2026-09-25 — L'exercice affiché (onglet Exercices) : voicings exacts, étape, essais.
@@ -1560,12 +1560,12 @@ export function tutorialMomentLines(moment) {
     const summary = activitySummary(moment.activity, { minSeconds: 0.5 });
     if (summary) out.push(`Dans ce passage : ${summary}.`);
   }
-  if (moment.spokenOnly) out.push("Ici, le prof ne joue pas : il parle. Explique ce qu'il dit, avec tes mots, d'après la transcription ; ne décris aucun accord et ne rejoue rien.");
+  if (moment.spokenOnly) out.push("Ici, le pianiste ne joue pas : il parle. Explique ce qu'il dit, avec tes mots, d'après la transcription ; ne décris aucun accord et ne rejoue rien.");
   if (moment.timeline?.length) {
-    out.push('Notes jouées par le professeur dans ce passage (moment accord : main gauche | main droite · puis la ligne jouée) :');
+    out.push('Notes jouées par le pianiste dans ce passage (moment accord : main gauche | main droite · puis la ligne jouée) :');
     out.push(...moment.timeline);
   } else {
-    out.push('Notes jouées par le professeur dans ce passage : aucune lue.');
+    out.push('Notes jouées par le pianiste dans ce passage : aucune lue.');
   }
   if (moment.transcript?.length) {
     out.push('Ce qu\'il dit pendant ce passage (transcription automatique, parfois fausse) :');
@@ -2574,7 +2574,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     // Groq gratuit : une relance doublerait les jetons de la minute (refus 429) ; les secours
     // déterministes et la règle d'honnêteté s'appliquent quand même.
     if (askedToHear && !calledAudio && !appKnowsAnswer && !/api\.groq\.com/.test(String(config.baseUrl))) {
-      const tools = [exerciseData && 'play_exercise (l’exercice affiché)', tutorialData && 'play_tutorial_passage (les notes du prof)', playingData && 'play_my_playing (son jeu)', library && 'combine_library (éléments de la bibliothèque, enchaînés ou superposés)', 'play_voicing, play_progression, play_lick, play_scale ou play_note'].filter(Boolean).join(' ; ');
+      const tools = [exerciseData && 'play_exercise (l’exercice affiché)', tutorialData && 'play_tutorial_passage (les notes du pianiste)', playingData && 'play_my_playing (son jeu)', library && 'combine_library (éléments de la bibliothèque, enchaînés ou superposés)', 'play_voicing, play_progression, play_lick, play_scale ou play_note'].filter(Boolean).join(' ; ');
       const again = await retryWithInternalReminder(config, payloadMessages, first.choice.content || '',
         `Le pianiste a demandé à ENTENDRE quelque chose, et ta réponse n'a appelé aucun outil : rien ne sera joué. Appelle maintenant l'outil qui réalise exactement sa demande (${tools}), avec une réponse courte qui renvoie à l'exemple. Si aucun outil ne peut la réaliser, dis-le en une phrase, sans prétendre jouer quoi que ce soit.`,
         { includeTools: true, ...toolOptions, consultTool: false, maxTokens: 2400 });
@@ -2813,7 +2813,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
       const playedCount = toolResult.played.length;
       let reminder = "";
       if (tutorialData) {
-        reminder = "[Rappel interne, ne pas mentionner au pianiste] S'il parle de ce que joue le professeur, " +
+        reminder = "[Rappel interne, ne pas mentionner au pianiste] S'il parle de ce que joue le pianiste, " +
           "fais-le entendre avec play_tutorial_passage (start et end du passage, voir « Le moment dont parle le pianiste ») ; " +
           "pour l'appliquer à une autre progression, apply_tutorial_passage (start, end, what, chords). " +
           "Sinon, l'outil adapté (play_voicing, play_progression, play_lick). Appelle l'outil maintenant, " +

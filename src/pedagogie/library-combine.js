@@ -144,7 +144,7 @@ export function libraryCatalogue(tutorials = [], { compact = false } = {}) {
   }
   if (!exerciseLines) exerciseLines = buildExerciseLines();
   const lines = [...exerciseLines];
-  lines.push('', '### Tutoriels relevés (Pédagogie IA : notes lues dans la vidéo du prof)');
+  lines.push('', '### Tutoriels relevés (Pédagogie IA : notes lues dans la vidéo du pianiste)');
   if (!tutorials.length) lines.push('- (aucun relevé disponible)');
   for (const t of tutorials) {
     lines.push(`- ${t.id} : ${t.title} — ${t.key ? `en ${t.key}, ` : ''}${clock(t.duration)}, ${t.notes.length ? `${t.notes.length} notes relevées` : 'aucune note relevée (pas combinable)'}`);

@@ -221,8 +221,8 @@ check('L\'import copie dans le dossier configuré (readBinary/writeBinary), sans
 check('Le lecteur vidéo principal existe dans le HTML',
   html.includes('id="pedagogie-video-player"') && /<video[^>]*id="pedagogie-video-player"/.test(html));
 check('Les contrôles natifs sont remplacés par le transport commun',
-  tabCode.includes('els.videoPlayer.controls = false')
-  && html.includes('id="pedagogie-transport-play"') && html.includes('id="pedagogie-transport-back"'));
+  tabCode.includes('els.videoPlayer.controls = true')
+  && !html.includes('id="pedagogie-transport"') && html.includes('controls playsinline'));
 check('La vidéo est un SEUL élément natif avec le son (pas la paire muette + audio du Studio)',
   tabJs.includes("video/mp4") && !/video\.muted\s*=\s*true/.test(tabCode));
 check('Le montage vidéo passe par files.readBinary (CSP : jamais fetch(blob))',
@@ -234,7 +234,7 @@ check('L\'URL blob est libérée avant chaque nouveau montage (pas de fuite)',
 
 // La carte « Ce que dit le professeur » a été retirée : la transcription
 // alimente maintenant le Copilot IA, elle n'a plus sa propre carte.
-check('La carte « Ce que dit le professeur » est supprimée',
+check('La carte « Ce que dit le pianiste » est supprimée',
   !html.includes('id="pedagogie-narration-card"'));
 check('Le badge « traduit automatiquement » est supprimé',
   !html.includes('id="pedagogie-translation-badge"'));
@@ -439,7 +439,7 @@ check('Le tiroir « Bibliothèque » (recherche, filtre, renommer, supprimer) re
   && !html.includes('pedagogie-track-list') && !tabCode.includes('els.trackList')
   && tabCode.includes('function renderLibraryDrawer()') && tabCode.includes('function startRename(') && tabCode.includes('async function removeTutorial('));
 check('Le titre et le sous-titre de Pédagogie IA sont retirés',
-  !/id="practice-view-pedagogie"[\s\S]{0,400}<h1>/.test(html) && !html.includes('La vidéo du prof, et le Copilote pour comprendre et appliquer'));
+  !/id="practice-view-pedagogie"[\s\S]{0,400}<h1>/.test(html) && !html.includes('La vidéo du pianiste, et le Copilote pour comprendre et appliquer'));
 check('Retour aux cartes : vidéo arrêtée, plus de tuto ouvert, le Copilote quitte le mode tuto',
   /function closeTutorial\(\) \{[\s\S]*?pauseVideo\(\);[\s\S]*?selectedPath = null;[\s\S]*?destroyVideo\(\);[\s\S]*?new CustomEvent\('pedagogie-selection-change', \{ detail: \{ path: null \} \}\)/.test(tabCode));
 check('Un relevé est un travail à part : il continue après le retour aux cartes et reste gardé sous son tuto',
@@ -511,7 +511,7 @@ check('Le lecteur sait faire pause, reprendre, aller à un instant ; la reprise 
 check('main.js : commandes de la carte (pause, reprise, −5 s, aller à) et position envoyée toutes les 250 ms',
   mainJs.includes("document.addEventListener('copilot-example-control'") && /exampleTicker = setInterval\(sendExampleProgress, 250\);/.test(mainJs)
   && mainJs.includes("new CustomEvent('copilot-example-progress'") && /else if \(action === 'back'\) demoPlayer\.seek\(demoPlayer\.position\(\) - /.test(mainJs));
-check('La carte : Pause / Reprendre, « ⟲ 5 s », curseur, moments où le prof parle, phrase pendant sa pause',
+check('La carte : Pause / Reprendre, « ⟲ 5 s », curseur, moments où le pianiste parle, phrase pendant sa pause',
   copilotTabCode.includes("'data-action': 'toggle'") && copilotTabCode.includes("'data-action': 'back'")
   && copilotTabCode.includes("className: 'copilot-transport-range'") && /markerSpans\(example, duration\)/.test(copilotTabCode)
   && /markerNote\(markerAt\(example, position, \{ after: 2\.5 \}\)\)/.test(copilotTabCode)
@@ -685,7 +685,7 @@ check('Vitesse et pédale sur la ligne du dessous, à droite (la première ligne
 // Grace » de Cory Henry : Si6 → Si7 rejoués de 0:38 à 0:42, que le pianiste ne joue pas).
 // ---------------------------------------------------------------------------
 const activityCode = stripComments(readText('src/pedagogie/teacher-activity.js'));
-check('Les notes du prof sont nettoyées de ce que la lecture a pris pour des touches, toutes sources',
+check('Les notes du pianiste sont nettoyées de ce que la lecture a pris pour des touches, toutes sources',
   /export function cleanTeacherNotes\(notes, \{ source = '' \} = \{\}\) \{\s*const read = pianoNotes\(notes\);\s*const odd = readingArtifacts\(read, \{ source \}\)\.notes;/.test(activityCode)
   && activityCode.indexOf('readingArtifacts(read, { source })') < activityCode.indexOf('if (!fromSound(source)) return list;')
   && /export const KEY_BLOCK = 6;/.test(activityCode));
@@ -757,7 +757,7 @@ check('La région s\'anime à la pose, l\'en-tête du Copilote s\'allume',
   timelineCode.includes("region.classList.add('is-new');") && readText('src/ui/components/passage-timeline.css').includes('@keyframes passage-region-in')
   && /function pulseMoment\(\) \{/.test(tabCode));
 check('Une bulle d\'aide (une fois) dit à quoi sert la barre, au lieu d\'un petit texte gris',
-  html.includes('id="pedagogie-timeline-tip"') && html.includes('le Copilote regardera ce que le prof y joue') && /localStorage\.setItem\(TIP_KEY, '1'\)/.test(tabCode));
+  html.includes('id="pedagogie-timeline-tip"') && html.includes('le Copilote regardera ce que le pianiste y joue') && /localStorage\.setItem\(TIP_KEY, '1'\)/.test(tabCode));
 check('Le passage : 10 min au plus, le Copilote le regarde (sinon les 30 dernières secondes)',
   /if \(end - start > MAX_PASSAGE_SECONDS\) end = start \+ MAX_PASSAGE_SECONDS;/.test(tabCode)
   && /passageWindow\(video\?\.currentTime, \{ length: FOLLOW_SECONDS, fixed: passage, duration: video\?\.duration \}\)/.test(tabCode));
@@ -793,7 +793,7 @@ check('La conversation du Copilote garde sa hauteur (sinon la case de saisie sor
   && /#pedagogie-copilot-panel \.pedago-copilot-slot \{[^}]*flex: 1;[^}]*min-height: 0;/.test(readText('src/ui/refonte/astra-pedagogie.css')));
 // La tonalité que le prof ANNONCE est gardée : elle corrigeait des degrés faux, et elle alimente
 // maintenant la structure que lit le Copilote, non plus le guide.
-check('La tonalité annoncée par le prof l\'emporte encore, sur la structure du Copilote',
+check('La tonalité annoncée par le pianiste l\'emporte encore, sur la structure du Copilote',
   tabCode.includes("from '../pedagogie/spoken-theory.js'") && /function announcedKey\(said, chords\)/.test(tabCode)
   && /keyCoverage\(candidate, tokens\) >= keyCoverage\(measured, tokens\)/.test(tabCode));
 // [Claude] — 2026-10-16 — Ce que le prof annonce (tonalité, degrés, ses mots) remonte à l'écran et au
@@ -818,25 +818,23 @@ check('Les actions secondaires vivent dans un menu avec navigation clavier et re
   && tabCode.includes("if (!event.target.closest('.pedago-options')) closeOptions()")
   && tabCode.includes('optionsButton.focus({ preventScroll: true })')
   && tabCode.includes('v2nState?.available && selectedPath && (needsKeyboard || getV2nCorners(selectedPath))'));
-check('Les quatre actions du tutoriel sont dans l’accueil vide, via les actions existantes',
-  /function renderTutorialWelcome\(\)[\s\S]*?renderActionChips\(TUTORIAL_QUICK_ACTIONS\)/.test(copilotTabCode)
-  && copilotTabCode.includes('toggleChooser(action.chooser,event.currentTarget) : prepareAction(message)')
-  && !html.includes('id="copilot-quick-actions"'));
-
-// Lecteur unique et partition : les commandes restent indépendantes de la colonne du Copilote.
-const tutorialTransportCode = stripComments(readText('src/ui/components/tutorial-transport.js'));
+check('Les trois actions du tutoriel restent dans le compositeur après une réponse, sans doublon dans l’accueil',
+  copilotTabCode.includes("actions.id = 'tutorial-permanent-actions'")
+  && copilotTabCode.includes('els.input.parentElement.before(actions)')
+  && !copilotTabCode.slice(copilotTabCode.indexOf('function renderTutorialWelcome'),
+    copilotTabCode.indexOf('function autoGrowInput')).includes('renderActionChips(TUTORIAL_QUICK_ACTIONS)')
+  && copilotTabCode.includes('toggleChooser(action.chooser,event.currentTarget) : prepareAction(message)'));
+const tutorialTransportCode = stripComments(readText('src/ui/components/tutorial-replay-link.js'));
 const scoreViewCode = stripComments(readText('src/pedagogie/proposal-score-view.js'));
-check('Boucler / Effacer partagent la rangée du transport, de la vitesse et du métronome',
-  /id="pedagogie-video-actions"[\s\S]*?id="pedagogie-transport"[\s\S]*?id="pedagogie-passage-loop"[\s\S]*?id="pedagogie-passage-follow"[\s\S]*?id="pedagogie-speed"[\s\S]*?id="pedagogie-metronome"[\s\S]*?id="pedagogie-options-btn"/.test(html)
-  && pedagoCss.includes('.pedago-transport { flex-basis: 100%; }'));
-check('Le transport choisit la vidéo ou le même lecteur de piano, avec volume restitué',
-  html.includes('id="pedagogie-transport-modes"') && html.includes('id="pedagogie-transport-volume"')
-  && tutorialTransportCode.includes("emit('copilot-play-example'")
-  && tutorialTransportCode.includes("emit('copilot-example-control'")
-  && tutorialTransportCode.includes('video.muted = savedMuted;')
-  && tutorialTransportCode.includes('videoTimeAt(replay.example, position)'));
+check('Boucler / Effacer restent avec vitesse, métronome et options, sans transport unique',
+  /id="pedagogie-video-actions"[\s\S]*?id="pedagogie-passage-loop"[\s\S]*?id="pedagogie-passage-follow"[\s\S]*?id="pedagogie-speed"[\s\S]*?id="pedagogie-metronome"[\s\S]*?id="pedagogie-options-btn"/.test(html)
+  && !html.includes('id="pedagogie-transport"'));
+check('La liaison est facultative et restitue volume et son',
+  tutorialTransportCode.includes('linked = false') && tutorialTransportCode.includes('video.muted = saved.muted')
+  && tutorialTransportCode.includes('video.volume = saved.volume')
+  && copilotTabCode.includes('check.checked = replayIsLinked(id)') && copilotTabCode.includes('Lier la vidéo au Copilote'));
 check('L’image du rejeu respecte le seuil, le délai et la protection seeking du Studio',
-  tutorialTransportCode.includes('!video.seeking') && tutorialTransportCode.includes('> 0.12')
+  tutorialTransportCode.includes('!video.seeking') && tutorialTransportCode.includes('> .12')
   && tutorialTransportCode.includes('now - lastSeek >= 800'));
 check('Partition agrandie : le même corps, le même modèle, panneau ancré et export disponible',
   scoreViewCode.includes("panel.append(body); host.append(panel)")
@@ -864,7 +862,7 @@ check('Le Copilote dispose de sa colonne et des commandes accessibles d’ouvert
   && /id="pedagogie-copilot-open" aria-expanded="false"\s*aria-controls="pedagogie-copilot-panel"/.test(html)
   && /id="pedagogie-copilot-unread"[^>]*hidden/.test(html));
 check('Le repli est retenu, actif dès 1100 px, sans changer la part du panneau ouvert',
-  railCode.includes("'pedagogie-copilot-collapsed'")
+  railCode.includes("'pedagogie-copilot-collapsed-v2'")
   && railCode.includes("window.matchMedia('(min-width: 1100px)')")
   && railCode.includes('localStorage.setItem(COLLAPSED_KEY, String(collapsed))')
   && !railCode.includes('--pedago-copilot-share')

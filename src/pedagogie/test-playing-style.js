@@ -41,7 +41,7 @@ await check('Des relances successives restent dans le sujet style enregistré', 
   assert.equal(next.toolResult.playingStyle.hypothesis,'latin-montuno');
 });
 await check('Un tutoriel, le catalogue, une explication ou un style de voicing ne désignent pas la prise', () => {
-  for(const q of ['Quel style joue le prof dans la vidéo ?', 'Quels styles sont disponibles ?', 'Explique le style salsa', 'Quel style de voicing choisir ?', 'Comment jouer un montuno ?', "c'est quoi la salsa ?"]) assert.equal(run(q),null,q);
+  for(const q of ['Quel style joue le pianiste dans la vidéo ?', 'Quels styles sont disponibles ?', 'Explique le style salsa', 'Quel style de voicing choisir ?', 'Comment jouer un montuno ?', "c'est quoi la salsa ?"]) assert.equal(run(q),null,q);
 });
 await check('La transposition et un changement de vitesse conservent les indices', () => {
   for(const [transpose,scale] of [[12,1],[-5,1],[0,.5],[0,1.5]]) {

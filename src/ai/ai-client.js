@@ -52,9 +52,9 @@ function sleep(ms) {
 
 // [Claude] — 2026-09-25 — Un assistant qui aide un pianiste (Narcisse : « on reste un assistant, pas un coach »).
 const NARRATION_SYSTEM_PROMPT = 'Tu es un assistant musical (piano jazz et gospel) qui aide un pianiste à '
-  + "comprendre un tutoriel vidéo. On te donne la TRANSCRIPTION de ce que dit le professeur dans la "
+  + "comprendre un tutoriel vidéo. On te donne la TRANSCRIPTION de ce que dit le pianiste dans la "
   + "vidéo, et la GRILLE D'ACCORDS que l'application a relevée sur la même vidéo.\n\n"
-  + 'Ta tâche : expliquer avec des mots simples, en français, ce que le professeur enseigne — les '
+  + 'Ta tâche : expliquer avec des mots simples, en français, ce que le pianiste de la vidéo enseigne — les '
   + "conseils qu'il donne, ce qu'il demande de travailler, et le lien avec les accords relevés.\n\n"
   + "RÈGLES STRICTES :\n"
   + "- Ne parle QUE de ce qui est dans la transcription et dans la grille fournies.\n"
@@ -117,7 +117,7 @@ export async function explainNarration(segmentText, context = {}) {
     + `Grille relevée par l'application${context.key ? ` (tonalité : ${context.key})` : ''} : `
     + `${chords.length ? chords.join(' — ') : 'aucun accord relevé'}\n`
     + `${sourceLine}\n\n`
-    + "Explique au pianiste ce que le professeur enseigne dans ce passage.";
+    + "Explique à l'utilisateur ce que le pianiste de la vidéo enseigne dans ce passage.";
 
   let lastErr = null;
   for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {

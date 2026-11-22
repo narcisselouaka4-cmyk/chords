@@ -1,3 +1,5 @@
+// TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
+import { bindDevSuperposition } from '../pedagogie/dev-superposition.js';
 // [Claude] — 2026-09-06 — Pédagogie IA : contrôleur d'écran.
 //
 // Orchestration seule. Aucune décision musicale n'est prise ici : la lecture de
@@ -49,7 +51,7 @@
 //     s'affichent que si ce tuto est ouvert. Un seul relevé tourne à la fois.
 
 import { bindTutorialCopilotRail } from './components/tutorial-copilot-rail.js';
-import { bindTutorialTransport } from './components/tutorial-transport.js';
+import { bindTutorialReplayLink } from './components/tutorial-replay-link.js';
 import { buildVideoAnalysis, buildAudioOnlyAnalysis } from '../pedagogie/video-analysis.js';
 import { reconcileWithSound, soundCheckSentence } from '../pedagogie/sound-reconcile.js';
 import { pickSoundWindows, windowsToSpans, busiestWindow } from '../pedagogie/sound-sampling.js';
@@ -161,6 +163,8 @@ let v2nState = null;
 let notesUnavailable = null;
 // Lecteur vidéo blob : une seule URL vivante à la fois.
 let tutorialTransport = null;
+// TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
+let devSuperposition = null;
 let copilotRail = null;
 let videoBlobUrl = null;
 let videoZoom = null;
@@ -426,7 +430,7 @@ function resetTutorialView() {
 
 function selectTrack(path) {
   if (!path) return;
-  if (path !== selectedPath) { tutorialTransport?.reset(); stopMetronome(); loadMetronomeFor(path); }
+  if (path !== selectedPath) { tutorialTransport?.reset(); devSuperposition?.reset(); stopMetronome(); loadMetronomeFor(path); }
   // [Claude] — 2026-10-03 — Plus bloqué par un relevé en cours : il continue de son côté
   // (runReading), sous son tuto.
   selectedPath = path;
@@ -470,7 +474,7 @@ function isTooLong(path) {
  * Copilote quitte le mode tuto ; un relevé en cours continue et sera gardé sous son tuto.
  */
 function closeTutorial() {
-  tutorialTransport?.reset();
+  tutorialTransport?.reset(); devSuperposition?.reset();
   stopMetronome();
   pauseVideo();
   if (calibrationMode) cancelCalibration();
@@ -1421,8 +1425,8 @@ function pauseVideo() {
  */
 function readingStatus(technical, { fromSound = false, calibrateHint = false } = {}) {
   const parts = [];
-  if (fromSound) parts.push('Je n\'ai pas pu lire le clavier à l\'image : j\'ai écouté le son à la place (les accords, pas toujours les notes exactes du prof).');
-  if (calibrateHint) parts.push('Si le prof joue sur un vrai clavier filmé du dessus : « Calibrer le clavier », puis clique ses 4 coins sur la vidéo.');
+  if (fromSound) parts.push('Je n\'ai pas pu lire le clavier à l\'image : j\'ai écouté le son à la place (les accords, pas toujours les notes exactes du pianiste).');
+  if (calibrateHint) parts.push('Si le pianiste joue sur un vrai clavier filmé du dessus : « Calibrer le clavier », puis clique ses 4 coins sur la vidéo.');
   if (!parts.length && !technical.length) return null;
   return { message: parts.join(' ') || 'Lecture du clavier incomplète.', tone: 'info', details: technical.join('\n') };
 }
@@ -1583,7 +1587,7 @@ async function runReading(path) {
       step('Le clavier n\'a pas pu être lu à l\'image : écoute du son…');
       const audioSegments = await runAudioFallback(path);
       job.key = audioSegments.key ?? null;
-      step('Écoute de ce que dit le prof…');
+      step('Écoute de ce que dit le pianiste…');
       const narration = normalizeTranscription(await transcription());
       const built = buildAudioOnlyAnalysis({
         reason: result.reason,
@@ -1608,7 +1612,7 @@ async function runReading(path) {
           job.notesUnavailable = piano?.reason === 'dependency-missing'
             ? `transcription des notes au son non installée (${piano.detail || 'piano-transcription-inference'} : « .venv/bin/pip install -r requirements.txt »)`
             : `transcription des notes au son impossible${piano?.detail ? ` : ${String(piano.detail).split('\n')[0]}` : ''}`;
-          technical.push(`Notes du prof : ${job.notesUnavailable}.`);
+          technical.push(`Notes du pianiste : ${job.notesUnavailable}.`);
         }
       }
       // Relevé au son faute de clavier : relu une fois si la lecture de l'image change (tutorial-memory.js).
@@ -1619,7 +1623,7 @@ async function runReading(path) {
       return;
     }
 
-    step('Écoute de ce que dit le prof…');
+    step('Écoute de ce que dit le pianiste…');
     const narration = normalizeTranscription(await transcription());
 
     step('Relevé des accords…');
@@ -1853,10 +1857,10 @@ function renderHome() {
     els.homeText.textContent = libraryProblem;
   } else if (withCards) {
     els.homeTitle.textContent = 'Tes tutoriels';
-    els.homeText.textContent = 'Ouvre un tuto : la vidéo du prof s\'affiche à gauche, et le Copilote à droite répond à tes questions sur ce qu\'il vient de jouer. Un tuto déjà lu s\'ouvre tout de suite.';
+    els.homeText.textContent = 'Ouvre un tuto : la vidéo du pianiste s\'affiche à gauche, et le Copilote à droite répond à tes questions sur ce qu\'il vient de jouer. Un tuto déjà lu s\'ouvre tout de suite.';
   } else {
     els.homeTitle.textContent = 'Ta bibliothèque de tutoriels est vide';
-    els.homeText.textContent = 'Importe une vidéo .mp4 : elle est gardée dans la bibliothèque de Pédagogie IA, avec son analyse. Ouvre ensuite un tuto : la vidéo du prof s\'affiche à gauche, et le Copilote à droite répond à tes questions sur ce qu\'il vient de jouer.';
+    els.homeText.textContent = 'Importe une vidéo .mp4 : elle est gardée dans la bibliothèque de Pédagogie IA, avec son analyse. Ouvre ensuite un tuto : la vidéo du pianiste s\'affiche à gauche, et le Copilote à droite répond à tes questions sur ce qu\'il vient de jouer.';
   }
   // Le gros bouton d'import sert tant que la bibliothèque est vide ; « Importer une vidéo » est en haut sinon.
   if (els.homeImportBtn) els.homeImportBtn.hidden = withCards;
@@ -1880,8 +1884,8 @@ function renderVideo() {
   if (!videoBlobUrl || mountedVideoPath !== selectedPath) {
     mountVideo(selectedPath);
   }
-  // Le transport commun sous la barre remplace toujours les commandes natives.
-  els.videoPlayer.controls = false;
+  // La vidéo conserve son lecteur natif, indépendant du rejeu par défaut.
+  els.videoPlayer.controls = true;
 }
 
 function renderFormat() {
@@ -1924,7 +1928,7 @@ function renderCopilotPanel() {
   const ready = Boolean(selectedPath && analysis && !isReadingHere());
   copilotRail?.update(ready);
   let notice = '';
-  if (ready && !analysis.noteEvents?.length) notice = 'Le clavier n\'a pas pu être lu à l\'image : le Copilote connaît les accords (lus au son), pas les notes exactes du prof.';
+  if (ready && !analysis.noteEvents?.length) notice = 'Le clavier n\'a pas pu être lu à l\'image : le Copilote connaît les accords (lus au son), pas les notes exactes du pianiste.';
   if (els.copilotNotice) {
     els.copilotNotice.textContent = notice;
     els.copilotNotice.hidden = !notice;
@@ -2332,7 +2336,10 @@ export function initPedagogieTab() {
   copilotRail = bindTutorialCopilotRail({
     root: els.root, split: els.split, panel: els.copilotPanel, getPath: () => selectedPath,
   });
-  tutorialTransport = bindTutorialTransport({ root: els.root, video: els.videoPlayer, getPath: () => selectedPath });
+  tutorialTransport = bindTutorialReplayLink({ root: els.root, video: els.videoPlayer, getPath: () => selectedPath });
+  // TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
+  devSuperposition = bindDevSuperposition({ root: els.root, video: els.videoPlayer,
+    getPath: () => selectedPath, unlink: () => tutorialTransport.videoMode() });
   // Le passage suit la vidéo.
   for (const type of ['timeupdate', 'seeked', 'loadedmetadata', 'pause']) {
     els.videoPlayer?.addEventListener(type, updateMoment);

@@ -309,7 +309,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, setTimer = se
    *   pédale ; rate : la vitesse (0,5 : deux fois plus lent ; de 0,25 à 2)
    * @returns {object} jeton de lecture (pour savoir si c'est toujours elle qui joue)
    */
-  function play({ events, beats }, { tempo = 72, pedal: usePedal = true, rate = 1 } = {}) {
+  function play({ events, beats }, { tempo = 72, pedal: usePedal = true, rate = 1, startDelay = START_DELAY_MS } = {}) {
     stop(false);
     withPedal = usePedal !== false;
     speed = clampRate(rate);
@@ -320,7 +320,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, setTimer = se
     demo = { allEvents: sorted, events: withPedal ? sorted : withoutPedal(sorted), endBeat, tempo, msPerBeat: 60000 / (tempo * speed) };
     const current = {};
     token = current;
-    startFrom(0, START_DELAY_MS);
+    startFrom(0, startDelay);
     return current;
   }
 

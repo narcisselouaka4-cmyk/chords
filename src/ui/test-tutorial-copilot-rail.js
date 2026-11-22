@@ -1,9 +1,11 @@
 // Le repli est un choix de disposition ; ni le lecteur ni la largeur conservée ne sont dupliqués.
 import assert from 'node:assert/strict';
 import { bindTutorialCopilotRail, storedCopilotCollapsed } from './components/tutorial-copilot-rail.js';
-assert.equal(storedCopilotCollapsed({ getItem: () => null }), true);
+assert.equal(storedCopilotCollapsed({ getItem: () => null }), false);
+assert.equal(storedCopilotCollapsed({ getItem: () => 'true' }), true);
+assert.equal(storedCopilotCollapsed({ getItem: (key) => key === 'pedagogie-copilot-collapsed' ? 'true' : null }), false);
 assert.equal(storedCopilotCollapsed({ getItem: () => 'false' }), false);
-assert.equal(storedCopilotCollapsed({ getItem: () => { throw Error(); } }), true);
+assert.equal(storedCopilotCollapsed({ getItem: () => { throw Error(); } }), false);
 class Control extends EventTarget {
   constructor() { super(); this.attrs = {}; this.children = []; this.hidden = false; this.dataset = {}; }
   setAttribute(key, value) { this.attrs[key] = value; }
@@ -27,9 +29,10 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable
 const emit = (name, detail) => doc.dispatchEvent(new CustomEvent(name, { detail }));
 try {
   const state = bindTutorialCopilotRail({ root, split, panel, getPath: () => path });
-  assert.ok(classes.has('is-copilot-collapsed'));assert.equal(panel.inert, true);
+  assert.equal(classes.has('is-copilot-collapsed'), false);assert.equal(panel.inert, false);
   assert.equal(controls.open.disabled, true);state.update(true);assert.equal(controls.open.disabled, false);
-  assert.equal(controls['rail-actions'].children.length, 5);
+  assert.equal(controls['rail-actions'].children.length, 4);
+  controls.collapse.dispatchEvent(new Event('click'));
   emit('pedagogie-response-preview', { path, text: 'La dernière réponse', received: true });
   assert.equal(controls.unread.hidden, false);assert.equal(controls['preview-text'].textContent, 'La dernière réponse');
   controls.open.dispatchEvent(new Event('click'));

@@ -744,6 +744,8 @@ function cachedTopNoteChoices(rootPc, quality) {
 // de démo) ; cardExtras : notes que la démo ajoute à la carte affichée ;
 // playingPassing : rang de l'accord suivi par le passage qui sonne.
 const demoHooks = { onStep: null, onPassing: null, onEnd: null, onVisual: null, cardExtras: null, playingPassing: null };
+// TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
+document.addEventListener('pedagogie-dev-note', ({ detail: { type, a, b } }) => feedDemoEvent(type, a, b));
 const demoPlayer = createDemoPlayer({
   send: feedDemoEvent,
   onStep: (step) => demoHooks.onStep?.(step),

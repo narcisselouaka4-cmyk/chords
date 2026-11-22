@@ -35,11 +35,11 @@ check('3 s → 10:10, la note Mi', Math.abs(videoTimeAt(example, 3) - 610) < 1e-
 check('Sans table : le début dans la vidéo + le temps', videoTimeAt({ tutorialStart: 30 }, 4) === 34);
 check('Un exemple qui ne vient pas de la vidéo : rien', videoTimeAt({ events: [] }, 4) === null);
 
-console.log('Pauses du prof');
+console.log('Pauses du pianiste');
 const pause = markerAt(example, 2);
 check('À 2 s, on est dans son explication', pause?.kind === 'parle' && markerAt(example, 0.5) === null && markerAt(example, 3.2) === null);
 check('La phrase peut rester un peu après la pause (le temps de la lire)', markerAt(example, 4.5, { after: 2.5 })?.kind === 'parle' && markerAt(example, 5.6, { after: 2.5 }) === null);
-check('Phrase affichée', markerNote(pause) === 'Ici, le prof explique (9:58 → 10:10) : sa pause est raccourcie à 2 s.', markerNote(pause));
+check('Phrase affichée', markerNote(pause) === 'Ici, le pianiste explique (9:58 → 10:10) : sa pause est raccourcie à 2 s.', markerNote(pause));
 check('Une pause sans parole est dite autrement', /s'arrête de jouer/.test(markerNote({ ...pause, kind: 'pause' })));
 const spans = markerSpans(example);
 check('Marque sur la barre : à sa place, en %', spans.length === 1 && spans[0].kind === 'parle' && spans[0].left > 0 && spans[0].width > 0

@@ -197,7 +197,7 @@ await test('Le modèle reçoit la tonalité corroborée, et sa confusion interva
     assert.match(prompt, /Tonalité corroborée pour le mouvement/);
     assert.doesNotMatch(prompt, /Tonalité détectée : E/);
     assert.match(prompt, /7-3-6 désigne une progression d'accords successifs/);
-    assert.doesNotMatch(prompt, /Notes jouées par le professeur : non disponibles/);
+    assert.doesNotMatch(prompt, /Notes jouées par le pianiste : non disponibles/);
     assert.match(prompt, /56 événements de notes sont disponibles/);
   } finally {
     global.fetch = oldFetch; global.window = oldWindow;

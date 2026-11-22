@@ -1131,7 +1131,7 @@ const describeUsed = (used) => used.map((sh) => `${clock(sh.time)} ${sh.label}`
 /** Cas 1 : ses voicings sur la progression. */
 function transferVoicings({ notes, chords, from, to, list, title, sharps }) {
   const shapes = voicingShapes(notes, chords, { start: from, end: to }).filter((s) => !s.unsure);
-  if (!shapes.length) return { example: null, text: '', error: `Je n'ai pas trouvé d'accord du prof assez net entre ${clock(from)} et ${clock(to)} pour en reprendre le voicing.` };
+  if (!shapes.length) return { example: null, text: '', error: `Je n'ai pas trouvé d'accord du pianiste assez net entre ${clock(from)} et ${clock(to)} pour en reprendre le voicing.` };
   const realized = applyVoicings(shapes, list);
   if (realized.length !== list.length) return { example: null, text: '', error: 'Les voicings ne peuvent pas être réalisés sur tous les accords demandés.' };
   for (const c of realized) {
@@ -1181,7 +1181,7 @@ function transferPassingChords({ notes, chords, from, to, list, title, sharps, k
   const looseNote = loose
     ? `_(Ta progression ne part pas des mêmes accords que lui. J'ai gardé son procédé là où il **arrive** sur le même type d'accord, avec la même fonction : c'est ce qui en fait le sens. Le contexte de départ, lui, n'est pas le sien.)_\n`
     : '';
-  const head = `_Enchaînement repris du prof (${moves.map((m) => `${clock(m.time)} : ${[m.from?.name, ...m.chain.map((c) => c.name), m.to.name].filter(Boolean).join(' → ')}, ${m.chain.map((c) => c.relation).join(', puis ')}`).join(' ; ')})${where} :_`;
+  const head = `_Enchaînement repris du pianiste (${moves.map((m) => `${clock(m.time)} : ${[m.from?.name, ...m.chain.map((c) => c.name), m.to.name].filter(Boolean).join(' → ')}, ${m.chain.map((c) => c.relation).join(', puis ')}`).join(' ; ')})${where} :_`;
   const subtitle = `Repris de ${clock(from)}–${clock(to)} · ${sequence.filter((c) => c.passing).length} accords de passage`;
   const exampleTitle = title || `Ses accords de passage sur ${list.join(' → ')}`;
   const shapes = voicingShapes(notes, chords, { start: from, end: to });
@@ -1190,7 +1190,7 @@ function transferPassingChords({ notes, chords, from, to, list, title, sharps, k
   if (realized.length === sequence.length) {
     const voicings = `_Joués avec ses voicings (${describeUsed(usedShapes(realized, shapes))}) :_`;
     const example = chordsExample(realized, { title: exampleTitle, subtitle });
-    if (looseNote) return { example, summary: `Le procédé du prof est repris là où il arrive sur le même type d'accord, avec la même fonction ; le contexte de départ n'est pas le sien.`, text: [looseNote + head, voicings, ...realized.map((c) => realizedLine(c, { sharps }))].join('\n') };
+    if (looseNote) return { example, summary: `Le procédé du pianiste est repris là où il arrive sur le même type d'accord, avec la même fonction ; le contexte de départ n'est pas le sien.`, text: [looseNote + head, voicings, ...realized.map((c) => realizedLine(c, { sharps }))].join('\n') };
     return { example, summary: `Les accords de passage de ${moves.map((m) => [m.from?.name, ...m.chain.map((c) => c.name), m.to.name].filter(Boolean).join(' → ')).join(' ; ')} sont repris uniquement aux endroits compatibles de ${list.join(' → ')}. Le départ, l’arrivée et leur déplacement harmonique sont conservés.`, text: [head, voicings, ...realized.map((c) => realizedLine(c, { sharps }))].join('\n') };
   }
   return { example: null, text: '', error: 'Le mouvement harmonique est compatible, mais les notes de ses voicings ne sont pas assez lisibles pour produire une adaptation fidèle. Je ne les remplace pas par des accords inventés.' };
@@ -1263,7 +1263,7 @@ function transferLick({ notes, chords, from, to, list, title, sharps, key, targe
   });
   if (example) example.chords = parsed.map((c, i) => ({ name: c.name, leftHand: [], rightHand: [], lick: covered.has(i) }));
   const where = everywhere ? ` ; ta progression n'a pas d'accord de ce genre : posé sur ${k === 1 ? 'chaque accord' : 'chaque enchaînement'}` : '';
-  const head = `_Lick repris du prof (${clock(lick.start)}–${clock(lick.end)}, ${handWord}, sur ${lick.chords.map((c) => c.name).join(' → ')} : ${describeLick(lick)} ; entre parenthèses, les notes chromatiques${where}) :_`;
+  const head = `_Lick repris du pianiste (${clock(lick.start)}–${clock(lick.end)}, ${handWord}, sur ${lick.chords.map((c) => c.name).join(' → ')} : ${describeLick(lick)} ; entre parenthèses, les notes chromatiques${where}) :_`;
   const accompaniment = shapes.length ? '_Accompagné de ses voicings là où leurs rôles peuvent être conservés._' : '_Ligne seule : aucun accompagnement ajouté, ses voicings n’ont pas pu être lus dans ce passage._';
   return { example, summary: `La ligne sur ${lick.chords.map((c) => c.name).join(' → ')} trouve le même appui harmonique sur ${at.map((j) => list.slice(j, j + k).join(' → ')).join(' ; ')}. Ses rôles, son contour et son rythme sont repris à ces endroits seulement.`, text: [head, ...lines, accompaniment].join('\n') };
 }

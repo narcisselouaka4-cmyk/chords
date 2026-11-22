@@ -65,7 +65,7 @@ export function evidenceLines(evidence) {
 
 export function tutorialMeaningAnswer(message, context, evidence) {
   const text = clean(message).toLowerCase();
-  if (!evidence || !/anglais|raconte quoi|(?:compris|comprend|comprendre).{0,25}(?:vidéo|video)|(?:il|le prof).{0,12}(?:dit quoi|explique quoi)/.test(text)) return null;
+  if (!evidence || !/anglais|raconte quoi|(?:compris|comprend|comprendre).{0,25}(?:vidéo|video)|(?:il|le (?:prof|pianiste)).{0,12}(?:dit quoi|explique quoi)/.test(text)) return null;
   const key = parseKey(evidence.key), occurrence = evidenceOccurrence(evidence, context.moment) || evidence.occurrences[0];
   return `Il présente un **enchaînement ${evidence.degrees.replace(/-/g, ' → ')}** : les chiffres sont les degrés des accords qui se succèdent dans la tonalité, pas trois notes à répartir entre les mains.\n\n${evidence.announced ? 'Il annonce' : 'Le contexte indique'} **${ROOTS[key.rootPc]} ${key.minor ? 'mineur' : 'majeur'}**. Dans cette tonalité, ces degrés ont pour fondamentales **${evidence.expected.map((c) => ROOTS[c.rootPc]).join(' → ')}**. Le relevé donne **${occurrence.chords.map((c) => c.label).join(' → ')}** à ${clock(occurrence.start)}–${clock(occurrence.end)}.\n\nJe peux te faire entendre ce passage avec ses notes relevées. Pour l'utiliser ailleurs, il faut vérifier où cet enchaînement ou ses voicings peuvent être conservés.`;
 }
@@ -89,7 +89,7 @@ export function tutorialConversation(message, context, messages = []) {
     if (example.kind === 'tutorial-transfer') return { answer: `C’est une adaptation calculée à partir du passage vidéo${Number.isFinite(source?.start) ? ` de ${clock(source.start)} à ${clock(source.end)}` : ''}. Elle reprend ${source?.what === 'voicing' ? 'les rôles des voicings' : 'des éléments du passage'} sur ta grille ; ce résultat n’est pas joué tel quel dans la vidéo.` };
     return { answer: `Cet exemple a été généré par l’application${example.title ? ` : **${example.title}**` : ''}. Il ne rejoue pas les notes du pianiste dans la vidéo. Pour un autre exemple du passage vidéo, je dois reprendre une occurrence du relevé.` };
   }
-  const another = /^(?:(?:joue|montre|fais|fait)(?:[- ]moi)?\s+)?(?:un|une)\s+autre\s+(?:exemple|démonstration|demonstration|passage|occurrence)(?:\s+(?:de la vidéo|du prof|stp|s'il te plaît))?[.!? ]*$/i.test(text);
+  const another = /^(?:(?:joue|montre|fais|fait)(?:[- ]moi)?\s+)?(?:un|une)\s+autre\s+(?:exemple|démonstration|demonstration|passage|occurrence)(?:\s+(?:de la vidéo|du (?:prof|pianiste)|stp|s'il te plaît))?[.!? ]*$/i.test(text);
   if (!another || (example.kind !== 'tutorial' && !source)) return null;
   if (source?.path && source.path !== context.path) return { answer: 'La vidéo source de l’exemple précédent n’est plus ouverte. Je ne choisis pas un passage d’une autre vidéo à sa place.' };
   const intent = previous.toolResult.transferIntent;
@@ -111,7 +111,7 @@ export function tutorialPlayback(message, context, { messages = [] } = {}) {
   const text = clean(message), ask = parseTutorialRequest(message);
   if (ask?.kind === 'apply' || /\b(?:ma|mon|mes)\s+(?:jeu|session|mélodie|passage)/i.test(text)) return null;
   const hear = /rejou|reprodui|(?:fais|fait|joue|montre)[- ]moi|fais(?:[- ]moi)? entendre|(?:^|\s)(?:joue|montre) (?:ce|cet|son|le|la|un|une)/i.test(text);
-  const reference = /qu'il (?:vient de |a )?(?:montr|jou|démontr)|du (?:prof|tuto)|de la (?:vidéo|video)|ce passage|ce mouvement|son (?:lick|voicing|enchaînement)|(?:lick|voicing) de \d+:\d+/i.test(text);
+  const reference = /qu'il (?:vient de |a )?(?:montr|jou|démontr)|du (?:(?:prof|pianiste)|tuto)|de la (?:vidéo|video)|ce passage|ce mouvement|son (?:lick|voicing|enchaînement)|(?:lick|voicing) de \d+:\d+/i.test(text);
   const accompany = /combl.{0,30}lick.{0,30}accord|accord.{0,20}(?:sous|avec).{0,20}lick/i.test(text);
   const bareDemo = /^(?:fais|fait|joue|montre)(?:[- ]moi)?\s+(?:une? )?(?:démonstration|demonstration|exemple)(?:\s+(?:s'il te pla[iî]t|stp))?[.!? ]*$/i.test(text);
   if (!(ask?.kind === 'replay' || ask?.kind === 'otherKey' || (hear && (reference || bareDemo)) || accompany)) return null;

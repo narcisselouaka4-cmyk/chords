@@ -1,3 +1,4 @@
+import { replayLinkReason, replayIsLinked } from '../ui/components/tutorial-replay-link.js';
 import { tutorialResponsePreview } from './tutorial-response-preview.js';
 import {isPersonalExample} from './personal-demo.js';
 import {samePlayingSource} from './personal-source.js';
@@ -220,6 +221,12 @@ function historyKeyForMode() {
 function renderQuickActionsForMode() {
   // Les relances vivent sous la réponse concernée, plus dans le compositeur.
   closeChooser();
+  document.getElementById('tutorial-permanent-actions')?.remove();
+  if (currentMode === 'tutorial' && els.input) {
+    const actions = renderActionChips(TUTORIAL_QUICK_ACTIONS);
+    actions.id = 'tutorial-permanent-actions';
+    els.input.parentElement.before(actions);
+  }
 }
 
 // ── Petits choix du mode tutoriel (Pédagogie IA) ─────────────────────────────
@@ -585,7 +592,6 @@ function renderTutorialWelcome() {
     el('h2', { text: 'Une question sur ce passage ?' }),
     // [Claude] — 2026-10-14 — Plus court, et dit où se choisit le passage : la barre sous la vidéo.
     el('p', { text: 'Je regarde le passage que tu choisis sur la barre, sous la vidéo. Pose ta question, ou choisis une étiquette.' }),
-    renderActionChips(TUTORIAL_QUICK_ACTIONS),
     // Dans Pédagogie IA, le Copilote est à côté de la vidéo : son encart dit déjà ce qu'il sait.
     ...(document.getElementById('practice-view-copilot')?.contains(els.messages) ? [contextNoteNode()] : []),
   ]);
@@ -734,6 +740,7 @@ function renderExampleCard(msg) {
   }
   const example = msg.toolResult.example;
   const id = exampleIdOf(msg);
+  if (currentMode === 'tutorial' && !example.tutorialPath) example.tutorialPath = currentTutorialPath;
   const linked = currentMode === 'tutorial' && videoTimeAt(example, 0) !== null;
   if (linked) queueMicrotask(() => document.dispatchEvent(new CustomEvent('pedagogie-replay-available', { detail: { id, example, path: currentTutorialPath } })));
   const playing = playingExampleId === id;
@@ -743,12 +750,11 @@ function renderExampleCard(msg) {
     type: 'button',
     'aria-pressed': playing ? 'true' : 'false',
     onClick: () => {
-      if (linked && card.closest('#pedagogie-copilot-panel')) document.dispatchEvent(new CustomEvent('pedagogie-replay-play', { detail: { id, example, path: currentTutorialPath } }));
-      else toggleExample(msg);
+      toggleExample(msg);
     },
   });
   button.innerHTML = playing ? ICON_STOP : ICON_PLAY;
-  button.appendChild(el('span', { text: linked && document.getElementById('practice-tab')?.dataset.trainingView === 'pedagogie' ? 'Lire le rejeu' : playing ? 'Arrêter' : 'Écouter l\'exemple' }));
+  button.appendChild(el('span', { text: playing ? 'Arrêter' : 'Écouter l\'exemple' }));
   card.appendChild(el('div', { className: 'copilot-example-buttons' }, [button]));
   const subtitle = exampleSubtitle(example, { pedal: examplePedal });
   const text = el('div', { className: 'copilot-example-text' }, [
@@ -778,8 +784,22 @@ function renderExampleCard(msg) {
   const transport = el('div', { className: 'copilot-example-transport' });
   transport.hidden = !playing;
   card.appendChild(transport);
-  if (playing && !(linked && card.closest('#pedagogie-copilot-panel'))) updateTransport(transport, example, id);
-  if (linked) card.appendChild(el('button', { type: 'button', className: 'copilot-example-action pedagogie-replay-link', text: 'Voir dans la vidéo', onClick: () => document.dispatchEvent(new CustomEvent('pedagogie-seek', { detail: { seconds: videoTimeAt(example, 0) } })) }));
+  if (playing) updateTransport(transport, example, id);
+  if (currentMode === 'tutorial') {
+    const reason = replayLinkReason(example, currentTutorialPath);
+    const check = el('input', { type: 'checkbox', 'aria-label': 'Lier la vidéo au Copilote' });
+    check.checked = replayIsLinked(id);
+    check.disabled = Boolean(reason);
+    check.addEventListener('change', () => {
+      document.dispatchEvent(new CustomEvent('pedagogie-replay-link', {
+        detail: { id, example, path: currentTutorialPath, linked: check.checked },
+      }));
+      check.checked = replayIsLinked(id);
+    });
+    card.appendChild(el('label', { className: 'pedagogie-replay-link-choice' }, [
+      check, document.createTextNode(' Lier la vidéo au Copilote'), reason ? el('small', { text: reason }) : null,
+    ]));
+  }
   // [Claude] — 2026-10-03 — Lot 6 : l'exemple se travaille ensuite dans Exercices.
   const exportRow = renderExampleExport(example, id);
   if (exportRow) card.appendChild(exportRow);
@@ -908,7 +928,7 @@ function buildTransport(box, example, id) {
         type: 'button',
         className: 'copilot-example-link',
         text: 'Voir dans la vidéo',
-        title: 'Met l\'exemple en pause et place la vidéo du prof à cet instant',
+        title: 'Met l\'exemple en pause et place la vidéo du pianiste à cet instant',
         onClick: () => {
           const seconds = videoTimeAt(example, exampleProgress?.id === id ? exampleProgress.position : 0);
           if (!examplePaused) control('pause');
@@ -972,7 +992,6 @@ function updateTransport(box, example, id) {
 function refreshExampleTransport() {
   if (!els.messages || !playingExampleId) return;
   const card = [...els.messages.querySelectorAll('.copilot-example')].find((c) => c.dataset.exampleId === playingExampleId);
-  if (card?.dataset.tutorialReplay === 'true' && card.closest('#pedagogie-copilot-panel')) return;
   const box = card?.querySelector('.copilot-example-transport');
   const example = examplesById.get(playingExampleId);
   if (!box || !example) return;
@@ -1019,7 +1038,7 @@ function renderExampleExport(example, id) {
   if (example?.source?.kind === NAMED_EXAMPLE || LIBRARY_EXAMPLES.includes(example?.source?.kind)) return null;
   const tutorial = example.kind === 'tutorial-transfer';
   const grid = gridFromExample(example, { prefix: tutorial ? 'Tuto' : 'Copilote' });
-  const favorites = favoritesFromExample(example, { technique: tutorial ? 'Voicing du prof' : '' });
+  const favorites = favoritesFromExample(example, { technique: tutorial ? 'Voicing du pianiste' : '' });
   if (!grid && !favorites.length) return null;
   const done = exportedExamples.get(id) || {};
   const row = el('div', { className: 'copilot-example-export' });
@@ -1109,10 +1128,9 @@ function refreshExampleCards() {
     const button = card.querySelector('.copilot-example-play');
     if (!button) return;
     button.setAttribute('aria-pressed', playing ? 'true' : 'false');
-    const compact = card.dataset.tutorialReplay === 'true' && card.closest('#pedagogie-copilot-panel');
-    button.innerHTML = compact ? (playing && !examplePaused ? '<span aria-hidden="true">❚❚</span>' : ICON_PLAY) : playing ? ICON_STOP : ICON_PLAY;
-    button.setAttribute('aria-pressed', String(compact ? playing && !examplePaused : playing));
-    button.appendChild(el('span', { text: card.dataset.tutorialReplay === 'true' && card.closest('#pedagogie-copilot-panel') ? (playing && !examplePaused ? 'Pause' : 'Lire le rejeu') : playing ? 'Arrêter' : card.dataset.playLabel || 'Écouter l\'exemple' }));
+    button.innerHTML = playing ? ICON_STOP : ICON_PLAY;
+    button.setAttribute('aria-pressed', String(playing));
+    button.appendChild(el('span', { text: playing ? 'Arrêter' : card.dataset.playLabel || 'Écouter l\'exemple' }));
   });
   refreshExampleTransport();
   refreshProposalChordGrids(els.messages,playingExampleId,exampleProgress);
@@ -1848,11 +1866,11 @@ function updateHeaderForMode() {
     const context = getTutorialContext();
     let intro;
     if (!context?.chords) {
-      intro = 'Ce tutoriel n\'est pas encore analysé : ouvrez-le dans Pédagogie IA, son analyse démarre. Le Copilot connaîtra alors sa grille, la parole du professeur et les notes jouées.';
+      intro = 'Ce tutoriel n\'est pas encore analysé : ouvrez-le dans Pédagogie IA, son analyse démarre. Le Copilot connaîtra alors sa grille, la parole du pianiste et les notes jouées.';
     } else if (context.noteEvents?.length) {
-      intro = `Le Copilot connaît ce tutoriel : grille, parole du professeur${context.summary ? ', résumé du cours' : ''} et notes jouées (${context.sourceLabel}). Demandez-lui de rejouer un lick ou un voicing de la vidéo, ou de l'appliquer dans une autre tonalité.`;
+      intro = `Le Copilot connaît ce tutoriel : grille, parole du pianiste${context.summary ? ', résumé du cours' : ''} et notes jouées (${context.sourceLabel}). Demandez-lui de rejouer un lick ou un voicing de la vidéo, ou de l'appliquer dans une autre tonalité.`;
     } else {
-      intro = `Le Copilot connaît la grille et la parole du professeur ; les notes exactes ne sont pas disponibles (${context.notesUnavailable}).`;
+      intro = `Le Copilot connaît la grille et la parole du pianiste ; les notes exactes ne sont pas disponibles (${context.notesUnavailable}).`;
     }
     setContextNote(intro);
   } else if (currentMode === 'session' && currentSessionContext) {
