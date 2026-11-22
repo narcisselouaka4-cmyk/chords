@@ -114,15 +114,9 @@ try {
   check('Elle diffère de la première (mains ou sous-titre)', second && (second.subtitle !== first.subtitle || JSON.stringify(second.hands) !== JSON.stringify(first.hands)), second?.subtitle);
   console.log(`   ${second?.subtitle}\n   ${(second?.hands || []).join('\n   ')}`);
 
-  // Partition de la dernière réponse.
-  const score = await app.page.evaluate(async () => {
-    const details = [...document.querySelectorAll('#copilot-messages .copilot-score')].at(-1);
-    if (!details) return null;
-    if (!details.open) details.querySelector('summary').click();
-    for (let i = 0; i < 40 && !details.querySelector('.copilot-score-sheet svg'); i += 1) await new Promise((r) => setTimeout(r, 250));
-    return { notes: details.querySelectorAll('.vf-stavenote').length };
-  });
-  check('La partition de la prise se grave', score && score.notes > 8, JSON.stringify(score));
+  // 22/11 : plus de partition dans le Copilote.
+  const hasScore = await app.page.evaluate(() => Boolean(document.querySelector('#copilot-messages .copilot-score')));
+  check('Aucune partition dans les réponses du Copilote', hasScore === false);
 
   // Jazz : inchangé (aucun relevé d'église n'y entre).
   mock.enqueue({ text: 'En jazz.', toolCalls: [{ name: 'play_progression', arguments: { chords: ['Dm7', 'G7', 'Cmaj7'], styleId: 'jazz', focus: 'full' } }] });

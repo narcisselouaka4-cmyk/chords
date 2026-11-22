@@ -825,7 +825,6 @@ check('Les trois actions du tutoriel restent dans le compositeur après une rép
     copilotTabCode.indexOf('function autoGrowInput')).includes('renderActionChips(TUTORIAL_QUICK_ACTIONS)')
   && copilotTabCode.includes('toggleChooser(action.chooser,event.currentTarget) : prepareAction(message)'));
 const tutorialTransportCode = stripComments(readText('src/ui/components/tutorial-replay-link.js'));
-const scoreViewCode = stripComments(readText('src/pedagogie/proposal-score-view.js'));
 check('Boucler / Effacer restent avec vitesse, métronome et options, sans transport unique',
   /id="pedagogie-video-actions"[\s\S]*?id="pedagogie-passage-loop"[\s\S]*?id="pedagogie-passage-follow"[\s\S]*?id="pedagogie-speed"[\s\S]*?id="pedagogie-metronome"[\s\S]*?id="pedagogie-options-btn"/.test(html)
   && !html.includes('id="pedagogie-transport"'));
@@ -836,24 +835,12 @@ check('La liaison est facultative et restitue volume et son',
 check('L’image du rejeu respecte le seuil, le délai et la protection seeking du Studio',
   tutorialTransportCode.includes('!video.seeking') && tutorialTransportCode.includes('> .12')
   && tutorialTransportCode.includes('now - lastSeek >= 800'));
-check('Partition agrandie : le même corps, le même modèle, panneau ancré et export disponible',
-  scoreViewCode.includes("panel.append(body); host.append(panel)")
-  && scoreViewCode.includes('source.score ??= buildProposalScore')
-  && scoreViewCode.includes('Exporter (MusicXML)')
-  && pedagoCss.includes('.pedagogie-score-panel { flex: 0 0 260px;'));
-
-// Relecture tâche 2 : une seule entrée Partition et hauteurs utiles préservées.
-const replayCardCode = copilotTabCode.slice(copilotTabCode.indexOf('function renderExampleCard'), copilotTabCode.indexOf('function buildTransport'));
-check('Le bloc repliable est la seule entrée Partition du rejeu',
-  !/text: 'Partition'/.test(replayCardCode)
-  && scoreViewCode.includes("details.append(node('summary', '', 'Partition'))"));
-check('Panneau ouvert sur fenêtre basse : vidéo de 140 px au moins et papier lisible',
-  pedagoCss.includes('.pedago-stage > .tr-cinema-shell { min-height: 140px; }')
-  && pedagoCss.includes('> .pedagogie-score-panel { flex-basis: 200px; }')
-  && scoreViewCode.includes('window.innerHeight <= 850 ? 0.72 : 1'));
-check('Le tempo écrit distingue le calage manuel de la pulsation estimée',
-  scoreViewCode.includes("'Mesures calées par toi' : 'Pulsation estimée'")
-  && scoreViewCode.includes('`${pulseLabel} · ♩ = ${source.score.meter?.bpm'));
+// 22/11 : plus de partition dans Copilot IA ni Pédagogie IA (modules conservés, sans branchement).
+check('Plus de partition ni de « Agrandir la partition » dans le Copilote',
+  !copilotTabCode.includes('proposal-score-view') && !copilotTabCode.includes('renderProposalScore')
+  && !copilotTabCode.includes('refreshProposalScores') && !copilotTabCode.includes('closeProposalScorePanel'));
+check('La case « Lier la vidéo au Copilote » n’existe que dans Pédagogie IA, pas dans Copilot IA',
+  copilotTabCode.includes("currentMode === 'tutorial' && els.messages?.closest?.('#pedagogie-copilot-panel')"));
 
 // Disposition C : le repli n'altère ni la largeur ouverte ni la conversation unique.
 const railCode = stripComments(readText('src/ui/components/tutorial-copilot-rail.js'));
