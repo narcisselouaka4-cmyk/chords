@@ -44,3 +44,18 @@ DOM, réglages, clavier, liaison, Copilot-tab et build passent.
 ## À faire dans le coffre
 Ranger sous `features/pedagogie-ia/`, mettre à jour `state/`, `log.md`, hubs ; noter l'outil temporaire
 dans `state/next-actions.md` (rappel de retrait).
+
+## Suite du 22/11 — partition retirée, pédale du rejeu
+
+- `415f960` : plus de partition dans Copilot IA ni Pédagogie IA (Narcisse : « pas très
+  représentatif ») ; modules `proposal-score-*` conservés sans branchement pour un éventuel usage dans
+  Exercices ; Temps réel et Analyse inchangés. « Lier la vidéo au Copilote » n'apparaît plus que dans
+  Pédagogie IA.
+- `07d7b5c` : tuto « Passing chords are overrated, use Drop 2 Inner Voicings » au rejeu trop sec. Cause :
+  `cccbc60` (15/11, Rebelion) mettait `analysis.pedals = []`, lu comme « pédale interdite ». Écoute comparée
+  (0–20 s, même piano FluidR3) : sans pédale / pédale à chaque accord / sans pédale + réverb → Narcisse :
+  « clairement » la pédale à chaque accord. Transcription au son (Kong) : pédale détectée 41 % du temps en
+  fragments de 0,1–0,5 s, non exploitable telle quelle (réverb du mixage probable). Correctif : repli
+  « à chaque accord » quand rien n'est mesuré, choix « Pédale : à chaque accord | sans » sur la carte,
+  retenu par tuto (`pjc.pedagogie.pedalChoice`) ; Rebelion : choisir « sans » une fois. Écoutes dans
+  `~/PianoJazzChords/.work/ecoute-drop2-pedale/`.
