@@ -625,7 +625,7 @@ check('Le curseur tiré : « scrub » (le son se tait, le clavier suit), « scru
   && /if \(scrub\?\.resume\) demoPlayer\.resume\(\);/.test(mainCode)
   && /paused: demoPlayer\.isPaused\(\) && !demoContext\.scrub\?\.resume,/.test(mainCode));
 check('Sans la pédale : le bouton « Pédale » (exemples qui en ont une), le choix retenu et passé au lecteur',
-  /if \(example\.togglePedalReplay \|\| hasPedalEvents\(example\)\) \{\s*(?:row|settings)\.appendChild\(el\('button', \{[\s\S]*?'data-action': 'pedal',/.test(copilotTabCode)
+  /if \(!example\.togglePedalReplay && hasPedalEvents\(example\)\) \{\s*(?:row|settings)\.appendChild\(el\('button', \{[\s\S]*?'data-action': 'pedal',/.test(copilotTabCode)
   && /localStorage\.setItem\(PEDAL_KEY, examplePedal \? 'on' : 'off'\);/.test(copilotTabCode)
   && /detail: \{ id, example, pedal: example\.pedalReplay \|\| example\.togglePedalReplay \? true : examplePedal, rate: exampleRate \}/.test(copilotTabCode)
   // [Claude] — 2026-11-13 — Le choix est aussi gardé dans le contexte de lecture (`demoContext.pedal`).

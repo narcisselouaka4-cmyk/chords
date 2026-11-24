@@ -1083,3 +1083,6 @@
 #tutorial-permanent-actions { flex: none; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
 .pedagogie-replay-link-choice { display: block; flex: 0 0 100%; box-sizing: border-box; padding: 8px; font-size: 12px; }
 .pedagogie-replay-link-choice small { display: block; }
+
+/* 24/11 : bouton Pédale du rejeu, sur la carte, en bas à droite, réglable avant l'écoute. */
+.copilot-card-pedal { display: flex; justify-content: flex-end; margin-top: 6px; }

@@ -835,7 +835,16 @@ function renderExampleCard(msg) {
         detail: { id, example, pedal: true, rate: exampleRate, position, paused },
       }));
       refreshExampleCards();
+      card.querySelectorAll('[data-action="pedal"]').forEach((b) => b.setAttribute('aria-pressed', String(choice !== 'none')));
     };
+    // [Claude] — 2026-11-24 — Narcisse : régler la pédale AVANT de lancer. Le bouton vit sur la carte,
+    // visible tout le temps (le lecteur, lui, n'apparaît qu'à l'écoute).
+    card.appendChild(el('div', { className: 'copilot-card-pedal' }, [el('button', {
+      type: 'button', className: 'copilot-transport-btn copilot-transport-pedal', 'data-action': 'pedal', text: 'Pédale',
+      'aria-pressed': String(example.pedalChoice !== 'none'),
+      title: 'Pédale du rejeu (retenue pour ce tuto). Cliquer pour l\'allumer ou l\'éteindre.',
+      onClick: () => example.togglePedalReplay(),
+    })]));
   }
   // [Claude] — 2026-10-03 — La barre de lecture, sous l'exemple qui joue (ou en pause).
   examplesById.set(id, example);
@@ -965,7 +974,8 @@ function buildTransport(box, example, id) {
   ]);
   // [Claude] — 2026-10-04 — La pédale, à enlever pour bien entendre les doigts (seulement pour
   // un exemple qui en a une) ; le choix est retenu pour les exemples suivants.
-  if (example.togglePedalReplay || hasPedalEvents(example)) {
+  // Rejeu d'un tuto : le bouton est déjà sur la carte (réglable avant l'écoute), pas en double ici.
+  if (!example.togglePedalReplay && hasPedalEvents(example)) {
     settings.appendChild(el('button', {
       type: 'button',
       className: 'copilot-transport-btn copilot-transport-pedal',
