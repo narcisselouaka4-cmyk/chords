@@ -27,7 +27,10 @@ globalThis.localStorage = { getItem() { throw Error(); }, setItem() { throw Erro
 assert.equal(readPedalChoice(options.tutorialPath), null);
 assert.doesNotThrow(() => writePedalChoice(options.tutorialPath, 'none'));
 const dom = readFileSync(new URL('./copilot-tab.js', import.meta.url), 'utf8');
-assert.match(dom, /role: 'group', 'aria-label': 'Pédale du rejeu'/);
-assert.match(dom, /'aria-pressed': String\(choice === selected\)/);
+// 24/11 : un seul bouton « Pédale » allumé/éteint (plus de choix à deux étiquettes).
+assert.doesNotMatch(dom, /copilot-pedal-choice/);
+assert.match(dom, /const choice = example.pedalChoice === 'none' \? onChoice : 'none';/);
+assert.match(dom, /example.togglePedalReplay \? example.togglePedalReplay\(\) : setExamplePedal/);
+assert.match(dom, /shown\?.togglePedalReplay \? shown.pedalChoice !== 'none' : examplePedal/);
 assert.match(dom, /if \(active\) document.dispatchEvent/);
 console.log('✓ Préférence pédale : défaut, mesurée, sans, transposition, isolation, stockage indisponible et contrat DOM');

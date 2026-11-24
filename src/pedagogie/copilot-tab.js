@@ -680,7 +680,7 @@ export function hasPedalEvents(example) {
  * @param {{pedal?: boolean}} [options]
  */
 export function exampleSubtitle(example, { pedal = true } = {}) {
-  if (example?.pedalReplay) pedal = true;
+  if (example?.pedalReplay || example?.togglePedalReplay) pedal = true;
   const text = String(example?.subtitle || '');
   if (pedal || !hasPedalEvents(example)) return text;
   const said = text.replace(/(?: · avec sa pédale| · pédale à chaque accord|, pédale comprise)/, ' · sans pédale');
@@ -810,38 +810,32 @@ function renderExampleCard(msg) {
     }).catch(() => {});
   }
   if (replay?.tutorialPath && replay.notes?.length) {
-    const group = el('div', { className: 'copilot-pedal-choice', role: 'group', 'aria-label': 'Pédale du rejeu' }, [
-      el('span', { text: 'Pédale :' }),
-    ]);
-    const selected = example.pedalChoice || tutorialPedalChoice(replay.tutorialPath, replay.pedals);
-    const options = [...(replay.pedals?.length ? [['pianist', 'comme le pianiste']] : []), ['chord', 'à chaque accord'], ['none', 'sans']];
-    for (const [choice, label] of options) {
-      group.appendChild(el('button', {
-        type: 'button', text: label, 'aria-pressed': String(choice === selected), 'data-pedal-choice': choice,
-        onClick: () => {
-          const rebuilt = passageExample(replay.notes, { ...replay, pedalChoice: choice });
-          if (!rebuilt) return;
-          const active = playingExampleId === id;
-          const position = exampleProgress?.id === id ? exampleProgress.position : 0;
-          const paused = examplePaused;
-          writePedalChoice(replay.tutorialPath, choice);
-          // Garder l'identité de l'objet pour les liens vidéo et les exports de cette carte.
-          Object.assign(example, rebuilt);
-          examplesById.set(id, example);
-          const small = text.querySelector('small');
-          if (small) small.textContent = exampleSubtitle(example);
-          const meta = text.querySelector('.copilot-example-replay-meta');
-          if (meta) meta.textContent = tutorialReplaySummary(example);
-          group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pedalChoice === choice)));
-          const box = card.querySelector('.copilot-example-transport');
-          if (box) delete box.dataset.builtFor;
-          if (active) document.dispatchEvent(new CustomEvent('copilot-play-example', {
-            detail: { id, example, pedal: true, rate: exampleRate, position, paused },
-          }));
-        },
+    // [Claude] — 2026-11-24 — Narcisse : un seul bouton « Pédale », allumé ou éteint, comme avant
+    // (pas deux étiquettes). Allumé = la pédale du pianiste si elle est mesurée, sinon une par accord.
+    const onChoice = replay.pedals?.length ? 'pianist' : 'chord';
+    example.pedalChoice ??= tutorialPedalChoice(replay.tutorialPath, replay.pedals);
+    example.togglePedalReplay = () => {
+      const choice = example.pedalChoice === 'none' ? onChoice : 'none';
+      const rebuilt = passageExample(replay.notes, { ...replay, pedalChoice: choice });
+      if (!rebuilt) return;
+      const active = playingExampleId === id;
+      const position = exampleProgress?.id === id ? exampleProgress.position : 0;
+      const paused = examplePaused;
+      writePedalChoice(replay.tutorialPath, choice);
+      // Garder l'identité de l'objet pour les liens vidéo et les exports de cette carte.
+      Object.assign(example, rebuilt, { pedalChoice: choice });
+      examplesById.set(id, example);
+      const small = text.querySelector('small');
+      if (small) small.textContent = exampleSubtitle(example);
+      const meta = text.querySelector('.copilot-example-replay-meta');
+      if (meta) meta.textContent = tutorialReplaySummary(example);
+      const box = card.querySelector('.copilot-example-transport');
+      if (box) delete box.dataset.builtFor;
+      if (active) document.dispatchEvent(new CustomEvent('copilot-play-example', {
+        detail: { id, example, pedal: true, rate: exampleRate, position, paused },
       }));
-    }
-    card.appendChild(group);
+      refreshExampleCards();
+    };
   }
   // [Claude] — 2026-10-03 — La barre de lecture, sous l'exemple qui joue (ou en pause).
   examplesById.set(id, example);
@@ -971,13 +965,13 @@ function buildTransport(box, example, id) {
   ]);
   // [Claude] — 2026-10-04 — La pédale, à enlever pour bien entendre les doigts (seulement pour
   // un exemple qui en a une) ; le choix est retenu pour les exemples suivants.
-  if (hasPedalEvents(example) && !example.pedalReplay) {
+  if (example.togglePedalReplay || hasPedalEvents(example)) {
     settings.appendChild(el('button', {
       type: 'button',
       className: 'copilot-transport-btn copilot-transport-pedal',
       'data-action': 'pedal',
       text: 'Pédale',
-      onClick: () => setExamplePedal(!examplePedal),
+      onClick: () => (example.togglePedalReplay ? example.togglePedalReplay() : setExamplePedal(!examplePedal)),
     }));
   }
   box.appendChild(row);
@@ -1022,9 +1016,12 @@ function updateTransport(box, example, id) {
   const rateMenu = box.querySelector('.speed-menu');
   if (rateMenu && rateMenu.dataset.value !== String(exampleRate)) setSpeedMenuValue(rateMenu, exampleRate);
   const pedal = box.querySelector('[data-action="pedal"]');
-  if (pedal && pedal.getAttribute('aria-pressed') !== String(examplePedal)) {
-    pedal.setAttribute('aria-pressed', String(examplePedal));
-    pedal.title = examplePedal
+  // Rejeu d'un tuto : l'état vient du choix retenu pour ce tuto, pas du réglage général.
+  const shown = example;
+  const pedalOn = shown?.togglePedalReplay ? shown.pedalChoice !== 'none' : examplePedal;
+  if (pedal && pedal.getAttribute('aria-pressed') !== String(pedalOn)) {
+    pedal.setAttribute('aria-pressed', String(pedalOn));
+    pedal.title = pedalOn
       ? 'Avec la pédale. Cliquer pour l\'enlever : chaque note s\'arrêtera quand le doigt se lève.'
       : 'Sans la pédale : chaque note s\'arrête quand le doigt se lève. Cliquer pour la remettre.';
   }
@@ -1166,7 +1163,7 @@ function toggleExample(msg) {
   const example = updated.example;
   examplesById.set(id, example);
   document.dispatchEvent(new CustomEvent('copilot-play-example', {
-    detail: { id, example, pedal: example.pedalReplay ? true : examplePedal, rate: exampleRate },
+    detail: { id, example, pedal: example.pedalReplay || example.togglePedalReplay ? true : examplePedal, rate: exampleRate },
   }));
 }
 
