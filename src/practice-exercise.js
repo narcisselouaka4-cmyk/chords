@@ -3080,6 +3080,53 @@ export function createPracticeExercise({ library = movementsLibrary } = {}) {
     };
   }
 
+  /** Préférences de vue : aucune lecture ni tentative n'est restaurée. */
+  function preferences() {
+    const fields = ['mode', 'technique', 'doubling', 'leftHandStyle', 'targetChoice', 'movementChoice',
+      'keyChoice', 'keySet', 'keyOrder', 'topNote', 'customGrid', 'customGridName'];
+    return Object.fromEntries([...fields.map(k => [k, state[k]]),
+      ['keyChoice', state.keyChoice ?? state.progression?.keys?.[0] ?? null],
+      ['targetChoice', state.targetChoice ?? (state.mode === 'chord' && state.target
+        ? { rootPc: state.target.rootPc, symbol: state.target.symbol } : null)],
+      ['variant', state.target?.voicing?.variantIndex || 0],
+      ['keyIndex', state.progression?.keyIndex || 0], ['stepIndex', state.progression?.stepIndex || 0]]);
+  }
+  function restorePreferences(saved = {}) {
+    if (!saved || typeof saved !== 'object') saved = {};
+    if (['chord', 'movement'].includes(saved.mode)) state.mode = saved.mode;
+    if (TECHNIQUES.includes(saved.technique)) state.technique = saved.technique;
+    if (saved.movementChoice && findMovement(saved.movementChoice)) state.movementChoice = saved.movementChoice;
+    if (Number.isInteger(saved.keyChoice) && saved.keyChoice >= 0 && saved.keyChoice < 12) state.keyChoice = saved.keyChoice;
+    if (Array.isArray(saved.keySet) && saved.keySet.length && saved.keySet.every(n => Number.isInteger(n) && n >= 0 && n < 12)) {
+      state.keySet = [...new Set(saved.keySet)];
+    }
+    if (Object.hasOwn(KEY_ORDERS, saved.keyOrder)) state.keyOrder = saved.keyOrder;
+    if (saved.targetChoice && Number.isInteger(saved.targetChoice.rootPc) && typeof saved.targetChoice.symbol === 'string') {
+      state.targetChoice = saved.targetChoice;
+    }
+    if (['none', 'bass', 'melody', 'full'].includes(saved.doubling)) state.doubling = saved.doubling;
+    if (['none', 'gospel', 'ballade', 'swing'].includes(saved.leftHandStyle)) state.leftHandStyle = saved.leftHandStyle;
+    if (saved.topNote && typeof saved.topNote === 'object') {
+      if (Number.isInteger(saved.topNote.pc) && saved.topNote.pc >= 0 && saved.topNote.pc < 12) state.topNote.pc = saved.topNote.pc;
+      if (Object.hasOwn(TOP_NOTE_LEVELS, saved.topNote.level)) state.topNote.level = saved.topNote.level;
+      for (const [key, values] of Object.entries(TOP_NOTE_FILTERS)) {
+        if (values.includes(saved.topNote[key])) state.topNote[key] = saved.topNote[key];
+      }
+    }
+    if (Array.isArray(saved.customGrid)) {
+      state.customGrid = typedGrid(saved.customGrid);
+      if (state.customGrid.length) {
+        state.customGridName = typeof saved.customGridName === 'string' ? saved.customGridName : null;
+        state.movementChoice = CUSTOM_GRID_NAME;
+      } else state.customGrid = null;
+    }
+    next();
+    if (state.progression) { goToKey(saved.keyIndex || 0); goToStep(saved.stepIndex || 0); }
+    if (Number.isInteger(saved.variant) && saved.variant > 0 && saved.variant < (state.target?.voicing?.variantCount || 1)) {
+      setVariant(saved.variant - (state.target.voicing.variantIndex || 0));
+    }
+  }
+
   function getState() {
     return { ...state };
   }
@@ -3118,6 +3165,8 @@ export function createPracticeExercise({ library = movementsLibrary } = {}) {
     check,
     isCorrect,
     getState,
+    preferences,
+    restorePreferences,
   };
 }
 

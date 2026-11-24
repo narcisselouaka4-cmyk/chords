@@ -459,18 +459,18 @@
                      panneau, puis la frise des tonalités du tour et les accords :
                      un clic sur une tonalité ou un accord y va directement. -->
                 <div class="exercise-current-key" id="exercise-current-key" hidden></div>
+                <div id="exercise-demo-transport" aria-label="Lecteur de la démo" hidden></div>
                 <div class="tr-key-counter" id="exercise-progress-counter" style="display: none;"></div>
                 <div class="tr-key-progress-track" id="exercise-progress-track" style="display: none;"><span></span></div>
                 <!-- [Claude] — 2026-09-24 — Démo du mouvement (gospel / worship) dans la
                      tonalité en cours, avec les voicings de l'exercice. -->
-                <button class="tr-button exercise-demo-btn" type="button" id="exercise-demo-btn" hidden title="Démo gospel / worship dans la tonalité en cours, avec les voicings de l'exercice"><svg class="tr-i" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Écouter le mouvement</span></button>
+                <button class="tr-button exercise-demo-btn" type="button" id="exercise-demo-btn" hidden title="Démo gospel / worship dans la tonalité en cours, avec les voicings de l'exercice"><svg class="tr-i" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Écouter la démo</span></button>
                 <!-- Style de la démo (rempli par main.js) : selon le mouvement, ou imposé. -->
                 <div class="exercise-demo-style" id="exercise-demo-style-row" hidden>
                   <label for="exercise-demo-style">Écoute</label>
                   <select id="exercise-demo-style" data-demo-style aria-label="Écoute de l’étude"></select>
                   <button type="button" id="exercise-demo-drums" class="exercise-demo-drums is-on" aria-pressed="true" aria-label="Boucle de batterie"><svg class="tr-i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="7" rx="9" ry="3.4"/><path d="M3 7v8c0 1.9 4 3.4 9 3.4s9-1.5 9-3.4V7"/><path d="m5.5 9.6 13 6.2M18.5 9.6l-13 6.2"/></svg>Batterie</button>
                 </div>
-                <div id="exercise-demo-transport" hidden></div>
                 <div class="exercise-demo-variation" id="exercise-demo-variation-row" hidden>
                   <label for="exercise-demo-variation">Interprétation</label>
                   <select id="exercise-demo-variation" aria-label="Interprétation de la démo"></select>

@@ -37,7 +37,7 @@ for (const id of ['latin-ellen-lick-1','latin-ellen-lick-2','latin-ellen-lick-3'
   const m=byId(id); assert.ok(m, id);
   assert.equal(m.score.practice,'notes');
   const e=engine(id), chords=e.getState().progression.chords;
-  assert.deepEqual(buildDemo(chords,'plaque'),buildDemo(chords,'gospel'), 'une préférence Accords seuls ne transforme pas le lick');
+  assert.deepEqual(buildDemo(chords,'plaque'),buildDemo(chords,'gospel'), 'une préférence Accords plaqués ne transforme pas le lick');
   for (const [i,target] of chords.entries()) {
     e.goToStep(i);
     assert.ok(e.isCorrect(target.notes));

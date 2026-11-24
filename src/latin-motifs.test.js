@@ -58,7 +58,7 @@ assert.ok(!renderVoicingChoices(montuno[2]).includes('data-technique="drop2"'), 
 e.setTechnique('drop2');
 assert.deepEqual(attacks(e.getState().progression.chords), demo.events, 'une ancienne technique ne réécrit pas ce motif à hauteurs fixes');
 const plain = buildDemo(montuno, 'plaque');
-assert.deepEqual(ons(plain, 0, 'rh'), [60, 63, 67], 'Accords seuls reste une comparaison explicite');
+assert.deepEqual(ons(plain, 0, 'rh'), [60, 63, 67], 'Accords plaqués reste une comparaison explicite');
 assert.ok(!plain.events.some((x) => x.type === 'noteOn' && x.note === 66));
 
 for (const m of motifs) {

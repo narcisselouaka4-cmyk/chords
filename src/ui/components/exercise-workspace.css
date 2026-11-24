@@ -398,6 +398,10 @@
    en ajoute une troisième depuis ce fichier, avec un ID de plus pour passer
    devant sans toucher au bloc de skin. */
 :root[data-skin] #practice-tab #practice-view-exercices .exercise-demo-style { grid-template-columns: auto minmax(0, 1fr) auto; }
+/* [Claude] — 2026-11-24 — « Motif du morceau » était tronqué (« Phrase dı ») dans la colonne étroite :
+   la Batterie passe à la ligne, le menu Écoute garde toute la largeur. */
+:root[data-skin] #practice-tab #practice-view-exercices .exercise-demo-style { grid-template-columns: auto minmax(0, 1fr); }
+:root[data-skin] #practice-tab #practice-view-exercices .exercise-demo-style .exercise-demo-drums { grid-column: 1 / -1; justify-self: start; }
 .exercise-demo-drums {
   display: inline-flex;
   align-items: center;
@@ -1440,3 +1444,39 @@
 .exercise-transport-controls input { flex: 1 1 65px; min-width: 45px; width: 90px; accent-color: var(--tr-accent); }
 .exercise-transport-controls output { font-variant-numeric: tabular-nums; }
 .exercise-transport-section { margin: 8px 0 0; line-height: 1.5; color: var(--tr-secondary); }
+
+/* La bibliothèque garde son état, mais appartient uniquement à Exercices. */
+#practice-tab:not([data-training-view='exercise']) #exercise-library { display: none; }
+#practice-tab:not([data-training-view='exercise']) #practice-body.library-page-open > :not(#exercise-library) {
+  visibility: visible;
+  pointer-events: auto;
+}
+#exercise-demo-transport { width: min(100%, 420px); margin: 12px 0; }
+#exercise-demo-transport::before { content: 'Lecteur de la démo'; display: block; font-weight: 600; margin-bottom: 8px; }
+.exercise-demo-style { position: relative; }
+.exercise-drums-fan:not([hidden]) {
+  position: fixed; z-index: 5000; width: 430px; height: 370px;
+  pointer-events: none;
+}
+.exercise-drums-fan button {
+  position: absolute; left: var(--fan-x); top: var(--fan-y); width: 130px;
+  pointer-events: auto; box-shadow: 0 4px 14px #0005;
+  color: #f0f3f8; background: #293548; border: 1px solid #8793a6;
+  border-radius: 8px; padding: 7px 10px; cursor: pointer;
+  animation: exercise-fan-open .18s both; animation-delay: calc(var(--fan-index) * 12ms);
+}
+:root[data-theme='light'] .exercise-drums-fan button { background: #fff; color: #293548; }
+.exercise-drums-fan [aria-checked='true'] { outline: 2px solid currentColor; font-weight: 700; }
+@keyframes exercise-fan-open { from { opacity: 0; transform: translate(-35px, -10px) rotate(-12deg); } }
+@media (prefers-reduced-motion: reduce) { .exercise-drums-fan button { animation: none; } }
+/* Couleurs opaques : contraste stable sur chaque fond, contour/plein distincts. */
+:root[data-theme][data-skin] #practice-tab .exercise-favorite-toggle {
+  background: #202938; color: #ffd36a; border-color: #ffd36a; font-size: 1.5rem;
+}
+:root[data-theme][data-skin] #practice-tab .exercise-favorite-toggle.active { background: #ffd36a; color: #202938; border-color: #ffd36a; }
+:root[data-theme='light'][data-skin] #practice-tab .exercise-favorite-toggle {
+  background: #fff8e5; color: #704500; border-color: #704500;
+}
+:root[data-theme='light'][data-skin] #practice-tab .exercise-favorite-toggle.active {
+  background: #704500; color: #fff8e5; border-color: #704500;
+}

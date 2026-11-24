@@ -1426,6 +1426,15 @@ function initPanelToggles() {
 // selon sa valeur, réduit la scène en bande compacte et élargit le panneau
 // Exercice (vue « exercise »), ou masque entièrement le panneau Exercice (vue
 // « realtime »). Rien de nouveau n'est calculé ; seule la présentation change.
+function readViewPreference(key, fallback = null) {
+  try { return JSON.parse(window.localStorage.getItem(`pjc-view-${key}`)) ?? fallback; }
+  catch (_) { return fallback; }
+}
+function writeViewPreference(key, value) {
+  try { window.localStorage.setItem(`pjc-view-${key}`, JSON.stringify(value)); }
+  catch (_) { /* Le stockage est facultatif. */ }
+}
+
 function initPracticeSubnavViews() {
   const practiceTab = els.practiceLayout;
   const workspace = document.querySelector('#practice-tab .training-workspace');
@@ -1445,6 +1454,8 @@ function initPracticeSubnavViews() {
   };
 
   function applyView(view) {
+    if (view !== 'realtime' && !dedicatedViews[view]) view = 'realtime';
+    writeViewPreference('training', view);
     const dedicated = dedicatedViews[view] || null;
     if (practiceTab) practiceTab.dataset.trainingView = view;
     if (workspace) workspace.style.display = dedicated ? 'none' : '';
@@ -1475,7 +1486,7 @@ function initPracticeSubnavViews() {
   // État initial explicite : sans ça, data-training-view resterait absent au
   // chargement et .quick-exercise-panel (display:flex par défaut dans
   // style.css) apparaîtrait à côté de la scène avant tout clic.
-  applyView('realtime');
+  applyView(readViewPreference('training', 'realtime'));
 
   // [Claude] — 2026-10-02 — Le raccourci « Enregistrer » de la sous-navigation
   // n'existe plus : « Enregistrer » est le bouton principal de Sessions MIDI.
@@ -1588,6 +1599,15 @@ function renderExerciseBrief(exState) {
 // [Claude] — 2026-11-07 — #exercise-progress-quiet (l'indice « Cliquez une
 // tonalité... ») retiré sur annotation de Narcisse : simple guard désormais
 // (`quiet` peut être absent sans empêcher le reste du panneau de se rendre).
+function writtenGestureName(chord, keyPc, minor) {
+  const reading = detectChord(chord.notes, { allowRootless: false });
+  const pcs = new Set(chord.notes.map(n => n % 12));
+  if (pcs.size >= 3 && reading && reading.symbol !== '?' && !reading.rootless) return formatChordResult(reading);
+  return chord.notes.map(n => writtenNoteLabel(n, chord, { keyPc, minor })).join(' ');
+}
+
+let renderedPathChords = null;
+let renderedPathNotation = null;
 function renderExerciseProgressPanel(exState) {
   const eyebrow = document.getElementById('exercise-progress-eyebrow');
   const counter = document.getElementById('exercise-progress-counter');
@@ -1649,6 +1669,24 @@ function renderExerciseProgressPanel(exState) {
     const escapeHarmony = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     // Accords de passage (entre deux accords) : des étapes comme les autres,
     // cliquables, allumés aussi quand la démo les joue.
+    // Les notes et libellés restent identiques pendant une écoute. Ne déplacer
+    // que le repère évite de reconstruire des centaines de gestes à chaque note.
+    if (renderedPathChords === prog.chords && renderedPathNotation === state.notation && path.childElementCount) {
+      let found = false;
+      for (const button of path.querySelectorAll('[data-step], [data-passing]')) {
+        const passing = button.hasAttribute('data-passing');
+        const index = Number(passing ? button.dataset.passing : button.dataset.step);
+        const active = index === stepIndex && passing === onPassing && !found;
+        if (active) found = true;
+        button.classList.toggle('is-active', active);
+        button.classList.toggle('is-done', index < stepIndex || (index === stepIndex && onPassing && !passing));
+        button.classList.toggle('is-playing', passing && demoHooks.playingPassing === index);
+        if (active) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
+      }
+      return;
+    }
+    renderedPathChords = prog.chords;
+    renderedPathNotation = state.notation;
     const expanded = prog.movement.score?.preserveTexture && !prog.movement.phraseStudy && prog.movement.score.practice !== 'notes';
     const pathChords = expanded ? phraseGestures(prog.chords) : prog.chords;
     let firstCurrent = false;
@@ -1663,7 +1701,7 @@ function renderExerciseProgressPanel(exState) {
       // dans l'info-bulle (title), pas perdu, juste moins visible d'un coup d'œil.
       const timing = chord.studyStep ? `${role ? `${role} · ` : ''}${chord.studyStep.beats.toLocaleString('fr-FR')} temps` : '';
       const gestureName = prog.movement.score?.preserveTexture && !prog.movement.phraseStudy
-        ? chord.notes.map(n => writtenNoteLabel(n, chord, { keyPc: prog.currentKey, minor })).join(' ') : chord.name;
+        ? writtenGestureName(chord, prog.currentKey, minor) : chord.name;
       const harmony = prog.movement.phraseStudy ? '' : chord.studyStep?.cellName || chord.studyStep?.harmonyName;
       const row = `<button type="button" class="${state}" data-step="${i}"${expanded ? ` data-phrase-beat="${chord.phraseBeat}"` : ''} title="Afficher ${chord.name}${timing ? ` · ${timing}` : ''}"${current ? ' aria-current="step"' : ''}><span>${index + 1}</span><div><strong>${gestureName || '—'}</strong>${harmony ? `<small>${escapeHarmony(harmony)}</small>` : ''}${topTag(chord)}</div></button>`;
       const p = chord.passingChord;
@@ -1747,6 +1785,7 @@ function initPracticeExercise() {
 
   function render() {
     const exState = practiceExercise.getState();
+    if (!demoPlayer.isActive()) writeViewPreference('exercise', practiceExercise.preferences());
     setModeButtonActive(exState.mode);
     targetDiv.style.display = exState.target ? 'flex' : 'none';
     if (exState.target) {
@@ -1760,7 +1799,7 @@ function initPracticeExercise() {
       let topNote = null;
       const mainChord = prog?.chords?.[prog.stepIndex || 0];
       const step = prog?.onPassing ? mainChord?.passingChord : mainChord;
-      if (exState.mode === 'movement' && step) {
+      if (exState.mode === 'movement' && step && !step.studyStep) {
         const rootName = /^[A-G][#b]*/.exec(step.name)?.[0];
         if (topSavedNotice && (topSavedNotice.step !== (prog.stepIndex || 0) || topSavedNotice.passing !== Boolean(prog.onPassing)
           || topSavedNotice.name !== exState.customGridName)) topSavedNotice = null;
@@ -2161,7 +2200,8 @@ function initPracticeExercise() {
   // ── Bibliothèque des mouvements (fenêtre Astra) ──
   // [Claude] — 2026-09-24 — Fenêtre centrée (.tr-overlay, ouverte et fermée par
   // astra-shell.js : fond, Échap, ✕) ; onglet Progressions retiré avec le mode.
-  let libraryCategory = null;
+  const savedLibrary = readViewPreference('library', {});
+  let libraryCategory = savedLibrary.category || null;
   // [Claude] — 2026-11-04 — Panneau actif À L'INTÉRIEUR de la catégorie (''= tout).
   // Ma grille : accords choisis, dans l'ordre ({ root, quality, top }).
   let gridChords = [];
@@ -2170,10 +2210,11 @@ function initPracticeExercise() {
   // Grille dont la suppression attend confirmation (second clic).
   let gridDeleteArmed = null;
   let gridDeleteTimer = null;
-  let librarySearch = '';
+  let librarySearch = typeof savedLibrary.search === 'string' ? savedLibrary.search : '';
+  if (els.exerciseLibrarySearch) els.exerciseLibrarySearch.value = librarySearch;
   // [Claude] — 2026-11-05 — L'étude affichée dans le panneau de droite. La page
   // montre une liste ET ce qu'on regarde : il faut savoir laquelle.
-  let librarySelected = null;
+  let librarySelected = savedLibrary.selected || null;
 
   function escapeHtml(str) {
     return String(str)
@@ -2248,7 +2289,12 @@ function initPracticeExercise() {
     return [...movements, ...perso];
   }
 
+  function saveLibrary() {
+    writeViewPreference('library', { open: !els.exerciseLibrary?.hidden, category: libraryCategory,
+      search: librarySearch, selected: librarySelected });
+  }
   function renderLibrary() {
+    saveLibrary();
     // Les listes sont reconstruites : garder le contrôle actif permet de
     // poursuivre au clavier après un filtre, une sélection ou une écoute.
     const focused = els.exerciseLibrary?.contains(document.activeElement) ? document.activeElement : null;
@@ -2330,7 +2376,7 @@ function initPracticeExercise() {
 
     const libraryStyle = document.getElementById('exercise-library-style');
     if (libraryStyle) renderDemoStyleMenu(libraryStyle, Boolean(item.score), item.score?.practice === 'notes');
-    const format = item.score ? 'Étude écrite' : 'Grille libre';
+    const format = item.score ? 'Motif du morceau' : 'Grille libre';
     const reference = item.provenance?.video;
 
     host.innerHTML = `
@@ -2382,7 +2428,7 @@ function initPracticeExercise() {
     const isCurrent = item.name === current;
     const selected = item.id === librarySelected;
     return `<button type="button" class="exercise-library-card${isCurrent ? ' is-current' : ''}${item.grid ? ' is-perso' : ''}${selected ? ' is-selected' : ''}" data-id="${escapeAttr(item.id)}" style="--i:${i}" aria-pressed="${selected}" aria-label="${escapeAttr(item.grid ? `${item.name}, grille perso` : item.name)}">
-            <span class="exercise-library-card-category">${escapeHtml(EXERCISE_KIND_LABELS[item.kind] || item.category)} · ${item.score ? 'Étude écrite' : 'Grille libre'}</span>
+            <span class="exercise-library-card-category">${escapeHtml(EXERCISE_KIND_LABELS[item.kind] || item.category)} · ${item.score ? 'Motif du morceau' : 'Grille libre'}</span>
             <strong class="exercise-library-card-name">${escapeHtml(item.name)}${isCurrent ? '<span class="exercise-library-current">En cours</span>' : ''}</strong>
             ${item.route ? `<span class="exercise-library-card-route">${escapeHtml(item.route)}</span>` : ''}
           </button>`;
@@ -2398,10 +2444,7 @@ function initPracticeExercise() {
   const exerciseView = () => document.getElementById('practice-body');
 
   function openLibrary() {
-    libraryCategory = null;
-    librarySearch = '';
-    librarySelected = null;
-    if (els.exerciseLibrarySearch) els.exerciseLibrarySearch.value = '';
+    if (els.exerciseLibrarySearch) els.exerciseLibrarySearch.value = librarySearch;
     // [Claude] — 2026-11-05 — Plus de fenêtre : la bibliothèque est une PAGE de
     // l'onglet, sur le fond Velours. Le reste de la vue s'efface derrière elle
     // (classe sur la vue), comme la bibliothèque de l'Analyse depuis le 23/10.
@@ -2425,6 +2468,7 @@ function initPracticeExercise() {
     // Un aperçu en cours n'a plus de raison de sonner quand on quitte la page.
     if (demoContext?.kind === 'preview') demoPlayer.stop();
     els.exerciseLibrary.hidden = true;
+    saveLibrary();
     stopLibraryProgress();
     exerciseView()?.classList.remove('library-page-open');
     els.exerciseLibraryBtn?.focus();
@@ -2865,7 +2909,7 @@ function initPracticeExercise() {
   });
 
   // ── Démo des mouvements ──
-  // [Claude] — 2026-09-24 — « Écouter le mouvement » (vue Mouvement : la carte
+  // [Claude] — 2026-09-24 — « Écouter la démo » (vue Mouvement : la carte
   // suit l'accord joué, puis revient où l'on était) et « Écouter » sur chaque
   // carte de la bibliothèque (aperçu sans rien choisir). Voicings de l'exercice,
   // sortie MIDI si elle est choisie. Style choisi par l'utilisateur, ou selon le
@@ -2983,13 +3027,13 @@ function initPracticeExercise() {
     const menu = written ? 'study' : 'free';
     if (select.dataset.menu !== menu) {
       select.innerHTML = written
-        ? '<option value="auto">Étude écrite</option><option value="plaque">Accords seuls</option>'
+        ? '<option value="auto">Motif du morceau</option><option value="plaque">Accords plaqués</option>'
         : '<option value="auto">Accompagnement automatique</option>' + DEMO_STYLE_IDS.map((id) => `<option value="${id}">${DEMO_STYLES[id].label} · ${DEMO_STYLES[id].tempo}</option>`).join('');
       select.dataset.menu = menu;
     }
     select.disabled = false;
     select.value = written ? studyPlayback : demoStyle;
-    if (written) select.querySelector('[value="auto"]').textContent = notePractice ? 'Phrase écrite' : 'Étude écrite';
+    if (written) select.querySelector('[value="auto"]').textContent = notePractice ? 'Phrase du morceau' : 'Motif du morceau';
   }
   // Options posées une fois (un menu reconstruit à chaque rendu se refermerait
   // pendant la démo) ; seul le libellé « Selon le mouvement » suit le mouvement.
@@ -3020,7 +3064,9 @@ function initPracticeExercise() {
    * motif connu, la démo joue simplement sans batterie.
    */
   function startDemoDrums(name, tempo, pulseBeats = 1) {
-    demoRhythm.setKit(drumKitFor(name)?name:null,tempo,pulseBeats);
+    const selected = readViewPreference('drum-style');
+    const kit = selected && drumKitFor(selected) ? selected : name;
+    demoRhythm.setKit(drumKitFor(kit) ? kit : null, tempo, pulseBeats);
     refreshDrumsToggle();
   }
 
@@ -3031,16 +3077,81 @@ function initPracticeExercise() {
     btn.classList.toggle('is-on', drumsEnabled);
     btn.setAttribute('aria-pressed', String(drumsEnabled));
     btn.title = drumsEnabled
-      ? 'Boucle de batterie allumée — cliquer pour la couper'
-      : 'Boucle de batterie coupée — cliquer pour l\'allumer';
+      ? 'Batterie allumée — choisir un style ou Sans batterie'
+      : 'Choisir un style de batterie';
   }
 
-  document.getElementById('exercise-demo-drums')?.addEventListener('click', () => {
-    drumsEnabled = !drumsEnabled;
-    // La batterie s'allume ou se coupe sans interrompre la démo en cours.
-    if (drumsEnabled) syncDemoDrums(); else drumLoop.stop();
-    refreshDrumsToggle();
+  const drumsButton = document.getElementById('exercise-demo-drums');
+  const drumsMenu = document.createElement('div');
+  drumsMenu.className = 'exercise-drums-fan';
+  drumsMenu.id = 'exercise-drums-fan';
+  drumsMenu.hidden = true;
+  drumsMenu.setAttribute('role', 'menu');
+  drumsMenu.setAttribute('aria-label', 'Style de batterie');
+  document.body.append(drumsMenu);
+  drumsButton?.setAttribute('aria-haspopup', 'menu');
+  drumsButton?.setAttribute('aria-controls', drumsMenu.id);
+  drumsButton?.setAttribute('aria-expanded', 'false');
+  function closeDrumsMenu(focus = false) {
+    drumsMenu.hidden = true;
+    drumsButton?.setAttribute('aria-expanded', 'false');
+    if (focus) drumsButton?.focus();
+  }
+  drumsButton?.addEventListener('click', () => {
+    if (!drumsMenu.hidden) { closeDrumsMenu(); return; }
+    const selected = readViewPreference('drum-style');
+    const choices = [{ id: '', label: 'Sans batterie' }, ...drumStyles()];
+    drumsMenu.replaceChildren(...choices.map((style, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = style.label;
+      button.dataset.drumStyle = style.id;
+      button.style.setProperty('--fan-index', i);
+      const ring = i < 8 ? 0 : 1;
+      const count = ring ? choices.length - 8 : Math.min(8, choices.length);
+      const angle = (-60 + (i - (ring ? 8 : 0)) * 120 / Math.max(1, count - 1)) * Math.PI / 180;
+      button.style.setProperty('--fan-x', `${(ring ? 210 : 30) + Math.cos(angle) * 40}px`);
+      button.style.setProperty('--fan-y', `${(ring ? 20 : 0) + (i - (ring ? 8 : 0)) * 44}px`);
+      button.setAttribute('role', 'menuitemradio');
+      button.setAttribute('aria-checked', String(style.id ? drumsEnabled && selected === style.id : !drumsEnabled));
+      return button;
+    }));
+    drumsMenu.hidden = false;
+    // Hors de la colonne défilante : l'éventail ne doit pas être rogné par elle.
+    const rect = drumsButton.getBoundingClientRect();
+    const keyboardTop = document.getElementById('keyboard-container')?.getBoundingClientRect().top || window.innerHeight;
+    drumsMenu.style.left = `${Math.min(window.innerWidth - drumsMenu.offsetWidth - 16, rect.right + 8)}px`;
+    drumsMenu.style.top = `${Math.max(120, Math.min(rect.top, keyboardTop - drumsMenu.offsetHeight - 55))}px`;
+    drumsButton.setAttribute('aria-expanded', 'true');
+    drumsMenu.querySelector('button')?.focus();
   });
+  drumsMenu.addEventListener('click', e => {
+    const button = e.target.closest('[data-drum-style]');
+    if (!button) return;
+    drumsEnabled = Boolean(button.dataset.drumStyle);
+    writeViewPreference('drum-style', button.dataset.drumStyle || null);
+    if (drumsEnabled && exerciseIsActive()) {
+      startDemoDrums(button.dataset.drumStyle, demoContext.tempo, demoContext.pulseBeats);
+    } else drumLoop.stop();
+    refreshDrumsToggle();
+    closeDrumsMenu(true);
+  });
+  drumsMenu.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeDrumsMenu(true); }
+    if (['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(e.key)) {
+      e.preventDefault();
+      const buttons = [...drumsMenu.querySelectorAll('button')];
+      const delta = ['ArrowUp', 'ArrowLeft'].includes(e.key) ? -1 : 1;
+      const index = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
+        : (buttons.indexOf(document.activeElement) + delta + buttons.length) % buttons.length;
+      buttons[index]?.focus();
+    }
+  });
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#exercise-demo-drums, #exercise-drums-fan')) closeDrumsMenu();
+  });
+  document.addEventListener('app-switch-training-view', () => closeDrumsMenu());
+  document.addEventListener('app-switch-tab', () => closeDrumsMenu());
   refreshDrumsToggle();
 
   async function startDemo(chords, context, movementStyle, entry = null) {
@@ -3109,6 +3220,11 @@ function initPracticeExercise() {
     const extras = demoCardHands(prog.chords, prog.stepIndex || 0, styleId, { passing: Boolean(prog.onPassing) });
     return extras ? { ...extras, styleId, styleLabel: DEMO_STYLES[styleId]?.label } : null;
   };
+  let demoRenderFrame = null;
+  function scheduleDemoRender() {
+    if (demoRenderFrame !== null) return;
+    demoRenderFrame = requestAnimationFrame(() => { demoRenderFrame = null; render(); });
+  }
   demoHooks.onStep = (step) => {
     // [Claude] — 2026-09-25 — Exemple du Copilote : rien à suivre (plus de marques
     // au clavier, les touches s'allument en jaune).
@@ -3117,17 +3233,19 @@ function initPracticeExercise() {
     if (demoContext?.kind !== 'movement') return;
     demoHooks.playingPassing = null;
     practiceExercise.goToStep(step);
-    render();
+    scheduleDemoRender();
   };
   demoHooks.onPassing = (after) => {
     // L'accord de passage s'allume dans la liste et la carte le montre.
     if (demoContext?.kind !== 'movement') return;
     demoHooks.playingPassing = after;
     practiceExercise.goToPassing(after);
-    render();
+    scheduleDemoRender();
   };
   demoHooks.onEnd = () => {
     const context = demoContext;
+    if (demoRenderFrame !== null) cancelAnimationFrame(demoRenderFrame);
+    demoRenderFrame = null;
     demoContext = null;
     playingHighlights.clear();
     previewId = null;
@@ -3302,7 +3420,7 @@ function initPracticeExercise() {
     const movementStyle = exState.progression?.movement?.style;
     const autoStyle = DEMO_STYLES[defaultDemoStyle(movementStyle)];
     const autoOption = document.querySelector('#exercise-demo-style option[value="auto"]');
-    if (autoOption) autoOption.textContent = (entry?.phraseStudy || entry)?.score?.practice === 'notes' ? 'Phrase écrite' : written ? 'Étude écrite' : `Automatique · ${autoStyle.label}`;
+    if (autoOption) autoOption.textContent = (entry?.phraseStudy || entry)?.score?.practice === 'notes' ? 'Phrase du morceau' : written ? 'Motif du morceau' : `Automatique · ${autoStyle.label}`;
     const styleId = resolveDemoStyle(movementStyle);
     const style = DEMO_STYLES[styleId];
     const variations = DEMO_VARIATIONS[styleId];
@@ -3323,10 +3441,10 @@ function initPracticeExercise() {
         ? `${active ? 'En écoute' : 'Prochaine écoute'} : ${variations[take].label}. ${variations[take].description}`
         : variations[take].description;
     }
-    btn.title = `${Math.round(entryTempo(entry) * rateFor(entry) / studyPulse(entry))} BPM à la ${studyPulse(entry) === 2 ? 'blanche' : 'noire'} · ${studyPlayback === 'plaque' && written ? 'Accords seuls' : written ? 'Étude écrite' : style.label}`;
+    btn.title = `${Math.round(entryTempo(entry) * rateFor(entry) / studyPulse(entry))} BPM à la ${studyPulse(entry) === 2 ? 'blanche' : 'noire'} · ${studyPlayback === 'plaque' && written ? 'Accords plaqués' : written ? 'Motif du morceau' : style.label}`;
     const playing = demoContext?.kind === 'movement';
     btn.classList.toggle('is-playing', playing);
-    btn.innerHTML = `${playing ? DEMO_STOP_ICON : DEMO_PLAY_ICON}<span>${playing ? 'Arrêter la démo' : written ? 'Écouter l’étude' : 'Écouter la grille'}</span>`;
+    btn.innerHTML = `${playing ? DEMO_STOP_ICON : DEMO_PLAY_ICON}<span>${playing ? 'Arrêter la démo' : written ? 'Écouter la démo' : 'Écouter la grille'}</span>`;
     btn.closest('.tr-exercise-progress')?.classList.toggle('is-demo-playing', playing);
   }
 
@@ -3336,7 +3454,7 @@ function initPracticeExercise() {
   // sur un accord, une tonalité, une technique…) arrête la démo d'abord.
   const exercisesView = document.getElementById('practice-view-exercices');
   const interruptDemo = (e) => {
-    if (!demoPlayer.isActive() || e.target.closest('#exercise-demo-btn, .exercise-transport, #exercise-demo-drums, [data-phrase-beat], [data-preview], #exercise-library')) return;
+    if (!demoPlayer.isActive() || e.target.closest('#exercise-demo-btn, .exercise-transport, #exercise-demo-drums, #exercise-drums-fan, [data-phrase-beat], [data-preview], #exercise-library')) return;
     if (e.type === 'change' || e.target.closest('button, select, input, [data-step], [data-key-index], [role="button"]')) demoPlayer.stop();
   };
   exercisesView?.addEventListener('click', interruptDemo, true);
@@ -3513,8 +3631,9 @@ function initPracticeExercise() {
   });
 
   // Premier exercice au démarrage
-  practiceExercise.next();
+  practiceExercise.restorePreferences(readViewPreference('exercise', {}));
   render();
+  if (savedLibrary.open) openLibrary();
 }
 
 let feedbackHideTimer = null;
@@ -4366,12 +4485,15 @@ function initAppSettings() {
 }
 
 function initTabNavigation() {
+  const savedTab = readViewPreference('tab', 'practice');
   const tabNav = document.getElementById('tab-nav');
   const practiceTab = document.getElementById('practice-tab');
   const analysisTab = document.getElementById('analysis-tab');
   const studioTab = document.getElementById('studio-tab');
 
   function switchToTab(tab) {
+    if (!['practice', 'analysis', 'studio'].includes(tab)) tab = 'practice';
+    writeViewPreference('tab', tab);
     // [Claude] — 2026-10-19 — Bug signalé par Narcisse : cliquer un bouton de navigation
     // (Analyse, Studio…) PENDANT que Réglages est ouverte rendait l'onglet visible
     // (applyTabVisibility ci-dessous) sans jamais fermer Réglages — les deux se
@@ -4424,7 +4546,7 @@ function initTabNavigation() {
 
   if (window.location.hash === '#analysis') switchToTab('analysis');
   else if (window.location.hash === '#studio') switchToTab('studio');
-  else switchToTab('practice');
+  else switchToTab(savedTab);
 }
 
 init().catch((e) => {
