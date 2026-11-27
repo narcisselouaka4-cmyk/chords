@@ -47,3 +47,13 @@ valider), harmonisation des lecteurs des cartes du Copilote, du Studio et d'Anal
   « Do · octave », note seule « Fa3 ») ; Temps réel : déploiement / rétraction animés, icône fixe (mesurée :
   même position et même taille dans les deux états, y compris pendant une lecture).
 - Reste : harmoniser les lecteurs des cartes du Copilote, du Studio et d'Analyse avec le nouveau langage.
+
+## 27/11/2026 (nuit) — lectures simultanées et volume par lecture
+
+`acebe07`. Interrupteur « Simultané » (éteint par défaut, retenu), panneau « Lectures en cours » (barre, volume,
+commandes par lecture, tout mettre en pause / tout arrêter). Codex a atteint sa limite d'abonnement en cours de tâche ;
+Claude a terminé (relecture du remaniement de `simple-synth.js` : voie de rejeu des Sessions séparée dans le même
+AudioContext, clavier MIDI direct inchangé ; garde ajoutée sur la pédale ; volume du Studio appliqué à une sortie
+recréée). Copilote et Exercices partagent le piano de l'app : pas de volume séparé ni de lecture simultanée entre eux.
+Parcours isolé vérifié (démo + Session ensemble, volume 30 %, retour au mode exclusif). Non vérifié : écoute réelle,
+vrai fichier Studio, MIDI physique.
