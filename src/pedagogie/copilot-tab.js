@@ -788,6 +788,7 @@ function renderExampleCard(msg) {
     text.appendChild(list);
   }
   card.appendChild(text);
+  let pedalToggle = null;
   // Une ancienne carte conserve ses événements jusqu'au premier choix explicite.
   const tutorial = readCopilotContext('tutorial');
   const replay = example.pedalReplay || (example.kind === 'tutorial' && example.tutorialPath === tutorial?.path ? {
@@ -839,12 +840,12 @@ function renderExampleCard(msg) {
     };
     // [Claude] — 2026-11-24 — Narcisse : régler la pédale AVANT de lancer. Le bouton vit sur la carte,
     // visible tout le temps (le lecteur, lui, n'apparaît qu'à l'écoute).
-    card.appendChild(el('div', { className: 'copilot-card-pedal' }, [el('button', {
-      type: 'button', className: 'copilot-transport-btn copilot-transport-pedal', 'data-action': 'pedal', text: 'Pédale',
+    pedalToggle = el('button', {
+      type: 'button', className: 'copilot-card-toggle copilot-card-pedal-btn', 'data-action': 'pedal', text: 'Pédale',
       'aria-pressed': String(example.pedalChoice !== 'none'),
       title: 'Pédale du rejeu (retenue pour ce tuto). Cliquer pour l\'allumer ou l\'éteindre.',
       onClick: () => example.togglePedalReplay(),
-    })]));
+    });
   }
   // [Claude] — 2026-10-03 — La barre de lecture, sous l'exemple qui joue (ou en pause).
   examplesById.set(id, example);
@@ -852,21 +853,29 @@ function renderExampleCard(msg) {
   transport.hidden = !playing;
   card.appendChild(transport);
   if (playing) updateTransport(transport, example, id);
-  // Pas dans Copilot IA (aucune vidéo à lier) : seulement quand la conversation est dans Pédagogie IA.
+  // [Claude] — 2026-11-27 — Narcisse : « Lier la vidéo au Copilote » était trop long et mal aligné avec sa case.
+  // Deux interrupteurs courts, côte à côte en bas à droite de la carte, avec un témoin lumineux : « Vidéo »
+  // (seulement dans Pédagogie IA, là où il y a une vidéo) et « Pédale ».
+  let videoToggle = null;
   if (currentMode === 'tutorial' && els.messages?.closest?.('#pedagogie-copilot-panel')) {
     const reason = replayLinkReason(example, currentTutorialPath);
-    const check = el('input', { type: 'checkbox', 'aria-label': 'Lier la vidéo au Copilote' });
-    check.checked = replayIsLinked(id);
-    check.disabled = Boolean(reason);
-    check.addEventListener('change', () => {
-      document.dispatchEvent(new CustomEvent('pedagogie-replay-link', {
-        detail: { id, example, path: currentTutorialPath, linked: check.checked },
-      }));
-      check.checked = replayIsLinked(id);
+    videoToggle = el('button', {
+      type: 'button', className: 'copilot-card-toggle copilot-card-video-btn', 'data-action': 'video-link', text: 'Vidéo',
+      'aria-pressed': String(replayIsLinked(id)),
+      'aria-label': 'Lier la vidéo au Copilote',
+      title: reason || 'Lier la vidéo au Copilote : lancer l\'un lance l\'autre, la vidéo suit le rejeu (on entend le Copilote).',
+      onClick: () => {
+        if (reason) return;
+        document.dispatchEvent(new CustomEvent('pedagogie-replay-link', {
+          detail: { id, example, path: currentTutorialPath, linked: !replayIsLinked(id) },
+        }));
+        videoToggle.setAttribute('aria-pressed', String(replayIsLinked(id)));
+      },
     });
-    card.appendChild(el('label', { className: 'pedagogie-replay-link-choice' }, [
-      check, document.createTextNode(' Lier la vidéo au Copilote'), reason ? el('small', { text: reason }) : null,
-    ]));
+    if (reason) videoToggle.setAttribute('aria-disabled', 'true');
+  }
+  if (videoToggle || pedalToggle) {
+    card.appendChild(el('div', { className: 'copilot-card-toggles' }, [videoToggle, pedalToggle].filter(Boolean)));
   }
   // [Claude] — 2026-10-03 — Lot 6 : l'exemple se travaille ensuite dans Exercices.
   const exportRow = renderExampleExport(example, id);

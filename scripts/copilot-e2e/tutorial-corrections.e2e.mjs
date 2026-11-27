@@ -57,8 +57,8 @@ try {
   check('Rejeu seul sans départ vidéo', await app.page.$eval('#pedagogie-video-player', (v) => v.paused));
   check('Lecteur complet présent', await app.page.$eval('.copilot-example-transport', (e) => !e.hidden && !!e.querySelector('input[type="range"]')));
   await app.page.click('.copilot-example-play');
-  await app.page.click('.pedagogie-replay-link-choice input');
-  check('Liaison visiblement cochée', await app.page.$eval('.pedagogie-replay-link-choice input', (e) => e.checked));
+  await app.page.click('[data-action="video-link"]');
+  check('Liaison visiblement cochée', await app.page.$eval('[data-action="video-link"]', (e) => e.getAttribute('aria-pressed') === 'true'));
   await app.page.click('.copilot-example-play'); await sleep(800);
   check('Rejeu lié lance vidéo muette', await app.page.$eval('#pedagogie-video-player', (v) => !v.paused && v.muted));
   await app.page.evaluate(() => document.dispatchEvent(new CustomEvent('copilot-example-control', {
@@ -67,7 +67,7 @@ try {
   await sleep(300);
   await app.page.$eval('#pedagogie-video-player', (v) => { v.currentTime = 5; return v.play(); }); await sleep(800);
   check('Vidéo liée relance le piano', await app.page.$eval('.copilot-example', (e) => e.classList.contains('is-playing') && !e.classList.contains('is-paused')));
-  await app.page.click('.pedagogie-replay-link-choice input');
+  await app.page.click('[data-action="video-link"]');
   await app.page.click('#pedagogie-copilot-collapse'); await sleep(200);
   check('Déployer visible après repli', await app.page.$eval('#pedagogie-copilot-open', (e) => e.getBoundingClientRect().width > 0 && e.textContent.includes('Déployer')));
   await app.page.screenshot({ path: path.join(root, 'copilote-replie.png') });
@@ -90,8 +90,8 @@ try {
   await app.page.evaluate(() => [...document.querySelectorAll('#copilot-history-list .copilot-history-card')]
     .find((c) => c.querySelector('.copilot-history-title')?.textContent.startsWith('Transpose-le'))
     ?.querySelector('.copilot-history-open')?.click()); await sleep(600);
-  check('Rejeu transposé : liaison grisée avec raison', await app.page.$eval('.pedagogie-replay-link-choice',
-    (e) => e.querySelector('input').disabled && e.textContent.includes('Rejeu transposé')));
+  check('Rejeu transposé : liaison grisée avec raison', await app.page.$eval('[data-action="video-link"]',
+    (e) => e.getAttribute('aria-disabled') === 'true' && e.title.includes('Rejeu transposé')));
   await app.page.screenshot({ path: path.join(root, 'transpose.png') });
 } catch (e) { check('Parcours terminé', false, e.stack); await app.page.screenshot({ path: path.join(root, 'failure.png') }); }
 finally { fs.writeFileSync(path.join(root, 'results.json'), JSON.stringify(results, null, 2)); await app.stop(); await mock.close(); }

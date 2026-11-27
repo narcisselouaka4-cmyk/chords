@@ -237,11 +237,12 @@ export function renderHarmonicRoll(host, options) {
       }, formatTime((i / 6) * duration)));
     }
 
-    if (!notes.length) {
+    // Narcisse (27/11) : « Votre prochaine session commence par une note » retiré ; consigne pendant l'enregistrement seulement.
+    if (!notes.length && recording) {
       svg.appendChild(el('text', {
         transform: `translate(630 128) scale(1 ${labelScale})`,
         'text-anchor': 'middle', class: 'tr-roll-empty',
-      }, recording ? 'Jouez sur le clavier. Votre session prend forme.' : 'Votre prochaine session commence par une note.'));
+      }, 'Jouez sur le clavier. Votre session prend forme.'));
     }
   }
 

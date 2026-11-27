@@ -712,15 +712,13 @@
 
 /* ---- Le lecteur : écouter, suivre, travailler ---- */
 
+/* [Claude] — 2026-11-27 — Ce n'est plus qu'une rangée d'actions (Travailler, Modifier…) : le mini-lecteur au-dessus a
+   son propre cadre ; un second cadre autour d'un seul bouton faisait une boîte vide. */
 #exercise-library .exercise-library-player {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--tr-border);
-  border-radius: 10px;
-  background: var(--tr-surface);
 }
 
 #exercise-library .exercise-library-progress {
@@ -1435,15 +1433,95 @@
 
 /* Ralenti et observation des deux mains, avec les mêmes contrôles de vitesse
    que le Copilote. Les contrôles de lecture n'occupent de place qu'à l'écoute. */
-.exercise-transport { margin-top: 10px; color: var(--tr-text); font-size: 12px; }
-.exercise-transport-settings, .exercise-transport-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.exercise-transport-settings output { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--tr-secondary); }
-.exercise-transport-controls { margin-top: 8px; }
-.exercise-transport-controls[hidden], .exercise-transport-section[hidden] { display: none; }
-.exercise-transport-controls .tr-button { padding: 5px 8px; font-size: 11px; }
-.exercise-transport-controls input { flex: 1 1 65px; min-width: 45px; width: 90px; accent-color: var(--tr-accent); }
-.exercise-transport-controls output { font-variant-numeric: tabular-nums; }
-.exercise-transport-section { margin: 8px 0 0; line-height: 1.5; color: var(--tr-secondary); }
+/* [Claude] — 2026-11-27 — Mini-lecteur des démos (components/exercise-transport.js). Langage des lecteurs
+   grand public : bouton rond principal, barre fine qui se remplit et grossit au survol, poignée qui n'apparaît
+   qu'au survol / au glisser, temps tabulaires. Colonne étroite (Parcours) : barre au-dessus, commandes centrées ;
+   large (Bibliothèque) : une seule rangée. Couleurs : jetons du thème, l'accent pour ce qui joue. */
+.ex-player {
+  container-type: inline-size;
+  --ex-progress: 0%;
+  margin-top: 10px;
+  padding: 12px 12px 10px;
+  border: 1px solid var(--tr-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tr-text) 3%, var(--tr-surface));
+  color: var(--tr-text);
+  font-size: 12px;
+}
+.ex-player-timeline { display: flex; flex-direction: column; gap: 5px; }
+.ex-player-seek {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 14px; margin: 0; padding: 0;
+  background: transparent; cursor: pointer;
+}
+.ex-player-seek:disabled { cursor: default; }
+.ex-player-seek::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 4px;
+  background: linear-gradient(to right, var(--tr-accent) var(--ex-progress), color-mix(in srgb, var(--tr-text) 16%, transparent) var(--ex-progress));
+  transition: height .12s ease;
+}
+.ex-player-seek::-moz-range-track { height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--tr-text) 16%, transparent); }
+.ex-player-seek::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--tr-accent); }
+.ex-player-seek::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 50%;
+  background: var(--tr-text); box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  transform: scale(0); transition: transform .12s ease;
+}
+.ex-player-seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--tr-text); transform: scale(0); transition: transform .12s ease; }
+.ex-player-seek:not(:disabled):is(:hover, :focus-visible, :active)::-webkit-slider-runnable-track { height: 6px; }
+.ex-player-seek:not(:disabled):is(:hover, :focus-visible, :active)::-webkit-slider-thumb { transform: scale(1); margin-top: -3px; }
+.ex-player-seek:not(:disabled):is(:hover, :focus-visible, :active)::-moz-range-thumb { transform: scale(1); }
+.ex-player-seek:focus-visible { outline: none; }
+.ex-player-seek:focus-visible::-webkit-slider-runnable-track { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tr-accent) 45%, transparent); }
+.ex-player-times {
+  display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+  font: 500 11px/1.2 var(--tr-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--tr-text) 62%, transparent);
+}
+.ex-player-section { min-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; color: color-mix(in srgb, var(--tr-text) 82%, transparent); }
+.ex-player-section:empty { display: none; }
+.ex-player-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; }
+.ex-player-icon, .ex-player-main {
+  display: inline-grid; place-items: center; flex: 0 0 auto;
+  border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit;
+  transition: background .15s, color .15s, transform .1s, opacity .15s;
+}
+.ex-player-icon { width: 32px; height: 32px; border-radius: 50%; background: transparent; color: color-mix(in srgb, var(--tr-text) 78%, transparent); }
+.ex-player-icon:hover:not(:disabled) { background: color-mix(in srgb, var(--tr-text) 9%, transparent); color: var(--tr-text); }
+.ex-player-icon:disabled { opacity: .35; cursor: default; }
+.ex-player-main {
+  width: 44px; height: 44px; border-radius: 50%;
+  background: var(--tr-accent); color: var(--accent-text, #fff);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--tr-accent) 35%, transparent);
+}
+.ex-player-main:hover { transform: scale(1.05); }
+.ex-player-main:active { transform: scale(.96); }
+.ex-player-main svg { margin-left: 1px; }
+.ex-player[data-state="playing"] .ex-player-main svg { margin-left: 0; }
+.ex-player-icon:focus-visible, .ex-player-main:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 2px; }
+.ex-player-settings { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--tr-text) 8%, transparent); }
+.ex-player-tempo { font: 500 11px var(--tr-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--tr-text) 62%, transparent); }
+.ex-player-now {
+  display: flex; align-items: center; gap: 8px; margin: -2px 0 10px; padding: 6px 6px 6px 10px;
+  border-radius: 10px; background: color-mix(in srgb, var(--tr-accent) 10%, transparent); font-size: 11.5px;
+}
+.ex-player-now[hidden] { display: none; }
+.ex-player-now-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-player-now-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--tr-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tr-accent) 25%, transparent); }
+.ex-player-now .ex-player-icon { width: 26px; height: 26px; }
+/* Large (Bibliothèque) : commandes à gauche, barre au milieu, réglages à droite, sur une rangée.
+   (La requête vise l'enveloppe intérieure : un conteneur ne peut pas se mettre en page lui-même.) */
+@container (min-width: 520px) {
+  .ex-player-inner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "now now now" "controls timeline settings"; align-items: center; column-gap: 18px; }
+  .ex-player-now { grid-area: now; }
+  .ex-player-controls { grid-area: controls; margin: 0; flex-wrap: nowrap; }
+  .ex-player-timeline { grid-area: timeline; }
+  .ex-player-settings { grid-area: settings; margin: 0; padding: 0; border: 0; gap: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ex-player-seek::-webkit-slider-runnable-track, .ex-player-seek::-webkit-slider-thumb, .ex-player-main { transition: none; }
+}
 
 /* La bibliothèque garde son état, mais appartient uniquement à Exercices. */
 #practice-tab:not([data-training-view='exercise']) #exercise-library { display: none; }
@@ -1452,7 +1530,7 @@
   pointer-events: auto;
 }
 #exercise-demo-transport { width: min(100%, 420px); margin: 12px 0; }
-#exercise-demo-transport::before { content: 'Lecteur de la démo'; display: block; font-weight: 600; margin-bottom: 8px; }
+
 .exercise-demo-style { position: relative; }
 .exercise-drums-fan:not([hidden]) {
   position: fixed; z-index: 5000; width: 430px; height: 370px;
@@ -1480,3 +1558,9 @@
 :root[data-theme='light'][data-skin] #practice-tab .exercise-favorite-toggle.active {
   background: #704500; color: #fff8e5; border-color: #704500;
 }
+
+/* [Claude] — 2026-11-27 — Parcours : le bouton rond du mini-lecteur remplace « Écouter / Arrêter la démo »
+   (gardé dans le DOM pour son état et ses raccourcis, plus affiché : pas deux boutons Lecture). */
+#practice-view-exercices #exercise-demo-btn { display: none !important; }
+/* Bibliothèque : le lecteur d'abord, puis les actions (Travailler, Modifier…). */
+#exercise-library [data-library-transport] .ex-player { margin: 14px 0 10px; }

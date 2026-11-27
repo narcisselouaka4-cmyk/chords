@@ -34,7 +34,7 @@ export function bindTutorialReplayLink({ video, getPath }) {
   const valid = () => linked && replay?.path === getPath();
   function disable() {
     linked = false; linkedReplayId = null;
-    for (const input of document.querySelectorAll?.('.pedagogie-replay-link-choice input') || []) input.checked = false;
+    for (const button of document.querySelectorAll?.('[data-action="video-link"]') || []) button.setAttribute('aria-pressed', 'false');
     if (saved) { video.muted = saved.muted; video.volume = saved.volume; video.playbackRate = saved.rate; saved = null; }
   }
   function sync(force = false) {

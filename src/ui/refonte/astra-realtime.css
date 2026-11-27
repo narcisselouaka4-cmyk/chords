@@ -448,15 +448,20 @@
    couleur du texte à 45 %, fond léger, texte lisible, survol et focus francs. */
 .live-stage .live-readouts-toggle {
   align-self: flex-end;
-  padding: 5px 14px;
-  border: 1.5px solid color-mix(in srgb, var(--tr-text) 45%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--tr-text) 6%, transparent);
-  color: var(--tr-text);
-  font: 500 11px var(--tr-mono);
-  letter-spacing: .04em;
+  /* [Claude] — 2026-11-27 — Icône seule (panneau + chevron), carré de 32 px : cible confortable, sans mot. */
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--tr-text) 22%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tr-text) 5%, transparent);
+  color: color-mix(in srgb, var(--tr-text) 78%, transparent);
   cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
 }
+.live-stage .live-readouts-toggle svg { display: block; }
 .live-stage .live-readouts-toggle:hover { border-color: var(--tr-accent); color: var(--tr-accent); background: var(--tr-accent-soft); }
 .live-stage .live-readouts-toggle:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 2px; }
 .live-stage .live-readouts[hidden] { display: none; }

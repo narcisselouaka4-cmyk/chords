@@ -380,9 +380,9 @@
    n'en avait pas été dispensée la première fois. */
 :root[data-skin-choice='velours'][data-velours-surface='realtime'] .live-readouts-toggle {
   align-self: flex-end;
-  padding: 3px 10px;
+  padding: 0;
   border: 1px solid var(--tr-border);
-  border-radius: var(--r-radius-pill);
+  border-radius: 9px;
   background: var(--tr-raised);
 }
 

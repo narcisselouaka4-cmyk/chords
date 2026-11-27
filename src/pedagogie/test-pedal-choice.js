@@ -30,7 +30,7 @@ const dom = readFileSync(new URL('./copilot-tab.js', import.meta.url), 'utf8');
 // 24/11 : un seul bouton « Pédale » allumé/éteint (plus de choix à deux étiquettes).
 assert.doesNotMatch(dom, /copilot-pedal-choice/);
 assert.match(dom, /const choice = example.pedalChoice === 'none' \? onChoice : 'none';/);
-assert.match(dom, /className: 'copilot-card-pedal'/);
+assert.match(dom, /className: 'copilot-card-toggle copilot-card-pedal-btn'/);
 assert.match(dom, /onClick: \(\) => example.togglePedalReplay\(\)/);
 assert.match(dom, /shown\?.togglePedalReplay \? shown.pedalChoice !== 'none' : examplePedal/);
 assert.match(dom, /if \(active\) document.dispatchEvent/);

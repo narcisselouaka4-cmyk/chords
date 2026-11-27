@@ -249,7 +249,7 @@
             <div class="live-side">
               <!-- [Claude] — 2026-10-09 — Masquer / afficher les caractéristiques (Narcisse) ;
                    le choix est retenu (live-reading.js). -->
-              <button type="button" class="live-readouts-toggle" id="live-readouts-toggle" aria-controls="live-readouts" aria-expanded="true">Masquer</button>
+              <button type="button" class="live-readouts-toggle" id="live-readouts-toggle" aria-controls="live-readouts" aria-expanded="true" aria-label="Masquer les caractéristiques de l’accord"></button>
               <dl class="live-readouts" id="live-readouts">
                 <div><dt>Fondamentale</dt><dd id="live-root">—</dd></div>
                 <div><dt>Basse jouée</dt><dd id="live-bass">—</dd></div>
@@ -459,9 +459,10 @@
                      panneau, puis la frise des tonalités du tour et les accords :
                      un clic sur une tonalité ou un accord y va directement. -->
                 <div class="exercise-current-key" id="exercise-current-key" hidden></div>
-                <div id="exercise-demo-transport" aria-label="Lecteur de la démo" hidden></div>
                 <div class="tr-key-counter" id="exercise-progress-counter" style="display: none;"></div>
                 <div class="tr-key-progress-track" id="exercise-progress-track" style="display: none;"><span></span></div>
+                <!-- [Claude] — 2026-11-27 — Le mini-lecteur de la démo, sous la tonalité (Narcisse). -->
+                <div id="exercise-demo-transport" aria-label="Lecteur de la démo" hidden></div>
                 <!-- [Claude] — 2026-09-24 — Démo du mouvement (gospel / worship) dans la
                      tonalité en cours, avec les voicings de l'exercice. -->
                 <button class="tr-button exercise-demo-btn" type="button" id="exercise-demo-btn" hidden title="Démo gospel / worship dans la tonalité en cours, avec les voicings de l'exercice"><svg class="tr-i" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Écouter la démo</span></button>
@@ -1055,7 +1056,7 @@
               <section class="tr-cinema-shell" id="pedagogie-main" aria-label="Lecteur de tutoriel">
                 <div class="tr-cinema-stage" id="pedagogie-video-frame">
                   <section class="pedagogie-card is-video" id="pedagogie-video-card" style="display: none;">
-                    <video class="pedagogie-video-player" id="pedagogie-video-player" preload="metadata" controls playsinline></video>
+                    <video class="pedagogie-video-player" id="pedagogie-video-player" preload="metadata" controls playsinline controlslist="nodownload nofullscreen noremoteplayback noplaybackrate" disablepictureinpicture></video>
                   </section>
                   <button type="button" class="pedago-video-size" id="pedagogie-video-size" aria-label="Agrandir la vidéo" aria-pressed="false" aria-controls="pedagogie-video-frame" title="Agrandir la vidéo"><span aria-hidden="true">⤢</span></button>
 

@@ -1887,13 +1887,21 @@ function renderVideo() {
   }
   // La vidéo conserve son lecteur natif, indépendant du rejeu par défaut.
   els.videoPlayer.controls = true;
+  // [Claude] — 2026-11-27 — Menu « ⋮ » du lecteur natif vidé : son « Télécharger » et son plein écran
+  // (inopérant dans l'app) faisaient croire que c'était là qu'on agrandissait ; l'agrandissement est le
+  // bouton en haut à droite de la vidéo.
+  els.videoPlayer.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback noplaybackrate');
+  els.videoPlayer.disablePictureInPicture = true;
+  els.videoPlayer.setAttribute('disablepictureinpicture', '');
 }
 
 function renderFormat() {
   if (!els.format) return;
   els.format.innerHTML = '';
-  if (!analysis) { els.format.style.display = 'none'; return; }
-  els.format.style.display = '';
+  // [Claude] — 2026-11-27 — Narcisse : « l'utilisateur n'a pas besoin de savoir que ça a été lu à l'image + son ;
+  // c'est fait en amont, on le laisse en amont ». L'encart n'est plus affiché sur la vidéo.
+  els.format.style.display = 'none';
+  if (!analysis) return;
 
   const fromV2n = analysis.source === 'v2n';
   const fromImage = fromV2n || analysis.source === 'video';

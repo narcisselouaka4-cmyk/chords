@@ -32,10 +32,10 @@ try {
      return {count:a.length,gaps};
    });
  };
- const preview=await measure(`[data-preview="${id}"]`);
+ const preview=await measure("#exercise-library [data-library-transport] [data-pause]");
  await p.click(`[data-study-select="${id}"]`);
- const movement=await measure("#exercise-demo-btn");
- await p.click("#exercise-demo-btn");
+ const movement=await measure("#exercise-demo-transport [data-pause]");
+ await p.click("#exercise-demo-transport [data-stop]");
  await p.screenshot({path:`/tmp/spec6-${tag}.png`});
  fs.writeFileSync(`/tmp/spec6-${tag}.json`,JSON.stringify({id,preview,movement},null,2));
  console.log(JSON.stringify({id,preview,movement}));

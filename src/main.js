@@ -2386,13 +2386,13 @@ function initPracticeExercise() {
       ${quoi ? `<div class="exercise-library-what"><span class="exercise-library-what-label">Ce que c'est</span><p>${escapeHtml(quoi)}</p></div>` : ''}
       ${reference ? `<p><button type="button" class="tr-button" data-study-source="${escapeAttr(item.id)}">Voir la démonstration · ${escapeHtml(reference.author)}</button></p>` : ''}
 
+      <div data-library-transport></div>
       <div class="exercise-library-player${playing ? ' is-playing' : ''}">
-        <button type="button" class="exercise-library-play" data-preview="${escapeAttr(item.id)}" aria-label="${escapeAttr(`${playing ? 'Arrêter' : 'Écouter'} : ${item.name}`)}">${playing ? DEMO_STOP_ICON : DEMO_PLAY_ICON}<span>${playing ? 'Arrêter' : 'Écouter'}</span></button>
-        <div class="exercise-library-progress" role="presentation"><span id="exercise-library-progress-fill"></span></div>
+        <!-- [Claude] — 2026-11-27 — Écouter et la barre : dans le mini-lecteur juste au-dessus (plus de doublon). -->
         <button type="button" class="tr-button tr-primary" data-study-select="${escapeAttr(item.id)}">Travailler</button>
         ${item.grid ? `<button type="button" class="tr-button" data-grid-load="${escapeAttr(item.id)}" aria-label="${escapeAttr(`Modifier la grille ${item.name}`)}">Modifier</button>
         <button type="button" class="tr-button is-danger${gridDeleteArmed === item.id ? ' is-armed' : ''}" data-grid-delete="${escapeAttr(item.id)}" aria-label="${escapeAttr(`Supprimer la grille ${item.name}`)}">${gridDeleteArmed === item.id ? 'Confirmer' : 'Supprimer'}</button>` : ''}
-      </div><div data-library-transport></div>`;
+      </div>`;
     host.querySelector('[data-library-transport]')?.append(libraryTransport.root);
     updateExerciseTransports();
   }
@@ -2955,10 +2955,16 @@ function initPracticeExercise() {
     if (exerciseIsActive() && demoContext.entryId === entry?.id) { exerciseRate = value; demoPlayer.setRate(value); }
     updateExerciseTransports();
   }
+  // [Claude] — 2026-11-27 — Le bouton rond du lecteur lance la démo (Parcours : celle du mouvement ; Bibliothèque :
+  // l'aperçu de la carte affichée), puis la met en pause. Mesure suivante et Arrêter s'ajoutent.
   const makeTransport = kind => createExerciseTransport({ onRate: value => setExerciseRate(value, kind),
+    label: kind === 'preview' ? 'Lecteur de l’aperçu' : 'Lecteur de la démo',
+    onPlay: () => { if (kind === 'preview') { if (librarySelected) togglePreview(librarySelected); } else toggleMovementDemo(); updateExerciseTransports(); },
     onToggle: () => { if (!exerciseIsActive()) return; if (demoPlayer.isPaused()) demoPlayer.resume(); else demoPlayer.pause(); updateExerciseTransports(); },
+    onStop: () => { if (exerciseIsActive()) { demoPlayer.stop(); updateExerciseTransports(); } },
     onSeek: (beat) => { if (exerciseIsActive()) { demoPlayer.seek(beat); updateExerciseTransports(); } },
     onBack: () => { if (exerciseIsActive()) { demoPlayer.seek(Math.max(0, demoPlayer.position() - 4)); updateExerciseTransports(); } },
+    onForward: () => { if (exerciseIsActive()) { demoPlayer.seek(Math.min(Math.max(0, demoPlayer.duration() - 0.01), demoPlayer.position() + 4)); updateExerciseTransports(); } },
   });
   const workTransport = makeTransport('movement');
   const libraryTransport = makeTransport('preview');
@@ -2975,7 +2981,10 @@ function initPracticeExercise() {
       start += step.beats;
     }
     for (const [transport, own, entry] of [[workTransport, demoContext?.kind === 'movement', state.progression?.movement], [libraryTransport, demoContext?.kind === 'preview' && previewId === librarySelected, selected]]) {
-      transport.update({ active: active && own, paused: demoPlayer.isPaused(), at,
+      // Bibliothèque : une autre carte joue que celle affichée → « En cours : … » (la barre affichée reste au repos).
+      const other = transport === libraryTransport && active && demoContext?.kind === 'preview' && previewId && previewId !== librarySelected
+        ? getLibraryItems().find((item) => item.id === previewId)?.name || 'un aperçu' : '';
+      transport.update({ otherTitle: other, otherPaused: demoPlayer.isPaused(), active: active && own, paused: demoPlayer.isPaused(), at,
         duration: active ? demoPlayer.duration() : 0, rate: active && own ? exerciseRate : rateFor(entry), section,
         pulseBeats: studyPulse(entry),
         tempo: active && own ? demoContext.tempo : entry ? entryTempo(entry) : null });

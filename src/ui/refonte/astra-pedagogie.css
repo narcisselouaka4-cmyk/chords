@@ -1081,8 +1081,39 @@
 
 #pedagogie-copilot-collapse { width: auto; padding: 5px 9px; font-size: 12px; gap: 6px; }
 #tutorial-permanent-actions { flex: none; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
-.pedagogie-replay-link-choice { display: block; flex: 0 0 100%; box-sizing: border-box; padding: 8px; font-size: 12px; }
-.pedagogie-replay-link-choice small { display: block; }
+
 
 /* 24/11 : bouton Pédale du rejeu, sur la carte, en bas à droite, réglable avant l'écoute. */
-.copilot-card-pedal { display: flex; justify-content: flex-end; margin-top: 6px; }
+/* [Claude] — 2026-11-27 — Interrupteurs de la carte (Vidéo, Pédale) : même forme, témoin lumineux à gauche,
+   allumé = point plein à l'accent avec halo, éteint = point creux discret. Rangés en bas à droite. */
+.copilot-card-toggles { display: flex; flex: 0 0 100%; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.copilot-card-toggle {
+  display: inline-flex; align-items: center; gap: 7px;
+  min-height: 28px; padding: 0 11px 0 9px;
+  border: 1px solid var(--tr-border); border-radius: 999px;
+  background: var(--tr-surface); color: var(--tr-muted);
+  font: inherit; font-size: 11.5px; font-weight: 600; letter-spacing: .01em;
+  cursor: pointer; transition: color .15s, border-color .15s, background .15s;
+}
+.copilot-card-toggle::before {
+  content: ''; width: 7px; height: 7px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px currentColor; opacity: .7;
+  transition: background .15s, box-shadow .15s, opacity .15s;
+}
+.copilot-card-toggle[aria-pressed="true"] {
+  color: var(--tr-text);
+  border-color: color-mix(in srgb, var(--tr-accent) 50%, var(--tr-border));
+  background: color-mix(in srgb, var(--tr-accent) 10%, var(--tr-surface));
+}
+.copilot-card-toggle[aria-pressed="true"]::before {
+  background: var(--tr-accent); opacity: 1;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tr-accent) 22%, transparent), 0 0 8px var(--tr-accent);
+}
+.copilot-card-toggle:hover:not([aria-disabled="true"]) { border-color: var(--tr-accent); color: var(--tr-text); }
+.copilot-card-toggle:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 2px; }
+.copilot-card-toggle[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+/* Copilot IA n'a pas de vidéo : l'interrupteur « Vidéo » n'y apparaît jamais, même sur une carte déplacée. */
+#practice-view-copilot .copilot-card-video-btn { display: none; }
+/* [Claude] — 2026-11-27 — Le plein écran natif (désactivé) restait affiché grisé : masqué, le seul agrandissement est
+   le bouton en haut à droite de la vidéo. */
+#pedagogie-video-player::-webkit-media-controls-fullscreen-button { display: none; }

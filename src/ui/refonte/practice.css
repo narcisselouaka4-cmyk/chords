@@ -986,20 +986,24 @@
   opacity: 1;
   transform: scale(1);
 }
+/* [Claude] — 2026-11-27 — Narcisse : « un point qui avance » au lieu d'une barre qui se remplit. Cette surcharge
+   posait une piste unie sans remplissage et une grosse poignée cerclée. La piste se remplit maintenant à l'accent
+   (--progress, posé par recording-tab.js) ; la poignée n'apparaît qu'au survol, au focus ou pendant le glisser. */
 :root[data-skin='global'] #practice-view-midi-sessions .midi-transport-slider,
 :root[data-skin='v2'] #practice-view-midi-sessions .midi-transport-slider {
   flex: 1;
   -webkit-appearance: none;
   appearance: none;
-  height: 5px;
+  height: 16px;
   background: transparent;
   cursor: pointer;
 }
 :root[data-skin='global'] #practice-view-midi-sessions .midi-transport-slider::-webkit-slider-runnable-track,
 :root[data-skin='v2'] #practice-view-midi-sessions .midi-transport-slider::-webkit-slider-runnable-track {
-  height: 5px;
+  height: 4px;
   border-radius: 999px;
-  background: var(--r-border-soft);
+  background: linear-gradient(to right, var(--r-accent) var(--progress, 0%), var(--r-border-soft) var(--progress, 0%));
+  transition: height .12s ease;
 }
 :root[data-skin='global'] #practice-view-midi-sessions .midi-transport-slider::-webkit-slider-thumb,
 :root[data-skin='v2'] #practice-view-midi-sessions .midi-transport-slider::-webkit-slider-thumb {
@@ -1007,15 +1011,21 @@
   appearance: none;
   width: 12px;
   height: 12px;
-  margin-top: -3.5px;
+  margin-top: -4px;
+  border: 0;
   border-radius: 50%;
-  background: var(--r-accent);
-  box-shadow: 0 0 0 4px var(--r-accent-soft);
-  border: 2px solid var(--r-surface-elevated);
+  background: var(--r-text, #fff);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  transform: scale(0);
+  transition: transform .12s ease;
 }
-:root[data-skin='global'] #practice-view-midi-sessions .midi-transport-slider:focus-visible::-webkit-slider-thumb,
-:root[data-skin='v2'] #practice-view-midi-sessions .midi-transport-slider:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 4px var(--r-accent-soft), 0 0 0 6px var(--r-accent);
+:root[data-skin='global'] #practice-view-midi-sessions .midi-transport-slider:is(:hover, :focus-visible, :active)::-webkit-slider-runnable-track,
+:root[data-skin='v2'] #practice-view-midi-sessions .midi-transport-slider:is(:hover, :focus-visible, :active)::-webkit-slider-runnable-track { height: 6px; }
+:root[data-skin='global'] #practice-view-midi-sessions .midi-transport-slider:is(:hover, :focus-visible, :active)::-webkit-slider-thumb,
+:root[data-skin='v2'] #practice-view-midi-sessions .midi-transport-slider:is(:hover, :focus-visible, :active)::-webkit-slider-thumb { transform: scale(1); margin-top: -3px; }
+:root[data-skin='global'] #practice-view-midi-sessions .midi-transport-slider:focus-visible::-webkit-slider-runnable-track,
+:root[data-skin='v2'] #practice-view-midi-sessions .midi-transport-slider:focus-visible::-webkit-slider-runnable-track {
+  box-shadow: 0 0 0 2px var(--r-accent-soft);
 }
 
 :root[data-skin='global'] #practice-view-midi-sessions .midi-session-controls,

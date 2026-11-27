@@ -249,10 +249,27 @@
 .tr-timecode { display: flex; align-items: baseline; gap: 6px; min-width: 110px; margin-left: 5px; font-family: var(--tr-mono); }
 .tr-timecode strong { font-size: 15px; font-weight: 400; color: var(--tr-text); letter-spacing: -.05em; }
 .tr-timecode > span { font-size: 10px; color: var(--tr-muted); }
-.tr-seek { flex: 1; min-width: 40px; height: 3px; border-radius: 4px; outline: none; appearance: none; -webkit-appearance: none; cursor: pointer; background: linear-gradient(to right, var(--tr-accent) var(--progress, 0%), var(--tr-border) var(--progress, 0%)); }
-.tr-seek::-webkit-slider-thumb { width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--tr-accent); appearance: none; -webkit-appearance: none; transition: box-shadow .2s; }
-.tr-seek:hover::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--tr-accent) 15%, transparent); }
-.tr-seek::-moz-range-thumb { width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--tr-accent); }
+.tr-seek {
+  /* [Claude] — 2026-11-27 — Narcisse : « un point qui avance » ; il faut une barre qui se remplit, comme les lecteurs
+     grand public. Piste de 4 px (6 px au survol), remplissage à l'accent, poignée seulement au survol / au glisser. */
+  flex: 1; min-width: 40px; height: 16px; margin: 0; outline: none; appearance: none; -webkit-appearance: none; cursor: pointer;
+  background: transparent;
+}
+.tr-seek::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 4px; transition: height .12s ease;
+  background: linear-gradient(to right, var(--tr-accent) var(--progress, 0%), color-mix(in srgb, var(--tr-text) 16%, transparent) var(--progress, 0%));
+}
+.tr-seek::-moz-range-track { height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--tr-text) 16%, transparent); }
+.tr-seek::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--tr-accent); }
+.tr-seek::-webkit-slider-thumb {
+  width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 50%; appearance: none; -webkit-appearance: none;
+  background: var(--tr-text); box-shadow: 0 1px 3px rgb(0 0 0 / 30%); transform: scale(0); transition: transform .12s ease;
+}
+.tr-seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--tr-text); transform: scale(0); transition: transform .12s ease; }
+.tr-seek:is(:hover, :focus-visible, :active)::-webkit-slider-runnable-track { height: 6px; }
+.tr-seek:is(:hover, :focus-visible, :active)::-webkit-slider-thumb { transform: scale(1); margin-top: -3px; }
+.tr-seek:is(:hover, :focus-visible, :active)::-moz-range-thumb { transform: scale(1); }
+.tr-seek:focus-visible::-webkit-slider-runnable-track { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tr-accent) 45%, transparent); }
 .tr-player-options { display: flex; align-items: center; gap: 10px; padding-right: 15px; border-right: 1px solid var(--tr-border); }
 .tr-speed { display: flex; align-items: center; gap: 3px; position: relative; }
 .tr-speed select { appearance: none; cursor: pointer; min-width: 30px; background: transparent; border: 0; color: var(--tr-secondary); font: 9px var(--tr-mono); padding-right: 12px; }

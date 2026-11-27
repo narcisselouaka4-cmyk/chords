@@ -195,14 +195,14 @@ export function renderFallingNotes(host, options) {
     const lineY = Math.max(40, h - 3);
     canvas.setAttribute('aria-label', `Notes qui tombent vers le clavier. ${notes.length} notes.`);
 
-    // Couloirs : un léger fond sur les touches noires, un trait à chaque do (début d'octave)
+    // [Claude] — 2026-11-27 — Fond uniforme, comme Synthesia (Narcisse : les couloirs des noires et des blanches
+    // n'avaient pas la même couleur). Plus de fond sur les touches noires ; un seul fin séparateur, identique,
+    // devant chaque do et chaque fa (là où deux blanches se touchent sans noire), pour se repérer.
     ctx.lineWidth = 1;
+    ctx.fillStyle = css(palette.grid, 0.28);
     for (const [midi, k] of keys) {
-      if (k.black) { ctx.fillStyle = css(palette.grid, 0.18); ctx.fillRect(k.x, 0, k.w, lineY); }
-      else if (midi % 12 === 0) { ctx.fillStyle = css(palette.grid, 0.9); ctx.fillRect(Math.round(k.x), 0, 1, lineY); }
+      if (!k.black && (midi % 12 === 0 || midi % 12 === 5)) ctx.fillRect(Math.round(k.x), 0, 1, lineY);
     }
-    ctx.fillStyle = css(palette.grid, 0.5);
-    for (const [midi, k] of keys) if (!k.black && midi % 12 === 5) ctx.fillRect(Math.round(k.x), 0, 1, lineY);
 
     // Notes : touches blanches d'abord, noires par-dessus (elles chevauchent la blanche voisine)
     hits = [];
@@ -257,11 +257,13 @@ export function renderFallingNotes(host, options) {
     ctx.fillStyle = css(palette.light, 0.85);
     ctx.fillRect(0, lineY, w, 1.5);
 
-    if (!notes.length) {
+    // Pendant l'enregistrement seulement, une consigne ; au repos, la cascade vide reste sobre (Narcisse, 27/11 :
+    // « Votre prochaine session commence par une note » retiré).
+    if (!notes.length && recording) {
       ctx.fillStyle = css(palette.text, 1);
       ctx.font = '13px "DM Sans", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(recording ? 'Jouez sur le clavier. Vos notes montent depuis les touches.' : 'Votre prochaine session commence par une note.', w / 2, h / 2);
+      ctx.fillText('Jouez sur le clavier. Vos notes montent depuis les touches.', w / 2, h / 2);
     }
   }
 

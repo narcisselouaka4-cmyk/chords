@@ -372,8 +372,10 @@ for (const sel of ['.pedagogie-layout', '.pedagogie-card', '.pedagogie-chip', '.
 // 9. Honnêteté de l'affichage
 // ---------------------------------------------------------------------------
 
-check('L\'écran affiche la provenance du relevé (image ou son)',
-  html.includes('id="pedagogie-format"') && tabCode.includes('is-audio'));
+// 27/11 : Narcisse ne veut plus de « Lu à l'image + son » sur la vidéo (fait en amont) ; menu natif vidé.
+check('La provenance du relevé n\'est plus affichée sur la vidéo ; menu « ⋮ » natif sans téléchargement ni plein écran',
+  tabCode.includes("els.format.style.display = 'none';\n  if (!analysis) return;")
+  && /id="pedagogie-video-player"[^>]*controlslist="nodownload nofullscreen noremoteplayback noplaybackrate"[^>]*disablepictureinpicture/.test(html));
 // [Claude] — 2026-09-25 — « Calibrer le clavier » revient (retiré à la refonte
 // Astra), mais caché tant qu'il ne sert à rien : V2N ne lit un vrai clavier filmé
 // qu'après les 4 coins. Il n'apparaît que si V2N est prêt sur cette machine.
@@ -831,7 +833,7 @@ check('Boucler / Effacer restent avec vitesse, métronome et options, sans trans
 check('La liaison est facultative et restitue volume et son',
   tutorialTransportCode.includes('linked = false') && tutorialTransportCode.includes('video.muted = saved.muted')
   && tutorialTransportCode.includes('video.volume = saved.volume')
-  && copilotTabCode.includes('check.checked = replayIsLinked(id)') && copilotTabCode.includes('Lier la vidéo au Copilote'));
+  && copilotTabCode.includes("'aria-pressed': String(replayIsLinked(id))") && copilotTabCode.includes('Lier la vidéo au Copilote'));
 check('L’image du rejeu respecte le seuil, le délai et la protection seeking du Studio',
   tutorialTransportCode.includes('!video.seeking') && tutorialTransportCode.includes('> .12')
   && tutorialTransportCode.includes('now - lastSeek >= 800'));
@@ -839,8 +841,11 @@ check('L’image du rejeu respecte le seuil, le délai et la protection seeking 
 check('Plus de partition ni de « Agrandir la partition » dans le Copilote',
   !copilotTabCode.includes('proposal-score-view') && !copilotTabCode.includes('renderProposalScore')
   && !copilotTabCode.includes('refreshProposalScores') && !copilotTabCode.includes('closeProposalScorePanel'));
-check('La case « Lier la vidéo au Copilote » n’existe que dans Pédagogie IA, pas dans Copilot IA',
-  copilotTabCode.includes("currentMode === 'tutorial' && els.messages?.closest?.('#pedagogie-copilot-panel')"));
+check('L’interrupteur « Vidéo » n’existe que dans Pédagogie IA (créé là, masqué dans Copilot IA), à côté de « Pédale »',
+  copilotTabCode.includes("currentMode === 'tutorial' && els.messages?.closest?.('#pedagogie-copilot-panel')")
+  && copilotTabCode.includes("className: 'copilot-card-toggles'")
+  && pedagoCss.includes('#practice-view-copilot .copilot-card-video-btn { display: none; }')
+  && !copilotTabCode.includes('pedagogie-replay-link-choice'));
 
 // Disposition C : le repli n'altère ni la largeur ouverte ni la conversation unique.
 const railCode = stripComments(readText('src/ui/components/tutorial-copilot-rail.js'));
