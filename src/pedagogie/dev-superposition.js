@@ -5,13 +5,13 @@ import { replayTimeAt, replayLinkReason } from '../ui/components/tutorial-replay
 import { videoTimeAt } from './example-transport.js';
 import './dev-superposition.css';
 
-export function bindDevSuperposition({ root, video, getPath, unlink }) {
+export function bindDevSuperposition({ root, video, getPath, unlink, onStop }) {
   const menu = root.querySelector('#pedagogie-options-menu');
   const button = document.createElement('button');
   button.type = 'button'; button.setAttribute('role', 'menuitem');
   const label = 'Superposer pianiste + Copilote (outil temporaire)';
   menu.append(button);
-  let replay = null, panel = null, interval = null, saved = null, player = null;
+  let replay = null, panel = null, interval = null, saved = null, player = null, attempt = null;
   let offset = 0, balance = .5, samples = [], total = { sum: 0, count: 0, max: 0 }, timers = new Map(), timerId = 0;
   const emit = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
   const paint = () => {
@@ -19,17 +19,26 @@ export function bindDevSuperposition({ root, video, getPath, unlink }) {
     button.disabled = Boolean(reason); button.textContent = label + (reason ? ` — ${reason}` : '');
   };
   const virtualNow = () => (replayTimeAt(replay.example, video.currentTime) - offset / 1000) * 1000;
+  function pause() {
+    player?.pause();
+    video.pause();
+  }
   function stop() {
+    attempt = null;
     if (!saved && !player && !panel) return;
     clearInterval(interval); interval = null; player?.stop(); player = null; timers.clear();
     video.pause();
     if (saved) { video.muted = saved.muted; video.volume = saved.volume; video.playbackRate = saved.rate; saved = null; }
     panel?.remove(); panel = null;
+    onStop?.();
   }
   button.addEventListener('click', async () => {
     stop(); unlink(); emit('copilot-stop-example');
+    const pending = {};
+    attempt = pending;
     try { await resumeAudio(); }
     catch { button.title = 'Le son ne peut pas être démarré'; return; }
+    if (attempt !== pending) return;
     saved = { muted: video.muted, volume: video.volume, rate: video.playbackRate };
     video.muted = false; video.volume = 1 - balance; video.playbackRate = 1;
     video.currentTime = videoTimeAt(replay.example, 0); offset = 0; samples = []; total = { sum: 0, count: 0, max: 0 };
@@ -55,10 +64,14 @@ export function bindDevSuperposition({ root, video, getPath, unlink }) {
       send(type, a, b) { emit('pedagogie-dev-note', { type, a, b: type === 'noteOn' ? b * balance : b }); },
       onEnd: () => { if (interval) stop(); },
     });
-    video.play().catch(stop);
+    let videoStarted = false;
+    video.play().then(
+      () => { videoStarted = true; },
+      () => { if (attempt === pending) stop(); },
+    );
     player.play(replay.example, { tempo: replay.example.tempo || 60, startDelay: 0 });
     interval = setInterval(() => {
-      if (video.paused || video.seeking) return;
+      if (!videoStarted || video.paused || video.seeking) return;
       const marker = replay.example.markers?.find((m) => video.currentTime >= m.videoStart && video.currentTime < m.videoEnd);
       if (marker) { video.currentTime = marker.videoEnd; return; }
       const at = virtualNow(), wall = performance.now();
@@ -78,16 +91,17 @@ export function bindDevSuperposition({ root, video, getPath, unlink }) {
     }, 4);
   });
   video.addEventListener('pause', () => { if (player?.isPlaying()) player.pause(); });
-  video.addEventListener('play', () => { if (player?.isPaused()) player.resume(); });
+  video.addEventListener('playing', () => {
+    queueMicrotask(() => { if (!video.paused && player?.isPaused()) player.resume(); });
+  });
+  video.addEventListener('ended', stop);
   video.addEventListener('seeked', () => {
     if (player && replay) player.seek(virtualNow() / 1000 * (replay.example.tempo || 60) / 60);
   });
-  document.addEventListener('copilot-play-example', () => { if (panel) stop(); });
   document.addEventListener('pedagogie-replay-available' , ({ detail }) => {
     if (detail.path !== getPath()) return;
     if (replay?.id !== detail.id) { stop(); replay = detail; } paint();
   });
-  document.addEventListener('app-switch-training-view', ({ detail }) => { if (detail?.view !== 'pedagogie') stop(); });
   paint();
-  return { reset() { stop(); replay = null; paint(); } };
+  return { pause, stop, isActive: () => Boolean(panel), reset() { stop(); replay = null; paint(); } };
 }

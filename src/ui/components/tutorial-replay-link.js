@@ -33,7 +33,10 @@ export function bindTutorialReplayLink({ video, getPath }) {
   const control = (action, extra = {}) => emit('copilot-example-control', { id: replay?.id, action, ...extra });
   const valid = () => linked && replay?.path === getPath();
   function disable() {
+    const wasLinked = linked;
     linked = false; linkedReplayId = null;
+    // Un rejeu peut encore sonner : couper son image avant de rendre le son de la vidéo.
+    if (wasLinked) video.pause();
     for (const button of document.querySelectorAll?.('[data-action="video-link"]') || []) button.setAttribute('aria-pressed', 'false');
     if (saved) { video.muted = saved.muted; video.volume = saved.volume; video.playbackRate = saved.rate; saved = null; }
   }
@@ -50,21 +53,26 @@ export function bindTutorialReplayLink({ video, getPath }) {
     if (active && !paused) video.play().catch(() => {}); else video.pause();
   }
   document.addEventListener('pedagogie-replay-link', ({ detail }) => {
+    // L'état du rejeu est valable uniquement pour la carte qui l'a publié.
+    if (replay?.id !== detail.id) { active = false; paused = true; position = 0; }
     disable(); replay = detail;
     if (!detail.linked || detail.path !== getPath() || replayLinkReason(detail.example, getPath())) return;
     linked = true; linkedReplayId = detail.id; saved = { muted: video.muted, volume: video.volume, rate: video.playbackRate };
     video.muted = true;
+    if (active) sync(true); else video.pause();
+    lastSeek = -Infinity;
   });
   document.addEventListener('pedagogie-replay-available', ({ detail }) => {
     if (detail.path === getPath() && detail.id !== replay?.id) { disable(); replay = detail; active = false; paused = true; position = 0; }
   });
   document.addEventListener('copilot-play-example', ({ detail }) => {
-    if (detail.id !== replay?.id) { disable(); return; }
-    rate = Number(detail.rate) || 1; position = 0;
+    if (detail.id !== replay?.id) return;
+    rate = Number(detail.rate) || 1; position = Number(detail.position) || 0;
   });
   document.addEventListener('copilot-example-state', ({ detail }) => {
     if (detail.id !== replay?.id) return;
-    active = Boolean(detail.playing); paused = !active;
+    active = Boolean(detail.playing); paused = !active || Boolean(detail.paused);
+    if (Number.isFinite(detail.position)) position = detail.position;
     sync(true);
   });
   for (const name of ['copilot-example-progress', 'copilot-example-frame']) document.addEventListener(name, ({ detail }) => {
@@ -73,7 +81,7 @@ export function bindTutorialReplayLink({ video, getPath }) {
     if ('paused' in detail) paused = detail.paused;
     const crossed = replay.example.markers?.some((m) => previous < m.until && position >= m.until);
     const inPause = replay.example.markers?.some((m) => position >= m.at && position < m.until);
-    if (!inPause) sync(Boolean(crossed));
+    if (paused || !inPause) sync(Boolean(crossed));
   });
   document.addEventListener('copilot-example-control', ({ detail }) => {
     if (!valid() || detail.id !== replay?.id) return;
@@ -92,15 +100,7 @@ export function bindTutorialReplayLink({ video, getPath }) {
       finally { videoOrigin = false; }
     }
     else {
-      const startAt = position;
-      emit('copilot-play-example', { ...replay, rate: video.playbackRate, pedal: true });
-      // Le démarrage audio est asynchrone ; le premier état actif applique le saut.
-      const started = ({ detail }) => {
-        if (detail.id !== replay.id || !detail.playing) return;
-        document.removeEventListener('copilot-example-state', started);
-        control('seek', { seconds: startAt });
-      };
-      document.addEventListener('copilot-example-state', started);
+      emit('copilot-play-example', { ...replay, rate: video.playbackRate, pedal: true, position });
     }
   });
   video.addEventListener('pause', () => { if (valid() && active && !paused) { paused = true; control('pause'); } });
@@ -112,7 +112,6 @@ export function bindTutorialReplayLink({ video, getPath }) {
     if (internalRate) { internalRate = false; return; }
     if (valid()) { rate = video.playbackRate; control('rate', { rate }); }
   });
-  document.addEventListener('app-switch-training-view', ({ detail }) => { if (detail?.view !== 'pedagogie') disable(); });
   return { reset() { disable(); replay = null; }, isReplay: valid, videoMode: disable,
     setRate(value) { if (valid()) { rate = value; control('rate', { rate }); } } };
 }

@@ -1,6 +1,7 @@
 import { measuredTutorialPedals } from '../pedagogie/pedal-choice.js';
 // TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
 import { bindDevSuperposition } from '../pedagogie/dev-superposition.js';
+import { bindMediaSource, nowPlaying, goToPlayback } from '../audio/now-playing.js';
 // [Claude] — 2026-09-06 — Pédagogie IA : contrôleur d'écran.
 //
 // Orchestration seule. Aucune décision musicale n'est prise ici : la lecture de
@@ -164,6 +165,8 @@ let v2nState = null;
 let notesUnavailable = null;
 // Lecteur vidéo blob : une seule URL vivante à la fois.
 let tutorialTransport = null;
+let detachVideoPlayback = null;
+let videoMount = null;
 // TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
 let devSuperposition = null;
 let copilotRail = null;
@@ -431,7 +434,11 @@ function resetTutorialView() {
 
 function selectTrack(path) {
   if (!path) return;
-  if (path !== selectedPath) { tutorialTransport?.reset(); devSuperposition?.reset(); stopMetronome(); loadMetronomeFor(path); }
+  if (path !== selectedPath) {
+    resetTutorialPlayback();
+    stopMetronome();
+    loadMetronomeFor(path);
+  }
   // [Claude] — 2026-10-03 — Plus bloqué par un relevé en cours : il continue de son côté
   // (runReading), sous son tuto.
   selectedPath = path;
@@ -475,7 +482,7 @@ function isTooLong(path) {
  * Copilote quitte le mode tuto ; un relevé en cours continue et sera gardé sous son tuto.
  */
 function closeTutorial() {
-  tutorialTransport?.reset(); devSuperposition?.reset();
+  resetTutorialPlayback();
   stopMetronome();
   pauseVideo();
   if (calibrationMode) cancelCalibration();
@@ -487,6 +494,12 @@ function closeTutorial() {
   refreshTutorials();
   // Plus de tutoriel : le Copilote quitte le mode tutoriel s'il y était.
   document.dispatchEvent(new CustomEvent('pedagogie-selection-change', { detail: { path: null } }));
+}
+
+function resetTutorialPlayback() {
+  tutorialTransport?.reset();
+  devSuperposition?.reset();
+  document.dispatchEvent(new Event('pedagogie-playback-reset'));
 }
 
 // ---------------------------------------------------------------------------
@@ -1381,12 +1394,23 @@ async function mountVideo(path) {
   if (!els.videoPlayer || !path) return;
   const files = window.electronAPI?.files;
   if (!files?.readBinary) return;
+  const mount = {};
+  videoMount = mount;
   try {
     const bytes = await files.readBinary(path);
+    if (videoMount !== mount || selectedPath !== path) return;
     videoBlobUrl = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
     mountedVideoPath = path;
     els.videoPlayer.src = videoBlobUrl;
     els.videoPlayer.load();
+    detachVideoPlayback = bindMediaSource(els.videoPlayer, {
+      id: 'pedagogie-video', kind: 'pedagogie', label: 'Pédagogie',
+      title: () => devSuperposition?.isActive() ? `${tutorialTitle(path)} · Superposition` : tutorialTitle(path),
+      canOwn: () => !tutorialTransport?.isReplay(),
+      pause: () => devSuperposition?.pause(),
+      onStop: () => devSuperposition?.stop(),
+      goTo: () => goToPlayback('practice', 'pedagogie'),
+    });
     applySpeed();
   } catch (err) {
     console.warn('[Pedagogie] montage vidéo échoué :', err);
@@ -1397,6 +1421,9 @@ async function mountVideo(path) {
 /** Libère l'URL blob courante. Toujours appelée avant un nouveau montage. */
 function destroyVideo() {
   videoZoom?.close();
+  videoMount = null;
+  detachVideoPlayback?.();
+  detachVideoPlayback = null;
   if (videoBlobUrl) {
     URL.revokeObjectURL(videoBlobUrl);
     videoBlobUrl = null;
@@ -2348,7 +2375,14 @@ export function initPedagogieTab() {
   tutorialTransport = bindTutorialReplayLink({ root: els.root, video: els.videoPlayer, getPath: () => selectedPath });
   // TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
   devSuperposition = bindDevSuperposition({ root: els.root, video: els.videoPlayer,
-    getPath: () => selectedPath, unlink: () => tutorialTransport.videoMode() });
+    getPath: () => selectedPath, unlink: () => tutorialTransport.videoMode(),
+    onStop: () => nowPlaying.notifyStopped('pedagogie-video') });
+  document.addEventListener('pedagogie-replay-link', ({ detail }) => {
+    if (detail.linked && tutorialTransport.isReplay()) {
+      if (devSuperposition.isActive()) devSuperposition.stop();
+      nowPlaying.notifyStopped('pedagogie-video');
+    }
+  });
   // Le passage suit la vidéo.
   for (const type of ['timeupdate', 'seeked', 'loadedmetadata', 'pause']) {
     els.videoPlayer?.addEventListener(type, updateMoment);
@@ -2412,7 +2446,7 @@ export function initPedagogieTab() {
       return;
     }
     videoZoom?.close();
-    if (viewActive) { pauseVideo(); stopMetronome(); }
+    if (viewActive) stopMetronome();
     viewActive = false;
     // La conversation retourne dans l'onglet Copilote quand on y va.
     if (view === 'copilot') undockCopilot();

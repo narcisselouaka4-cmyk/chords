@@ -16,7 +16,7 @@ import { createStemMixer, dbToGain } from '../audio/stem-mixer.js';
 import { separateStems, cancelSeparation, getStems, STEMS } from '../audio/stem-separator.js';
 import { createPitchShifter } from '../audio/pitch-shifter.js';
 import { getAudioContext, connectOutput as connectSynthOutput } from '../audio/simple-synth.js';
-import { globalAudioFocusManager } from '../audio/audio-focus-manager.js';
+import { nowPlaying, goToPlayback } from '../audio/now-playing.js';
 import { formatMediaDuration, isValidMediaDuration } from './media-format.js';
 import { buildFileContextText } from './file-context.js';
 import { applyStudioSidebarState } from './studio-view-state.js';
@@ -41,6 +41,8 @@ async function readAudioFile(path) {
 let mixer = null;
 let currentBlobUrl = null;
 let isPlaying = false;
+let studioPaused = false;
+let playAttempt = null;
 let updateInterval = null;
 let tracks = [];
 let currentTrack = null;
@@ -227,15 +229,6 @@ export function initStudioTab() {
       if (!currentTrack) updateStudioStage(0);
       refreshTrackList();
     }
-  });
-
-  // [Claude] — 2026-08-08 — Enregistrement auprès du gestionnaire d'audio focus.
-  // Studio et Analyse restent deux lecteurs indépendants, mais un seul workspace
-  // peut produire du son à la fois.
-  globalAudioFocusManager.register('studio', {
-    play,
-    pause,
-    isPlaying: () => isPlaying,
   });
 
   // Redessiner la waveform au changement de thème (clair ↔ sombre).
@@ -954,10 +947,27 @@ function getStudioDuration() {
   return getEffectiveDuration();
 }
 
+function registerStudioPlayback() {
+  nowPlaying.registerSource({
+    id: 'studio', kind: 'studio', label: 'Studio',
+    title: () => currentTrack?.metadata?.name || currentTrack?.id || 'Morceau',
+    isPlaying: () => isPlaying, isPaused: () => studioPaused,
+    position: getStudioCurrentTime, duration: getStudioDuration,
+    play, pause, stop: () => { pause(); stop(); }, seek, goTo: () => goToPlayback('studio'),
+  });
+}
+
 function syncVideoAndCursor() {
   try {
     const realTime = getStudioCurrentTime();
     const duration = getStudioDuration();
+
+    if (!regionConfirmed && isPlaying && duration > 0 && (html5Audio?.ended || realTime >= duration)) {
+      pause();
+      studioPaused = false;
+      nowPlaying.notifyStopped('studio');
+      return;
+    }
 
     // Gestion de la région comme zone restreinte : fin de région.
     if (regionConfirmed && regionEnd !== null && realTime >= regionEnd - 0.02) {
@@ -1211,6 +1221,7 @@ async function resetRegion() {
 
 export async function resetStudioState() {
   stop();
+  nowPlaying.unregisterSource('studio');
   mixer?.reset();
   destroyMediaPlayer();
   audioWavPath = null;
@@ -1932,6 +1943,7 @@ async function decodeMasterAudio(path) {
 }
 
 function destroyMediaPlayer() {
+  playAttempt = null;
   masterPlayer?.stop();
   masterPlayer = null;
   masterAudioBuffer = null;
@@ -2320,6 +2332,7 @@ function finishTrackLoading(name) {
   // Nettoyer les messages d'extraction/waveform pour ne pas laisser de texte fantôme.
   setStatus(`Morceau chargé : ${name}`);
   setLoadingState(false);
+  registerStudioPlayback();
   // Lot B — contexte fichier explicite : le nom du fichier actif est affiché
   // dans le Studio. Le libellé ne laisse aucun doute sur l'onglet concerné.
   updateStudioFileContext(name);
@@ -2347,6 +2360,7 @@ function failTrackLoading(message) {
   setStatus(message);
   setLoadingState(false);
   destroyMediaPlayer();
+  nowPlaying.unregisterSource('studio');
   currentTrack = null;
   updateStudioFileContext('');
   updateStudioStage(0);
@@ -2523,8 +2537,10 @@ export async function loadTrack(trackId) {
   if (isLoadingTrack) return;
   let trackName = trackId;
   try {
-    setLoadingState(true);
+    if (isPlaying) pause();
     stop();
+    nowPlaying.unregisterSource('studio');
+    setLoadingState(true);
     mixer?.reset();
     currentWaveformTrackId = null;
     // [OpenCode] — Passe corrective — Nettoyer immédiatement l'ancien état
@@ -2939,14 +2955,19 @@ function seekHtml5Audio(audio, time) {
 }
 
 export async function play() {
-  if (isLoadingTrack || isPlaying) return;
+  if (isLoadingTrack || isPlaying || playAttempt) return;
+  const attempt = {};
+  playAttempt = attempt;
+  try {
+    await startStudioPlayback(attempt);
+  } finally {
+    if (playAttempt === attempt) playAttempt = null;
+  }
+}
 
-  // [Claude] — 2026-08-08 — Demande l'audio focus. Si Analyse est en train de
-  // jouer, elle est mise en pause sans que ses positions ou son currentTime
-  // soient modifiés.
-  globalAudioFocusManager.requestFocus('studio');
-
+async function startStudioPlayback(attempt) {
   const canPlay = await waitHtml5AudioReady();
+  if (playAttempt !== attempt) return;
   if (!canPlay) {
     setStatus('Audio non prêt — réessayez dans un instant');
     return;
@@ -2958,6 +2979,7 @@ export async function play() {
   if (studioAudioCtx?.state === 'suspended') {
     try { await studioAudioCtx.resume(); } catch (_) {}
   }
+  if (playAttempt !== attempt) return;
 
   // ABSOLUTE TIMELINE : la position de départ est explicitement synchronisée sur le curseur visuel.
   let resumeTime = getVisualCursorTime();
@@ -2984,13 +3006,18 @@ export async function play() {
     mixer.play();
   } else if (html5Audio) {
     // Le seek HTML5 audio est asynchrone : on attend explicitement avant de lancer play().
-    html5Audio.volume = dbToGain(Number(els.volume?.value) || 0);
-    await seekHtml5Audio(html5Audio, resumeTime);
-    html5Audio.play().catch((err) => console.error('[Studio] HTML5 play failed:', err));
+    const audio = html5Audio;
+    audio.volume = dbToGain(Number(els.volume?.value) || 0);
+    await seekHtml5Audio(audio, resumeTime);
+    if (playAttempt !== attempt) return;
+    try { await audio.play(); }
+    catch (err) { console.error('[Studio] HTML5 play failed:', err); return; }
+    if (playAttempt !== attempt) return;
   } else if (masterPlayer) {
     masterPlayer.seek(resumeTime);
     masterPlayer.play();
     if (transpose !== 0) await masterPlayer.setPitch(transpose);
+    if (playAttempt !== attempt) return;
   }
 
   // Synchroniser les éléments média visuels sur la position absolue.
@@ -3000,12 +3027,16 @@ export async function play() {
   }
 
   isPlaying = true;
+  studioPaused = false;
   if (els.playBtn) els.playBtn.textContent = '⏸';
   startSyncLoop();
+  nowPlaying.notifyStarted('studio');
 }
 
 export function pause() {
   if (isLoadingTrack) return;
+  playAttempt = null;
+  const wasPlaying = isPlaying;
   if (mixer?.hasStems()) {
     mixer.pause();
   } else if (html5Audio) {
@@ -3018,12 +3049,15 @@ export function pause() {
     playerVideo.playbackRate = 1.0;
   }
   isPlaying = false;
+  if (wasPlaying) studioPaused = true;
   if (els.playBtn) els.playBtn.textContent = '▶';
   stopSyncLoop();
+  if (wasPlaying) nowPlaying.notifyPaused('studio');
 }
 
 export function stop() {
   if (isLoadingTrack) return;
+  playAttempt = null;
   mixer?.stop();
   masterPlayer?.stop();
   const target = regionConfirmed ? regionStart : 0;
@@ -3034,10 +3068,12 @@ export function stop() {
   if (playerVideo && playerVideo.currentTime != null) playerVideo.currentTime = target;
   if (playerAudio && playerAudio.currentTime != null) playerAudio.currentTime = target;
   isPlaying = false;
+  studioPaused = false;
   if (els.playBtn) els.playBtn.textContent = '▶';
   updateProgressUI(target, getEffectiveDuration());
   updatePlayhead(target, getEffectiveDuration());
   stopSyncLoop();
+  nowPlaying.notifyStopped('studio');
 }
 
 function clampToRegion(time) {

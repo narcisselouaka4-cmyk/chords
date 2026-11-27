@@ -6,7 +6,7 @@
 // partant du milieu d'un passage, ce qui sonnait à cet instant (touches
 // tenues, pédale enfoncée) est remis en place.
 
-export function createPlayer({ onNoteOn, onNoteOff, onSustain, onPitchWheel, onModWheel, onProgramChange } = {}) {
+export function createPlayer({ onNoteOn, onNoteOff, onSustain, onPitchWheel, onModWheel, onProgramChange, onStateChange } = {}) {
   let events = [];
   let startTime = 0;
   let state = 'stopped'; // 'stopped' | 'playing' | 'paused'
@@ -77,6 +77,8 @@ export function createPlayer({ onNoteOn, onNoteOff, onSustain, onPitchWheel, onM
     state = 'playing';
     scheduledUntil = currentTime;
     inclusive = true;
+    onStateChange?.(state);
+    if (state !== 'playing') return;
     restoreAt(currentTime);
     scheduleLoop();
   }
@@ -92,6 +94,7 @@ export function createPlayer({ onNoteOn, onNoteOff, onSustain, onPitchWheel, onM
     cancelFrame(rafId);
     rafId = null;
     allNotesOff();
+    onStateChange?.(state);
   }
 
   function stop() {
@@ -102,6 +105,7 @@ export function createPlayer({ onNoteOn, onNoteOff, onSustain, onPitchWheel, onM
     rafId = null;
     scheduledUntil = 0;
     allNotesOff();
+    onStateChange?.(state);
   }
 
   function seek(time) {
@@ -164,6 +168,7 @@ export function createPlayer({ onNoteOn, onNoteOff, onSustain, onPitchWheel, onM
       cancelFrame(rafId);
       rafId = null;
       allNotesOff();
+      onStateChange?.(state);
       return;
     }
 

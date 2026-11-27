@@ -1,10 +1,10 @@
-import { globalAudioFocusManager } from '../../audio/audio-focus-manager.js';
+import { bindMediaSource, goToPlayback } from '../../audio/now-playing.js';
 import { REGION_MIN_SECONDS, REGION_MAX_SECONDS } from '../analyzer-workflow.js';
 
 const format = (seconds) => `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
 
 /** Audio natif : navigation libre dans le morceau et écoute bornée de la sélection. */
-export function createRegionPlayer(root, { duration, start, end, onChange }) {
+export function createRegionPlayer(root, { duration, start, end, onChange, title = () => 'Écoute du passage' }) {
   const controller = new AbortController();
   const query = (id) => root.querySelector(`#analyzer-region-${id}`);
   const status = query('player-status');
@@ -71,8 +71,6 @@ export function createRegionPlayer(root, { duration, start, end, onChange }) {
       audio.currentTime = end;
     }
   });
-  on(audio, 'play', () => globalAudioFocusManager.requestFocus('analysis-region'));
-  on(audio, 'pause', () => { excerptPlaying = false; });
   on(audio, 'ended', () => { excerptPlaying = false; });
   on(audio, 'loadedmetadata', () => {
     enable(true);
@@ -84,8 +82,10 @@ export function createRegionPlayer(root, { duration, start, end, onChange }) {
     status.textContent = 'Écoute indisponible. Vous pouvez saisir les temps du passage ou analyser le morceau entier.';
   };
   on(audio, 'error', fail);
-  globalAudioFocusManager.register('analysis-region', {
-    play: () => audio.play().catch(fail), pause, isPlaying: () => !audio.paused,
+  const detachPlayback = bindMediaSource(audio, {
+    id: 'analysis-region', kind: 'analysis', label: 'Analyse', title,
+    onStop: () => { excerptPlaying = false; },
+    goTo: () => goToPlayback('analysis'),
   });
   sync();
   enable(false);
@@ -93,13 +93,13 @@ export function createRegionPlayer(root, { duration, start, end, onChange }) {
     load(url) { blobUrl = url; audio.src = url; },
     fail, pause,
     destroy() {
+      detachPlayback();
       pause();
       controller.abort();
       audio.removeAttribute('src');
       audio.load();
       audio.remove();
       if (blobUrl) URL.revokeObjectURL(blobUrl);
-      globalAudioFocusManager.unregister('analysis-region');
     },
   };
 }

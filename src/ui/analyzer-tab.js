@@ -5,7 +5,7 @@ import { readGridView } from '../analyzer/grid-project.js';
 import { createAnalysisMusicView as createMusicalGridView } from './components/analysis-music-view.js';
 import { selectMediaFile, selectAnalysisFile, createAudioPlayer, isSupportedMediaFile, isAudioFile, isVideoFile } from '../audio/media-engine.js';
 import { createRegionPlayer } from './components/analyzer-region-player.js';
-import { globalAudioFocusManager } from '../audio/audio-focus-manager.js';
+import { bindMediaSource, goToPlayback } from '../audio/now-playing.js';
 import { createAudioAnalyzer } from '../analyzer/audio-analyzer.js';
 import {
   exportAnalysisToMidi,
@@ -191,6 +191,7 @@ const els = {
 
 let analyzer = null;
 let currentPlayer = null;
+let detachPlayback = null;
 let currentAnalysis = null;
 let currentFileName = '';
 let currentAudioPath = '';
@@ -300,15 +301,6 @@ export function initAnalyzerTab() {
   // [Refonte] — la bibliothèque vit maintenant dans sa propre fenêtre : elle se
   // rafraîchit à chaque ouverture, pour refléter les imports faits entretemps.
   document.addEventListener('app-library-refresh', () => refreshLibraryList());
-
-  // [Claude] — 2026-08-08 — Enregistrement auprès du gestionnaire d’audio focus.
-  // Studio et Analyse restent deux lecteurs indépendants, mais un seul workspace
-  // peut produire du son à la fois.
-  globalAudioFocusManager.register('analysis', {
-    play: () => currentPlayer?.play(),
-    pause: () => currentPlayer?.pause(),
-    isPlaying: () => !!(currentPlayer && !currentPlayer.element?.paused),
-  });
 
   initWorkspaceStates();
 }
@@ -659,6 +651,9 @@ function showDeleteModal(displayName) {
 // ses résultats sans recalcul.
 async function loadAnalysisSource(sourceType, filePath, fileName) {
   if (!filePath) return;
+  destroyAnalysisPlayback();
+  destroyRegionPlayback();
+  currentAnalysis = null;
   currentAudioPath = filePath;
   currentFileName = fileName || filePath.split('/').pop() || filePath.split('\\').pop() || filePath;
   currentSourceType = sourceType;
@@ -1015,9 +1010,10 @@ async function showRegionScreen(duration, wavPath) {
     els.regionSubtitle.textContent = `Ce morceau dure ${formatRegionDuration(duration)}. `
       + 'Écoutez-le, puis indiquez le début et la fin du passage à étudier.';
   }
-  regionPlayer?.destroy();
+  destroyRegionPlayback();
   regionPlayer = createRegionPlayer(document.getElementById('analyzer-region-player'), {
     duration, start: regionStart, end: regionEnd,
+    title: () => currentFileName,
     onChange: (start, end) => {
       regionStart = start;
       regionEnd = end;
@@ -1145,6 +1141,7 @@ function hideProcessing() {
 }
 
 async function showResults(analysis) {
+  destroyRegionPlayback();
   hideProcessing();
   setAnalyzerState('analysis');
   currentAnalysis = analysis;
@@ -1165,10 +1162,7 @@ async function showResults(analysis) {
   markClean();
   await loadProjectIfExists();
 
-  if (currentPlayer) {
-    currentPlayer.destroy();
-    currentPlayer = null;
-  }
+  destroyAnalysisPlayback();
 
   // [Claude] — 2026-10-18 — Le lecteur se créait seulement si `analysis.wavPath` existait, et sans
   // aucun filet : un WAV temporaire nettoyé (~/PianoJazzChords/.work vidé au démarrage) ou une analyse
@@ -1216,6 +1210,8 @@ function renderHeader() {
 export function resetAnalysisSession() {
   setChordGridExpanded(false);
   resetMusicalGrid();
+  detachPlayback?.();
+  detachPlayback = null;
   if (currentPlayer) {
     currentPlayer.destroy();
     currentPlayer = null;
@@ -1227,8 +1223,7 @@ export function resetAnalysisSession() {
   currentSourceType = null;
   currentRegion = null;
   regionDuration = 0;
-  regionPlayer?.destroy();
-  regionPlayer = null;
+  destroyRegionPlayback();
   selectedSegmentId = null;
   resetProjectState();
   resetUndoRedo();
@@ -1377,6 +1372,18 @@ function pausePlayback() {
     currentPlayer.pause();
   }
   updatePlayButton();
+}
+
+function destroyAnalysisPlayback() {
+  detachPlayback?.();
+  detachPlayback = null;
+  currentPlayer?.destroy();
+  currentPlayer = null;
+}
+
+function destroyRegionPlayback() {
+  regionPlayer?.destroy();
+  regionPlayer = null;
 }
 
 function initKeyboardShortcuts() {
@@ -1811,10 +1818,6 @@ async function togglePlayback() {
   }
   const el = currentPlayer.element;
   if (el?.paused) {
-    // [Claude] — 2026-08-08 — Demande l’audio focus avant de jouer. Si Studio
-    // est en train de jouer, il est mis en pause sans synchronisation de
-    // currentTime ou de position.
-    globalAudioFocusManager.requestFocus('analysis');
     try {
       await el.play();
     } catch (err) {
@@ -2164,9 +2167,18 @@ async function createPlayerForAnalysis(analysis) {
     }
     if (!wavPath) return false;
     const blobUrl = await loadAudioBlobUrl(wavPath);
+    if (analysis !== currentAnalysis) { URL.revokeObjectURL(blobUrl); return false; }
+    if (currentPlayer) { URL.revokeObjectURL(blobUrl); return true; }
     currentPlayer = createAudioPlayer(els.audioContainer, blobUrl, {
       onTimeUpdate: updatePlaybackPosition,
     });
+    const { element } = currentPlayer;
+    const detach = bindMediaSource(element, {
+      id: 'analysis', kind: 'analysis', label: 'Analyse', title: () => currentFileName,
+      goTo: () => goToPlayback('analysis'),
+    });
+    detachPlayback = () => { detach(); URL.revokeObjectURL(blobUrl); };
+    for (const event of ['playing', 'pause', 'ended']) element.addEventListener(event, updatePlayButton);
     // Les sauts en pause ne passent pas par la boucle requestAnimationFrame.
     for (const event of ['seeked', 'timeupdate', 'loadedmetadata']) {
       currentPlayer.element.addEventListener(event, () => {
@@ -2177,7 +2189,6 @@ async function createPlayerForAnalysis(analysis) {
         updatePlaybackPosition(time);
       });
     }
-    currentPlayer.element.addEventListener('ended', updatePlayButton);
     return true;
   } catch (err) {
     console.warn('[Analyzer] lecteur indisponible :', err);

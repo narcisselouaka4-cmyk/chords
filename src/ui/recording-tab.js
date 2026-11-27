@@ -12,6 +12,7 @@ import { notify } from './components/app-notify.js';
 import { createRecorder } from '../recorder/recorder.js';
 import { buildMidiFile } from '../recorder/serializer.js';
 import { createPlayer } from '../recorder/player.js';
+import { nowPlaying, goToPlayback } from '../audio/now-playing.js';
 import { playNote, releaseNote, resumeAudio } from '../audio/simple-synth.js';
 import { segmentSessionEvents, nameChordSegments } from '../recorder/session-analysis.js';
 import { analyzeSessionPerformance, formatPerformanceFindings } from '../recorder/session-performance.js';
@@ -132,6 +133,15 @@ export function initRecordingTab({
     onSustain: (down) => onMidiEvent?.('sustain', Boolean(down)),
     onPitchWheel: () => {},
     onModWheel: () => {},
+    onStateChange: (state) => {
+      if (state === 'playing') nowPlaying.notifyStarted('sessions');
+      else if (state === 'paused') nowPlaying.notifyPaused('sessions');
+      else {
+        stopCarnetLoop();
+        nowPlaying.notifyStopped('sessions');
+      }
+      updateTransportUI();
+    },
   });
 
   bindSessionForm();
@@ -148,6 +158,37 @@ export function initRecordingTab({
   refreshSessionList();
 
   switchToRecordingTab();
+}
+
+function registerSessionPlayback() {
+  nowPlaying.registerSource({
+    id: 'sessions', kind: 'sessions', label: 'Sessions',
+    title: () => currentSession?.name || 'Session MIDI',
+    isPlaying: () => player.isPlaying, isPaused: () => player.isPaused,
+    position: player.getCurrentTime, duration: player.getDuration,
+    play: playSelectedSession, pause: player.pause, stop: player.stop,
+    seek: (time) => { player.seek(time); updateTransportUI(); },
+    goTo: () => goToPlayback('practice', 'midi-sessions'),
+  });
+}
+
+function clearSessionPlayback() {
+  nowPlaying.unregisterSource('sessions');
+  stopCarnetLoop();
+  player?.load([]);
+}
+
+async function playSelectedSession() {
+  const session = currentSession;
+  if (!player?.getDuration() || !session) return;
+  if (player.getCurrentTime() >= player.getDuration()) player.stop();
+  await resumeAudio();
+  if (currentSession !== session || !player.getDuration()) return;
+  player.play();
+  if (player.isPlaying) {
+    if (carnetLoopSegment) startCarnetLoop();
+    startTransportLoop();
+  }
 }
 
 export function switchToRecordingTab() {
@@ -298,6 +339,7 @@ async function startRecording() {
       comments: '',
       tags: [],
     };
+    clearSessionPlayback();
     currentSession = await createSession(metadata);
     if (!currentSession || !currentSession.id) {
       throw new Error('La session n\'a pas pu être créée');
@@ -467,7 +509,7 @@ async function discardSession() {
   if (els.transportBar) els.transportBar.style.display = 'none';
   if (els.carnet) els.carnet.style.display = 'none';
   if (els.loadedState) els.loadedState.style.display = 'none';
-  stopCarnetLoop();
+  clearSessionPlayback();
   resetSelectedSessionInfo();
   currentSession = null;
   currentEvents = [];
@@ -768,6 +810,7 @@ function renderSessionList(sessions, { total = 0, query = '' } = {}) {
       })) {
         await deleteSession(session.id);
         if (currentSession?.id === session.id) {
+          clearSessionPlayback();
           currentSession = null;
           currentEvents = [];
           currentMetadata = null;
@@ -808,11 +851,13 @@ function selectSession(sessionId) {
 async function loadAndPlaySession(sessionId, autoPlay = false) {
   try {
     const data = await loadSession(sessionId);
+    clearSessionPlayback();
     currentSession = data.session;
     currentEvents = data.events;
     currentMetadata = data.metadata;
 
     player.load(currentEvents);
+    registerSessionPlayback();
     renderSelectedSessionInfo();
     renderCarnet();
     refreshSessionList();
@@ -825,10 +870,7 @@ async function loadAndPlaySession(sessionId, autoPlay = false) {
     if (els.recordingControls) els.recordingControls.style.display = 'none';
     if (els.loadedState) els.loadedState.style.display = 'inline-flex';
     updateTransportUI();
-    if (autoPlay) {
-      player.play();
-      startTransportLoop();
-    }
+    if (autoPlay) await playSelectedSession();
   } catch (err) {
     console.error('Failed to load session:', err);
     setRecordingStatus(`Erreur de lecture : ${err.message}`, 'error');
@@ -1139,8 +1181,8 @@ async function toggleCarnetLoop(seg, btn, segments) {
 function startCarnetLoop() {
   if (carnetLoopRafId) cancelAnimationFrame(carnetLoopRafId);
   function loop() {
-    if (!carnetLoopSegment || !player || !player.isPlaying) {
-      stopCarnetLoop();
+    if (!carnetLoopSegment || !player?.isPlaying) {
+      carnetLoopRafId = null;
       return;
     }
     const cur = player.getCurrentTime();
@@ -1360,14 +1402,8 @@ function bindTransportBar() {
     if (player.isPlaying) {
       player.pause();
     } else {
-      if (player.getCurrentTime() >= player.getDuration()) {
-        player.stop();
-      }
-      await resumeAudio();
-      player.play();
+      await playSelectedSession();
     }
-    updateTransportUI();
-    if (player.isPlaying) startTransportLoop();
   });
 
   // [Claude] — 2026-10-09 — « Impossible de modifier manuellement la position de lecture »
@@ -1415,7 +1451,8 @@ function startTransportLoop() {
       // Fin de session : on repart de zéro si la boucle est armée, sinon on
       // rend la main (pause manuelle comprise).
       const duration = player?.getDuration() || 0;
-      if (transportLoopEnabled && duration > 0 && player?.getCurrentTime() >= duration) {
+      if (transportLoopEnabled && player?.state === 'stopped' && duration > 0 && player.getCurrentTime() >= duration
+          && !nowPlaying.current()?.playing) {
         player.seek(0);
         player.play();
         updateTransportUI();

@@ -103,12 +103,13 @@ export function withoutPedal(events) {
  *   onStep?: (step: number) => void,
  *   onPassing?: (after: number) => void, // accord de passage joué après l'accord `after`
  *   onEnd?: (reason: 'finished'|'stopped') => void,
+ *   onStart?: () => void,
  *   setTimer?: (fn: Function, ms: number) => any,
  *   clearTimer?: (id: any) => void,
  *   now?: () => number, // horloge en millisecondes (simulée dans les tests)
  * }} options - `show` / `hide` : allumer / éteindre une touche sans le son
  */
-export function createDemoPlayer({ send, onStep, onPassing, onEnd, setTimer = setTimeout, clearTimer = clearTimeout, now = defaultNow }) {
+export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setTimer = setTimeout, clearTimer = clearTimeout, now = defaultNow }) {
   let timers = [];
   const held = new Map(); // note → nombre d'appuis en cours
   // [Claude] — 2026-10-04 — Touches allumées sans le son (en pause) : note → force.
@@ -241,7 +242,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, setTimer = se
    * Joue la démo en cours à partir du temps `beat`. Ce qui s'est joué avant cet instant
    * donne son état : la pédale, les notes encore tenues (rejouées) et le dernier repère.
    */
-  function startFrom(beat, delayMs) {
+  function startFrom(beat, delayMs, notifyStart = false) {
     clearTimers();
     releaseAll();
     hideShown();
@@ -253,6 +254,8 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, setTimer = se
     startedAt = now() + delayMs;
     playing = true;
     paused = false;
+    if (notifyStart) onStart?.();
+    if (!playing || token !== current) return;
     const chase = () => {
       if (token !== current) return;
       if (lastStep) fire(lastStep);
@@ -309,7 +312,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, setTimer = se
    *   pédale ; rate : la vitesse (0,5 : deux fois plus lent ; de 0,25 à 2)
    * @returns {object} jeton de lecture (pour savoir si c'est toujours elle qui joue)
    */
-  function play({ events, beats }, { tempo = 72, pedal: usePedal = true, rate = 1, startDelay = START_DELAY_MS } = {}) {
+  function play({ events, beats }, { tempo = 72, pedal: usePedal = true, rate = 1, startDelay = START_DELAY_MS, position = 0, paused: startPaused } = {}) {
     stop(false);
     withPedal = usePedal !== false;
     speed = clampRate(rate);
@@ -320,7 +323,12 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, setTimer = se
     demo = { allEvents: sorted, events: withPedal ? sorted : withoutPedal(sorted), endBeat, tempo, msPerBeat: 60000 / (tempo * speed) };
     const current = {};
     token = current;
-    startFrom(0, startDelay);
+    if (startPaused) {
+      paused = true;
+      seek(position);
+    } else {
+      startFrom(position, startDelay, true);
+    }
     return current;
   }
 
@@ -342,7 +350,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, setTimer = se
   /** Reprise là où la pause a laissé la lecture. */
   function resume() {
     if (!paused || !demo) return false;
-    startFrom(pausedAt, 0);
+    startFrom(pausedAt, 0, true);
     return true;
   }
 

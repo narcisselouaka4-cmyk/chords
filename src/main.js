@@ -34,6 +34,10 @@ import { initWebMidi, getWebMidiInputs, openWebMidiInput } from './midi-fallback
 import { pickPreferredInput } from './midi-ports.js';
 import { createChordHistory } from './chord-history.js';
 import { initCopilotTab } from './pedagogie/copilot-tab.js';
+import { nowPlaying, goToPlayback } from './audio/now-playing.js';
+import { mountNowPlayingDock } from './ui/components/now-playing-dock.js';
+import { writtenGestureLabel } from './written-gesture-label.js';
+import { replayIsLinked } from './ui/components/tutorial-replay-link.js';
 import { createPlayingHighlights } from './ui/playing-highlights.js';
 
 import { createNoteGrouper, isGraceNote, chordNotesWithHeld } from './note-grouper.js';
@@ -743,13 +747,14 @@ function cachedTopNoteChoices(rootPc, quality) {
 // Rappels posés par initPracticeExercise (accord suivi, accord de passage, fin
 // de démo) ; cardExtras : notes que la démo ajoute à la carte affichée ;
 // playingPassing : rang de l'accord suivi par le passage qui sonne.
-const demoHooks = { onStep: null, onPassing: null, onEnd: null, onVisual: null, cardExtras: null, playingPassing: null };
+const demoHooks = { onStep: null, onPassing: null, onStart: null, onEnd: null, onVisual: null, cardExtras: null, playingPassing: null };
 // TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
 document.addEventListener('pedagogie-dev-note', ({ detail: { type, a, b } }) => feedDemoEvent(type, a, b));
 const demoPlayer = createDemoPlayer({
   send: feedDemoEvent,
   onStep: (step) => demoHooks.onStep?.(step),
   onPassing: (after) => demoHooks.onPassing?.(after),
+  onStart: () => demoHooks.onStart?.(),
   // La batterie s'arrête ici et non en emballant `demoHooks.onEnd` : ce champ
   // est réassigné plus tard par initPracticeExercise, qui écraserait l'emballage.
   onEnd: (reason) => { demoRhythm.end(); demoHooks.onEnd?.(reason); },
@@ -1599,11 +1604,18 @@ function renderExerciseBrief(exState) {
 // [Claude] — 2026-11-07 — #exercise-progress-quiet (l'indice « Cliquez une
 // tonalité... ») retiré sur annotation de Narcisse : simple guard désormais
 // (`quiet` peut être absent sans empêcher le reste du panneau de se rendre).
+// [Claude] — 2026-11-27 — L'accord ou le lien (« Fa · dixième majeure », « Do · octave »), une note seule avec son
+// numéro ; plus de liste de notes (Narcisse). Même règle que le titre de la carte (written-gesture-label.js).
 function writtenGestureName(chord, keyPc, minor) {
-  const reading = detectChord(chord.notes, { allowRootless: false });
-  const pcs = new Set(chord.notes.map(n => n % 12));
-  if (pcs.size >= 3 && reading && reading.symbol !== '?' && !reading.rootless) return formatChordResult(reading);
-  return chord.notes.map(n => writtenNoteLabel(n, chord, { keyPc, minor })).join(' ');
+  const label = (n) => writtenNoteLabel(n, chord, { keyPc, minor });
+  return writtenGestureLabel(chord.notes, {
+    name: (n) => String(label(n)).replace(/-?\d+$/, ''),
+    fullName: (n) => String(label(n)),
+    chord: (notes) => {
+      const reading = detectChord(notes, { allowRootless: false });
+      return reading && reading.symbol !== '?' && !reading.rootless ? formatChordResult(reading) : null;
+    },
+  });
 }
 
 let renderedPathChords = null;
@@ -1737,22 +1749,14 @@ function renderExerciseProgressPanel(exState) {
 
 // [Claude] — 2026-09-24 — « Écouter » passe par le lecteur de démo : touches
 // allumées comme au clavier, sortie MIDI vers le VST si elle est choisie.
-async function playExerciseVoicing(voicing) {
-  if (!voicing || !voicing.isPlayable) return;
-  // Réveille l'AudioContext si nécessaire avant de planifier les notes.
-  try {
-    await resumeAudio();
-  } catch (err) {
-    console.warn('[PracticeExercise] Impossible de réveiller l\'audio', err);
-    return;
-  }
+function exerciseVoicingDemo(voicing) {
   const sequence = voicingToNoteSequence(voicing, { pattern: 'block', durationMs: 1200 });
   // Tempo 60 : un temps = une seconde.
   const events = sequence.flatMap((n) => [
     { time: n.startOffsetMs / 1000, type: 'noteOn', note: n.midi, velocity: n.velocity || 0.8 },
     { time: (n.startOffsetMs + n.durationMs) / 1000, type: 'noteOff', note: n.midi },
   ]).sort((a, b) => a.time - b.time || (a.type === 'noteOff' ? -1 : 1));
-  demoPlayer.play({ events, beats: Math.max(...events.map((e) => e.time)) }, { tempo: 60 });
+  return { events, beats: Math.max(...events.map((e) => e.time)) };
 }
 
 function initPracticeExercise() {
@@ -2484,7 +2488,7 @@ function initPracticeExercise() {
   }
 
   async function selectLibraryCard(item) {
-    demoPlayer.stop();
+    stopExercisePlayback();
     if (!await ensureMovementMode()) return;
     if (item.grid) practiceExercise.setCustomGrid(item.grid.chords, { name: item.grid.name });
     else {
@@ -2891,7 +2895,7 @@ function initPracticeExercise() {
     if (source) {
       const video = getLibraryItems().find(item => item.id === source.dataset.studySource)?.provenance?.video;
       if (video && /^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(video.url)) {
-        demoPlayer.stop();
+        stopExercisePlayback();
         const url = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}&t=${Math.floor(video.excerptSeconds[0])}s`;
         if (window.electronAPI?.openExternal) window.electronAPI.openExternal(url);
         else window.open(url, '_blank', 'noopener');
@@ -2918,6 +2922,80 @@ function initPracticeExercise() {
   // demoContext : { kind: 'movement', stepBefore, passingBefore } | { kind: 'preview', previewId }
   //   | { kind: 'copilot', id, tempo } | null
   let demoContext = null;
+  let demoScore = null;
+  let demoStartRequest = null;
+  // Le piano de ces vues partage un seul ordonnanceur. Conserver la partition et la tête de lecture
+  // lorsque l'autre vue l'emprunte. Le retour au même contenu reprend sur demande explicite.
+  const suspendedDemos = new Map();
+
+  function stopExercisePlayback() {
+    if (demoStartRequest?.kind === 'exercices') demoStartRequest = null;
+    suspendedDemos.delete('exercices');
+    if (demoContext?.source === 'exercices') demoPlayer.stop();
+  }
+
+  async function prepareDemoStart(kind) {
+    const request = { kind };
+    demoStartRequest = request;
+    try {
+      await resumeAudio();
+    } catch (err) {
+      console.warn('[Lecture] Audio indisponible', err);
+    }
+    if (demoStartRequest !== request) return false;
+    demoStartRequest = null;
+    return true;
+  }
+
+  function playSharedDemo(context, score, options) {
+    const previous = demoContext;
+    if (previous && (previous.source !== context.source || previous.key !== context.key)) {
+      if (previous.source !== context.source) {
+        demoPlayer.pause();
+        suspendedDemos.set(previous.source, {
+          key: previous.key, score: demoScore, position: demoPlayer.position(),
+          pedal: demoPlayer.pedal(), rate: demoPlayer.rate(),
+        });
+      }
+      demoPlayer.stop();
+    }
+    const saved = suspendedDemos.get(context.source);
+    if (saved?.key === context.key && options.position == null) {
+      score = saved.score;
+      options = { ...options, position: saved.position, pedal: saved.pedal, rate: saved.rate };
+    }
+    suspendedDemos.delete(context.source);
+    demoContext = context;
+    demoScore = score;
+    const perBeat = 60 / context.tempo;
+    nowPlaying.registerSource({
+      id: context.source, kind: context.source === 'pedagogie-replay' ? 'pedagogie' : context.source, label: context.label,
+      title: () => context.title, isPlaying: demoPlayer.isPlaying, isPaused: demoPlayer.isPaused,
+      position: () => demoPlayer.position() * perBeat, duration: () => demoPlayer.duration() * perBeat,
+      play: () => demoPlayer.resume(), pause: () => demoPlayer.pause(), stop: () => demoPlayer.stop(),
+      seek: (seconds) => { demoPlayer.seek(seconds / perBeat); sendExampleProgress(); updateExerciseTransports(); },
+      goTo: () => goToPlayback('practice', context.view),
+    });
+    demoPlayer.play(score, options);
+  }
+
+  demoHooks.onStart = () => nowPlaying.notifyStarted(demoContext?.source);
+  const pauseDemo = demoPlayer.pause;
+  demoPlayer.pause = () => {
+    const result = pauseDemo();
+    if (result && demoContext) {
+      sendExampleProgress();
+      updateExerciseTransports();
+      nowPlaying.notifyPaused(demoContext.source);
+    }
+    return result;
+  };
+  const resumeDemo = demoPlayer.resume;
+  demoPlayer.resume = () => {
+    const result = resumeDemo();
+    if (result && demoContext) { sendExampleProgress(); updateExerciseTransports(); }
+    return result;
+  };
   const playingHighlights = createPlayingHighlights(document);
   demoHooks.onVisual = () => {
     if (demoContext?.kind === 'copilot') playingHighlights.show(demoContext.comparison, demoPlayer.position(), { pedal: demoContext.pedal });
@@ -3027,7 +3105,7 @@ function initPracticeExercise() {
     const id = resolveDemoStyle(practiceExercise.getState().progression?.movement?.style);
     variationChoices[id] = variationSelect.value === 'cycle' ? 'cycle' : Number(variationSelect.value);
     try { window.localStorage?.setItem('exercise-demo-variations', JSON.stringify(variationChoices)); } catch (_) { /* Séance seulement. */ }
-    demoPlayer.stop();
+    stopExercisePlayback();
     currentVariation = null;
     refreshDemoButtons(practiceExercise.getState());
   });
@@ -3059,7 +3137,7 @@ function initPracticeExercise() {
       } catch (e) {
         // Choix gardé pour cette séance seulement.
       }
-      demoPlayer.stop();
+      stopExercisePlayback();
       if (written) practiceExercise.setStudyPlayback(studyPlayback);
       demoStyleSelects.forEach((other) => renderDemoStyleMenu(other, other.dataset.menu === 'study'));
       // Carte (notes ajoutées par la démo) et liste (accords de passage) suivent le style.
@@ -3165,11 +3243,7 @@ function initPracticeExercise() {
 
   async function startDemo(chords, context, movementStyle, entry = null) {
     if (!chords?.length) return;
-    try {
-      await resumeAudio();
-    } catch (err) {
-      console.warn('[Démo] Audio indisponible', err);
-    }
+    if (!await prepareDemoStart('exercices')) return;
     const written = chords.every((c) => c.studyStep);
     const styleId = written ? (studyPlayback === 'plaque' ? 'plaque' : 'gospel') : resolveDemoStyle(movementStyle);
     const choice = variationChoices[styleId] ?? 'cycle';
@@ -3184,8 +3258,12 @@ function initPracticeExercise() {
     // écrites par pulsation. Les vitesses de présentation sont le nouveau 1×.
     const tempo = entryTempo(entry);
     exerciseRate = rateFor(entry);
-    demoContext = { ...context, tempo, entryId: entry?.id, pulseBeats: studyPulse(entry), steps: chords.map(c => c.studyStep).filter(Boolean) };
-    demoPlayer.play(buildDemo(chords, styleId, { variation }), { tempo, rate: exerciseRate });
+    playSharedDemo({
+      ...context, tempo, entryId: entry?.id, pulseBeats: studyPulse(entry), steps: chords.map(c => c.studyStep).filter(Boolean),
+      source: 'exercices', label: 'Exercices', title: entry?.name || 'Démo du mouvement', view: 'exercise',
+      key: `${context.kind}:${entry?.id}:${practiceExercise.getState().keyChoice}:${styleId}`,
+    }, buildDemo(chords, styleId, { variation }), { tempo, rate: exerciseRate });
+    exerciseRate = demoPlayer.rate();
     startDemoDrums(kitName, tempo, studyPulse(entry));
     updateExerciseTransports();
     previewId = context.kind === 'preview' ? context.previewId : null;
@@ -3256,6 +3334,8 @@ function initPracticeExercise() {
     if (demoRenderFrame !== null) cancelAnimationFrame(demoRenderFrame);
     demoRenderFrame = null;
     demoContext = null;
+    demoScore = null;
+    if (context) nowPlaying.unregisterSource(context.source);
     playingHighlights.clear();
     previewId = null;
     demoHooks.playingPassing = null;
@@ -3282,27 +3362,39 @@ function initPracticeExercise() {
   document.addEventListener('copilot-play-example', async (e) => {
     const { id, example } = e.detail || {};
     if (!example?.events?.length) return;
-    // Une démo en cours (ou en pause) s'arrête d'abord proprement (son contexte est rendu).
-    if (demoPlayer.isActive()) demoPlayer.stop();
-    try {
-      await resumeAudio();
-    } catch (err) {
-      console.warn('[Copilot] Audio indisponible', err);
-    }
+    const inTutorial = Boolean(e.detail.path || replayIsLinked(id) || document.querySelector('#pedagogie-copilot-panel #copilot-input'));
+    const source = inTutorial ? 'pedagogie-replay' : 'copilote';
+    if (!await prepareDemoStart(source)) return;
     const tempo = example.tempo || 60;
     // [Claude] — 2026-10-04 — Avec ou sans la pédale : le choix du pianiste (onglet Copilote).
     const pedal = e.detail.pedal !== false;
-    demoContext = { kind: 'copilot', id, tempo, comparison: example.comparison, pedal };
-    demoPlayer.play({ events: example.events, beats: example.beats }, { tempo, pedal, rate: Number(e.detail.rate) || 1 });
-    if (e.detail.paused) demoPlayer.pause();
-    if (Number.isFinite(e.detail.position)) demoPlayer.seek(e.detail.position * tempo / 60);
-    document.dispatchEvent(new CustomEvent('copilot-example-state', { detail: { id, playing: true } }));
+    const options = { tempo, pedal, rate: Number(e.detail.rate) || 1 };
+    playSharedDemo({
+      kind: 'copilot', id, key: id, tempo, comparison: example.comparison, pedal,
+      title: example.title || 'Exemple du Copilote', source, label: inTutorial ? 'Pédagogie' : 'Copilote',
+      view: inTutorial ? 'pedagogie' : 'copilot',
+    }, { events: example.events, beats: example.beats }, {
+      ...options, paused: e.detail.paused,
+      position: Number.isFinite(e.detail.position) ? e.detail.position * tempo / 60 : undefined,
+    });
+    demoContext.pedal = demoPlayer.pedal();
+    document.dispatchEvent(new CustomEvent('copilot-example-state', {
+      detail: { id, playing: true, paused: demoPlayer.isPaused(), position: demoPlayer.position() * 60 / tempo },
+    }));
     clearInterval(exampleTicker);
     exampleTicker = setInterval(sendExampleProgress, 250);
     sendExampleProgress();
   });
   document.addEventListener('copilot-stop-example', () => {
+    if (demoStartRequest && demoStartRequest.kind !== 'exercices') demoStartRequest = null;
     if (demoContext?.kind === 'copilot') demoPlayer.stop();
+    suspendedDemos.delete('copilote');
+    suspendedDemos.delete('pedagogie-replay');
+  });
+  document.addEventListener('pedagogie-playback-reset', () => {
+    if (demoStartRequest?.kind === 'pedagogie-replay') demoStartRequest = null;
+    if (demoContext?.source === 'pedagogie-replay') demoPlayer.stop();
+    suspendedDemos.delete('pedagogie-replay');
   });
   // [Claude] — 2026-10-03 — La barre de lecture de l'exemple (Narcisse : « revenir en arrière
   // manuellement quand le copilote joue, un peu comme sur un lecteur ») : pause, reprise,
@@ -3368,45 +3460,6 @@ function initPracticeExercise() {
     });
   }
 
-  // [Claude] — 2026-10-09 — La lecture en cours, dans la barre du clavier (visible de partout).
-  function initDemoDock() {
-    const dock = document.getElementById('keyboard-playing');
-    if (!dock) return;
-    const label = dock.querySelector('[data-role="label"]');
-    const pauseBtn = dock.querySelector('[data-action="pause"]');
-    const stopBtn = dock.querySelector('[data-action="stop"]');
-    // Court : la barre du clavier est déjà chargée (le nom complet est dans l'infobulle).
-    const LABELS = { copilot: ['Copilote', 'Exemple du Copilote en lecture'], movement: ['Démo', 'Démo du mouvement en lecture'], preview: ['Aperçu', 'Aperçu du mouvement en lecture'] };
-    let shown = '';
-    const refresh = () => {
-      const active = demoPlayer.isActive() && Boolean(demoContext);
-      const paused = active && demoPlayer.isPaused();
-      const key = active ? `${demoContext.kind}|${paused}` : '';
-      if (key === shown) return;
-      shown = key;
-      dock.hidden = !active;
-      if (!active) return;
-      const [short, full] = LABELS[demoContext.kind] || ['Lecture', 'Lecture en cours'];
-      label.textContent = short;
-      dock.title = full;
-      dock.classList.toggle('is-paused', paused);
-      pauseBtn.innerHTML = paused ? DEMO_PLAY_ICON : DEMO_PAUSE_ICON;
-      pauseBtn.setAttribute('aria-label', paused ? 'Reprendre la lecture' : 'Mettre la lecture en pause');
-      pauseBtn.title = paused ? 'Reprendre' : 'Pause';
-    };
-    pauseBtn.addEventListener('click', () => {
-      if (!demoPlayer.isActive()) return;
-      if (demoPlayer.isPaused()) demoPlayer.resume(); else demoPlayer.pause();
-      sendExampleProgress();
-      refresh();
-    });
-    stopBtn.addEventListener('click', () => {
-      demoPlayer.stop();
-      refresh();
-    });
-    setInterval(refresh, 250);
-  }
-
   function refreshDemoButtons(exState) {
     const btn = document.getElementById('exercise-demo-btn');
     if (!btn) return;
@@ -3462,9 +3515,12 @@ function initPracticeExercise() {
   // Toute autre action de l'utilisateur dans la vue Exercices (réglage, clic
   // sur un accord, une tonalité, une technique…) arrête la démo d'abord.
   const exercisesView = document.getElementById('practice-view-exercices');
+  const transportControls = '#exercise-demo-btn, .exercise-transport, #exercise-demo-drums, #exercise-drums-fan, '
+    + '[data-phrase-beat], [data-preview], #exercise-library';
   const interruptDemo = (e) => {
-    if (!demoPlayer.isActive() || e.target.closest('#exercise-demo-btn, .exercise-transport, #exercise-demo-drums, #exercise-drums-fan, [data-phrase-beat], [data-preview], #exercise-library')) return;
-    if (e.type === 'change' || e.target.closest('button, select, input, [data-step], [data-key-index], [role="button"]')) demoPlayer.stop();
+    if (e.target.closest(transportControls)) return;
+    if (e.type !== 'change' && !e.target.closest('button, select, input, [data-step], [data-key-index], [role="button"]')) return;
+    stopExercisePlayback();
   };
   exercisesView?.addEventListener('click', interruptDemo, true);
   exercisesView?.addEventListener('change', interruptDemo, true);
@@ -3474,10 +3530,14 @@ function initPracticeExercise() {
   // MIDI). Le clavier, l'accord et l'animation du Temps réel suivent déjà la démo (feedDemoEvent).
   // Où qu'il soit, le pianiste la met en pause ou l'arrête depuis la barre du clavier
   // (#keyboard-playing). Seul l'aperçu d'une carte s'arrête quand on ferme la bibliothèque.
-  initDemoDock();
+  // [Claude] — 2026-11-27 — « En cours de lecture » (toutes les sources, une seule à la fois) remplace l'ancien
+  // lecteur commun, qui ne connaissait que les démos du Copilote et d'Exercices.
+  mountNowPlayingDock(document.getElementById('keyboard-playing'), nowPlaying);
   if (els.exerciseLibrary && typeof MutationObserver !== 'undefined') {
     new MutationObserver(() => {
-      if (els.exerciseLibrary.hidden && demoContext?.kind === 'preview') demoPlayer.stop();
+      if (!els.exerciseLibrary.hidden) return;
+      if (demoContext?.kind === 'preview') demoPlayer.stop();
+      if (suspendedDemos.get('exercices')?.key.startsWith('preview:')) suspendedDemos.delete('exercices');
     }).observe(els.exerciseLibrary, { attributes: true, attributeFilter: ['hidden'] });
   }
 
@@ -3591,7 +3651,7 @@ function initPracticeExercise() {
   });
 
   /** Clics sur la carte et sur les voicings de la colonne de droite. */
-  function handleVoicingClick(e) {
+  async function handleVoicingClick(e) {
     if (e.target.closest('[data-action="toggle-favorite"]')) {
       exerciseFavorites = toggleFavorite(exerciseFavorites, favoriteFromTarget(practiceExercise.getState().target));
       saveFavorites(window.localStorage, exerciseFavorites);
@@ -3601,10 +3661,14 @@ function initPracticeExercise() {
     const btn = e.target.closest('[data-action="listen-exercise"]');
     if (btn) {
       const exState = practiceExercise.getState();
-      if (exState.target?.voicing) {
+      if (exState.target?.voicing?.isPlayable && await prepareDemoStart('exercices')) {
         // En Mouvement, on entend aussi ce que la démo ajoute (basse, doublure), comme affiché.
         const extras = demoHooks.cardExtras?.(exState);
-        playExerciseVoicing(extras ? { ...exState.target.voicing, leftHand: extras.lh, rightHand: extras.rh } : exState.target.voicing);
+        const voicing = extras ? { ...exState.target.voicing, leftHand: extras.lh, rightHand: extras.rh } : exState.target.voicing;
+        playSharedDemo({
+          kind: 'voicing', source: 'exercices', label: 'Exercices', view: 'exercise', tempo: 60,
+          title: 'Écouter le voicing', key: 'voicing',
+        }, exerciseVoicingDemo(voicing), { tempo: 60 });
       }
       return;
     }
