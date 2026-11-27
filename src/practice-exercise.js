@@ -18,6 +18,7 @@
 
 import { detectChord } from './chord-engine/index.js';
 import { formatPc, noteName } from './chord-engine/naming.js';
+import { writtenGestureLabel } from './written-gesture-label.js';
 import { keybedMarkup } from './ui/mini-keyboard.js';
 import movementsLibrary, { findCatalogueEntry } from './exercise-catalogue.js';
 import { getVoicingLabVoicings, isQualityOnVoicingLab, isDerivedQuality } from './voicing-engine/voicinglab-availability.js';
@@ -3283,7 +3284,7 @@ export function renderExerciseTarget(target, options = {}) {
       <button class="exercise-favorite-toggle${options.isFavorite ? ' active' : ''}" type="button" data-action="toggle-favorite" aria-pressed="${options.isFavorite ? 'true' : 'false'}" title="${options.isFavorite ? 'Retirer des favoris' : 'Ajouter ce voicing aux favoris'}">${options.isFavorite ? '★' : '☆'}</button>
       <div class="exercise-target-header">
         <div class="exercise-target-title">
-          <div class="exercise-target-name">${escapeHtml(target.studyStep?.practice === 'notes' ? cardNotes.map(noteLabel).join(' · ') : target.name)}</div>
+          <div class="exercise-target-name">${escapeHtml(target.studyStep?.practice === 'notes' ? gestureTitle(cardNotes, noteLabel) : target.name)}</div>
           ${target.studyStep?.practice === 'notes' ? `<div class="exercise-target-passing">${escapeHtml(target.studyStep.label || 'Geste écrit')} · sur ${escapeHtml(target.studyStep.harmonyName || target.name)}${target.studyStep.cellName ? ` · arpège ${escapeHtml(target.studyStep.cellName)} (sensible diminuée)` : ''}</div>` : ''}
           ${target.passing ? `<div class="exercise-target-passing">↳ Accord de passage${options.passingTo ? `, vers ${escapeHtml(options.passingTo)}` : ''}</div>` : ''}
         </div>
@@ -3643,4 +3644,21 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/**
+ * [Claude] — 2026-11-27 — Titre d'un geste écrit : l'accord ou le lien (« Fa · dixième majeure »), plus la liste des
+ * notes (Narcisse). Les notes restent épelées selon la tonalité ; le moteur d'accords est seulement lu.
+ */
+function gestureTitle(notes, noteLabel) {
+  return writtenGestureLabel(notes, {
+    name: (n) => String(noteLabel(n)).replace(/-?\d+$/, ''),
+    fullName: (n) => String(noteLabel(n)),
+    chord: (list) => {
+      const reading = detectChord(list, { allowRootless: false });
+      if (!reading || reading.symbol === '?' || reading.rootless) return null;
+      const root = formatPc(reading.rootPc, false);
+      return reading.isSlash ? `${root}${reading.symbol}/${formatPc(reading.bassPc, false)}` : `${root}${reading.symbol}`;
+    },
+  });
 }

@@ -72,7 +72,7 @@ check('Notation garde une largeur lisible même en fenêtre étroite',
 check('Plus de compteur « 1 note, 2 notes »', !html.includes('keyboard-note-count') && !read('src/ui/refonte/astra-shell.js').includes('keyboard-note-count'));
 check('Le clavier virtuel sonne par défaut (Silencieux décoché)', /state\.silentMode = false;\s*els\.silentMode\.checked = false;/.test(main));
 check('Plus de chiffre au centre de la roue', !/center\.textContent = active\.size/.test(live));
-check('Bouton icône ouvrir/masquer ; caractéristiques VISIBLES par défaut', live.includes('hidden ? READOUTS_ICON_OPEN : READOUTS_ICON_CLOSE') && /id="live-readouts-toggle"[^>]*aria-label="Masquer les caractéristiques/.test(html) && !/id="live-readouts" hidden/.test(html) && live.includes('let hidden = false;'));
+check('Bouton icône ouvrir/masquer ; caractéristiques VISIBLES par défaut', live.includes("list.classList.toggle('is-collapsed', hidden)") && live.includes('list.inert = hidden') && /id="live-readouts-toggle"[^>]*aria-label="Masquer les caractéristiques/.test(html) && !/id="live-readouts" hidden/.test(html) && live.includes('let hidden = false;'));
 check('Plus de lecture d\'accord sur la barre du clavier dans le Temps réel', read('src/ui/refonte/astra-keyboard.css').includes("[data-training-view='realtime']") && read('src/ui/refonte/astra-keyboard.css').includes('.vk-readout { display: none; }'));
 check('PC → MIDI et Silencieux sont à droite de la barre du clavier (avec le bouton de repli)', /class="vk-group vk-right">\s*<!--[\s\S]*?class="vk-switches"/.test(html));
 check('La clé API a quitté l\'en-tête ; elle s\'ouvre depuis Réglages',

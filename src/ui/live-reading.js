@@ -388,22 +388,24 @@ export function initLiveReading() {
 // par la version d'avant ne doit pas écraser ce défaut.
 export const READOUTS_HIDDEN_KEY = 'pjc.live.readoutsHidden.v3';
 
-const READOUTS_ICON = (chevron) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/>
-  <path d="M15 4v16"/><path d="${chevron}"/></svg>`;
-const READOUTS_ICON_CLOSE = READOUTS_ICON('m8 10 2 2-2 2');
-const READOUTS_ICON_OPEN = READOUTS_ICON('m10 10-2 2 2 2');
+// Une seule icône : panneau + chevron ; le chevron pivote (CSS) selon l'état, au lieu de changer d'image.
+const READOUTS_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/>
+  <path d="M15 4v16"/><path class="live-readouts-chevron" d="m8 10 2 2-2 2"/></svg>`;
 
 function bindReadoutsToggle() {
   const button = byId('live-readouts-toggle');
   const list = byId('live-readouts');
   if (!button || !list) return;
+  // [Claude] — 2026-11-27 — Narcisse : une animation de déploiement / rétraction, et l'icône FIXE. La liste ne
+  // disparaît plus du flux (display: none faisait rétrécir la colonne centrée : l'icône descendait) ; elle se replie
+  // sur place (rideau vers le haut + fondu, CSS), garde sa place, et devient inerte pour la souris et le clavier.
+  if (!button.firstElementChild) button.innerHTML = READOUTS_ICON;
   const apply = (hidden) => {
-    list.hidden = hidden;
+    list.classList.toggle('is-collapsed', hidden);
+    list.setAttribute('aria-hidden', String(hidden));
+    list.inert = hidden;
     button.setAttribute('aria-expanded', String(!hidden));
-    // [Claude] — 2026-11-27 — Narcisse : un symbole plutôt que le mot « Afficher / Masquer ». Panneau latéral
-    // avec chevron (ouvrir / refermer) ; le libellé reste lu par les lecteurs d'écran et dans l'infobulle.
-    button.innerHTML = hidden ? READOUTS_ICON_OPEN : READOUTS_ICON_CLOSE;
     const label = hidden ? 'Afficher les caractéristiques de l\'accord' : 'Masquer les caractéristiques de l\'accord';
     button.setAttribute('aria-label', label);
     button.title = label;
@@ -412,7 +414,7 @@ function bindReadoutsToggle() {
   try { hidden = localStorage.getItem(READOUTS_HIDDEN_KEY) === '1'; } catch { /* stockage indisponible */ }
   apply(hidden);
   button.addEventListener('click', () => {
-    hidden = !list.hidden;
+    hidden = !list.classList.contains('is-collapsed');
     apply(hidden);
     try { localStorage.setItem(READOUTS_HIDDEN_KEY, hidden ? '1' : '0'); } catch { /* idem */ }
   });

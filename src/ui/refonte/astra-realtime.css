@@ -237,13 +237,18 @@
   grid-area: side;
   justify-self: end;
   align-self: center;
+  /* [Claude] — 2026-11-27 — Hauteur constante : la colonne est centrée, donc une liste plus haute (valeurs sur deux
+     lignes pendant la lecture) la faisait remonter et l'icône bougeait. La liste peut déborder vers le bas ;
+     l'icône, elle, reste toujours au même endroit (Narcisse : « l'icône doit être fixée »). */
+  height: 200px;
   width: min(100%, 280px);
   display: flex;
   flex-direction: column;
   gap: 14px;
   text-align: left;
 }
-.live-stage .live-readouts { margin: 0; display: grid; }
+.live-stage .live-readouts { margin: 0; display: grid; flex-shrink: 0; }
+.live-stage .live-side > .live-readouts-toggle { flex-shrink: 0; }
 .live-stage .live-readouts > div {
   display: flex;
   align-items: baseline;
@@ -465,3 +470,20 @@
 .live-stage .live-readouts-toggle:hover { border-color: var(--tr-accent); color: var(--tr-accent); background: var(--tr-accent-soft); }
 .live-stage .live-readouts-toggle:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 2px; }
 .live-stage .live-readouts[hidden] { display: none; }
+/* [Claude] — 2026-11-27 — Déploiement / rétraction sur place : la liste se replie vers le bouton (rideau + fondu +
+   léger glissement) en gardant sa place, si bien que l'icône ne bouge jamais. Le chevron pivote avec l'état. */
+.live-stage .live-readouts {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path .32s cubic-bezier(.2, .7, .2, 1), opacity .24s ease, transform .32s cubic-bezier(.2, .7, .2, 1);
+}
+.live-stage .live-readouts.is-collapsed {
+  clip-path: inset(0 0 100% 0);
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+.live-stage .live-readouts-chevron { transform-box: fill-box; transform-origin: center; transition: transform .32s cubic-bezier(.2, .7, .2, 1); }
+.live-stage .live-readouts-toggle[aria-expanded="false"] .live-readouts-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .live-stage .live-readouts, .live-stage .live-readouts-chevron { transition: none; }
+}
