@@ -13,7 +13,7 @@ import { createRecorder } from '../recorder/recorder.js';
 import { buildMidiFile } from '../recorder/serializer.js';
 import { createPlayer } from '../recorder/player.js';
 import { nowPlaying, goToPlayback } from '../audio/now-playing.js';
-import { playNote, releaseNote, resumeAudio } from '../audio/simple-synth.js';
+import { createSessionPlaybackAudio, resumeAudio } from '../audio/simple-synth.js';
 import { segmentSessionEvents, nameChordSegments } from '../recorder/session-analysis.js';
 import { analyzeSessionPerformance, formatPerformanceFindings } from '../recorder/session-performance.js';
 import { reviewTake, takeContextLines, takeMoment } from '../recorder/take-review.js';
@@ -39,6 +39,7 @@ import { renderFallingNotes } from './refonte/astra-falling-notes.js';
 let currentNotation = 'english';
 let recorder = null;
 let player = null;
+let playbackAudio = null;
 // Filtre actif de la bibliothèque : 'all' ou 'captures'.
 let sessionFilter = 'all';
 let currentSession = null;
@@ -126,11 +127,12 @@ export function initRecordingTab({
   // [Claude] — 2026-09-25 — Relecture par le pont de main.js (feedMidiEvent) : touches
   // allumées, accord lu, pédale rejouée, jamais réenregistré ni jugé par un exercice
   // (Narcisse : « il ne peut pas reproduire exactement mon jeu »). Sans pont
-  // (tests), le synthé directement, comme avant.
+  // (tests), le canal audio du rejeu directement.
+  playbackAudio = createSessionPlaybackAudio();
   player = createPlayer({
-    onNoteOn: (note, velocity) => (onMidiEvent ? onMidiEvent('noteOn', note, velocity) : playNote(note, velocity)),
-    onNoteOff: (note) => (onMidiEvent ? onMidiEvent('noteOff', note) : releaseNote(note)),
-    onSustain: (down) => onMidiEvent?.('sustain', Boolean(down)),
+    onNoteOn: (note, velocity) => (onMidiEvent ? onMidiEvent('noteOn', note, velocity, playbackAudio) : playbackAudio.play(note, velocity)),
+    onNoteOff: (note) => (onMidiEvent ? onMidiEvent('noteOff', note, undefined, playbackAudio) : playbackAudio.release(note)),
+    onSustain: (down) => (onMidiEvent ? onMidiEvent('sustain', down, undefined, playbackAudio) : playbackAudio.sustain(down)),
     onPitchWheel: () => {},
     onModWheel: () => {},
     onStateChange: (state) => {
@@ -167,6 +169,7 @@ function registerSessionPlayback() {
     isPlaying: () => player.isPlaying, isPaused: () => player.isPaused,
     position: player.getCurrentTime, duration: player.getDuration,
     play: playSelectedSession, pause: player.pause, stop: player.stop,
+    getVolume: playbackAudio.getVolume, setVolume: playbackAudio.setVolume,
     seek: (time) => { player.seek(time); updateTransportUI(); },
     goTo: () => goToPlayback('practice', 'midi-sessions'),
   });
@@ -1452,7 +1455,7 @@ function startTransportLoop() {
       // rend la main (pause manuelle comprise).
       const duration = player?.getDuration() || 0;
       if (transportLoopEnabled && player?.state === 'stopped' && duration > 0 && player.getCurrentTime() >= duration
-          && !nowPlaying.current()?.playing) {
+          && (nowPlaying.isSimultaneous() || !nowPlaying.list().some((entry) => entry.playing))) {
         player.seek(0);
         player.play();
         updateTransportUI();

@@ -549,7 +549,7 @@ function dropGraceNotes() {
   return dropped;
 }
 
-function handleNoteOn(note, velocity = 0.8, virtual = false, audible = true) {
+function handleNoteOn(note, velocity = 0.8, virtual = false, audible = true, playSound = playVirtualNote) {
   if (!isPlayableMidi(note)) {
     console.warn('[Main] noteOn MIDI invalide ignorée:', note);
     return;
@@ -570,7 +570,7 @@ function handleNoteOn(note, velocity = 0.8, virtual = false, audible = true) {
     state.suggestionNotes.clear();
   }
   const safeVelocity = Number.isFinite(velocity) && velocity >= 0 && velocity <= 1 ? velocity : 0.8;
-  if (audible && !state.silentMode) playVirtualNote(transposed, safeVelocity);
+  if (audible && !state.silentMode) playSound(transposed, safeVelocity);
   state.activeNotes.set(transposed, safeVelocity);
   if (!state.isPlayback) liveAttackVersion += 1;
   state.keyTimes.set(transposed, { note: transposed, onTime: performance.now(), keyOffTime: null });
@@ -602,7 +602,7 @@ function handleNoteOn(note, velocity = 0.8, virtual = false, audible = true) {
 }
 
 // [Claude] — 2026-07-03 — Gestion des grace notes : une note relâchée est retirée du groupement temporel sauf si la pédale de sustain est active.
-function handleNoteOff(note, virtual = false, audible = true) {
+function handleNoteOff(note, virtual = false, audible = true, releaseSound = releaseVirtualNote) {
   if (!isPlayableMidi(note)) {
     console.warn('[Main] noteOff MIDI invalide ignorée:', note);
     return;
@@ -612,7 +612,7 @@ function handleNoteOff(note, virtual = false, audible = true) {
     console.warn('[Main] noteOff transposée invalide ignorée:', transposed);
     return;
   }
-  if (audible) releaseVirtualNote(transposed);
+  if (audible) releaseSound(transposed);
   // [Refonte 03/09] — Voir handleNoteOn : même pont vers Sessions MIDI, jamais
   // pendant une relecture, note brute.
   if (!state.isPlayback) {
@@ -646,11 +646,11 @@ function handleNoteOff(note, virtual = false, audible = true) {
   if (shown !== null) feedDemoEvent('show', transposed, shown);
 }
 
-function handleSustain(value) {
+function handleSustain(value, sustainSound = setSustain) {
   state.sustain = value;
   // [Claude] — 2026-09-05 — Le synthé connaît maintenant la pédale : les notes
   // relâchées pédale enfoncée continuent de sonner et s'éteignent à la remontée.
-  setSustain(value);
+  sustainSound(value);
   if (hasLiveMidiSubscribers()) publishLiveSustain(value, 0);
   if (!state.isPlayback) {
     feedRecorderSustain(value);
@@ -691,13 +691,13 @@ function handleModWheel(value) {
 // 2026-07-03) mais rien ne le positionnait jusqu'ici faute de relecture
 // raccordée ; handleNoteOn le consultait déjà pour ne pas effacer les notes
 // de suggestion pendant une relecture.
-function feedMidiEvent(type, a, b) {
+function feedMidiEvent(type, a, b, playbackAudio) {
   state.isPlayback = true;
   try {
     switch (type) {
-      case 'noteOn': handleNoteOn(a, b, true, true); break;
-      case 'noteOff': handleNoteOff(a, true, true); break;
-      case 'sustain': handleSustain(a); break;
+      case 'noteOn': handleNoteOn(a, b, true, true, playbackAudio.play); break;
+      case 'noteOff': handleNoteOff(a, true, true, playbackAudio.release); break;
+      case 'sustain': handleSustain(a, playbackAudio.sustain); break;
       case 'pitchWheel': handlePitchWheel(a); break;
       case 'modWheel': handleModWheel(a); break;
       default: console.warn('[Main] feedMidiEvent : type inconnu', type);
@@ -2968,6 +2968,7 @@ function initPracticeExercise() {
     demoContext = context;
     demoScore = score;
     const perBeat = 60 / context.tempo;
+    // Le piano intégré partagé, le VST et la batterie n'ont pas de réglage de volume commun à la démo.
     nowPlaying.registerSource({
       id: context.source, kind: context.source === 'pedagogie-replay' ? 'pedagogie' : context.source, label: context.label,
       title: () => context.title, isPlaying: demoPlayer.isPlaying, isPaused: demoPlayer.isPaused,

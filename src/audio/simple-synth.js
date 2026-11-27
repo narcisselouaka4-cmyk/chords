@@ -24,7 +24,6 @@ export function getAudioLatency() {
     sampleRate: audioCtx.sampleRate,
   };
 }
-const activeOscillators = new Map();
 let synthMode = 'piano';
 let pitchBend = 0;
 let modulation = 0;
@@ -36,7 +35,7 @@ function expressionValue(value, min) {
 /** Pitch bend normalisé MIDI : ±2 demi-tons sur le son interne. */
 export function setPitchBend(value) {
   pitchBend = expressionValue(value, -1);
-  for (const nodes of activeOscillators.values()) {
+  for (const nodes of keyboardVoices.active.values()) {
     for (const { param, base } of nodes.expressionTargets) {
       param.setTargetAtTime(base + pitchBend * 200, audioCtx.currentTime, 0.01);
     }
@@ -46,7 +45,7 @@ export function setPitchBend(value) {
 /** CC1 : profondeur du vibrato (5 Hz, jusqu'à 30 cents) sur le son interne. */
 export function setModulation(value) {
   modulation = expressionValue(value, 0);
-  for (const nodes of activeOscillators.values()) {
+  for (const nodes of keyboardVoices.active.values()) {
     nodes.vibratoDepth.gain.setTargetAtTime(modulation * 30, audioCtx.currentTime, 0.01);
   }
 }
@@ -73,6 +72,21 @@ function attachExpression(nodes) {
 // Toutes les notes passent par ce gain. Il ne va plus droit à la sortie : il
 // traverse d'abord l'ambiance ci-dessous (voir programOut).
 const synthOutput = audioCtx.createGain();
+const keyboardVoices = { output: synthOutput, active: new Map(), released: new Set(), sustainDown: false };
+
+/** Isole le gain, les notes et la pédale du rejeu dans le contexte audio existant. */
+export function createSessionPlaybackAudio() {
+  const output = audioCtx.createGain();
+  output.connect(synthOutput);
+  const voices = { output, active: new Map(), released: new Set(), sustainDown: false };
+  return {
+    play: (note, velocity) => playVoice(voices, note, velocity),
+    release: (note) => releaseVoice(voices, note),
+    sustain: (down) => sustainVoices(voices, down),
+    getVolume: () => output.gain.value,
+    setVolume: (volume) => { output.gain.value = volume; },
+  };
+}
 
 /**
  * [Claude] — 2026-11-04 — Ambiance de la pièce.
@@ -297,7 +311,7 @@ function nearestSampleFor(midi) {
  * par playbackRate (au plus une tierce mineure — l'écart de timbre reste
  * inaudible). Retourne null si aucun échantillon n'est chargé.
  */
-function playSampledPianoNote(midi, velocity) {
+function playSampledPianoNote(midi, velocity, output) {
   const sampleNote = nearestSampleFor(midi);
   if (sampleNote === null) return null;
 
@@ -317,7 +331,7 @@ function playSampledPianoNote(midi, velocity) {
   gain.gain.linearRampToValueAtTime(peak, now + 0.004);
 
   source.connect(gain);
-  gain.connect(synthOutput);
+  gain.connect(output);
   source.start(now);
 
   return {
@@ -363,7 +377,7 @@ function partialFrequency(freq, n, inharmonicB) {
   return freq * n * Math.sqrt(1 + inharmonicB * n * n);
 }
 
-function playPianoNote(midi, velocity) {
+function playPianoNote(midi, velocity, output) {
   const freq = midiToFrequency(midi);
   const now = audioCtx.currentTime;
 
@@ -388,7 +402,7 @@ function playPianoNote(midi, velocity) {
   filter.frequency.exponentialRampToValueAtTime(settleHz, now + 0.35);
 
   masterGain.connect(filter);
-  filter.connect(synthOutput);
+  filter.connect(output);
 
   const oscillators = [];
   const gains = [];
@@ -453,7 +467,7 @@ function playPianoNote(midi, velocity) {
 // tient longuement, surtout dans les graves. Décroissance par registre et
 // index FM qui s'apaise au fil de la note (le « tine » mordant de l'attaque
 // laisse place au corps).
-function playRhodesNote(midi, velocity) {
+function playRhodesNote(midi, velocity, output) {
   const freq = midiToFrequency(midi);
   const now = audioCtx.currentTime;
 
@@ -471,7 +485,7 @@ function playRhodesNote(midi, velocity) {
   filter.Q.value = 0.4;
 
   masterGain.connect(filter);
-  filter.connect(synthOutput);
+  filter.connect(output);
 
   // FM: carrier + modulator. L'index FM s'affaisse avec le temps : la
   // brillance métallique de l'attaque cède la place au son de « toilettte »
@@ -545,6 +559,10 @@ function playRhodesNote(midi, velocity) {
 }
 
 export function playNote(midi, velocity = 0.8) {
+  playVoice(keyboardVoices, midi, velocity);
+}
+
+function playVoice(voices, midi, velocity = 0.8) {
   if (!isValidMidiNote(midi)) {
     console.warn('[simple-synth] Note MIDI invalide ignorée:', midi);
     return;
@@ -556,12 +574,12 @@ export function playNote(midi, velocity = 0.8) {
 
   resumeAudio();
 
-  if (activeOscillators.has(midi)) {
+  if (voices.active.has(midi)) {
     // Re-frappe d'une note encore tenue (y compris maintenue par la pédale) :
     // l'ancienne voix s'éteint vite, la nouvelle la remplace.
-    stopOscillators(activeOscillators.get(midi), 0.05);
-    activeOscillators.delete(midi);
-    releasedWithSustain.delete(midi);
+    stopOscillators(voices.active.get(midi), 0.05);
+    voices.active.delete(midi);
+    voices.released.delete(midi);
   }
 
   let nodes = null;
@@ -570,19 +588,19 @@ export function playNote(midi, velocity = 0.8) {
     // chargement (la TOUTE première note d'une session peut retomber sur le
     // moteur synthétique le temps du décodage — un seul frais de départ).
     if (pianoSampleBuffers.size > 0) {
-      nodes = playSampledPianoNote(midi, vel);
+      nodes = playSampledPianoNote(midi, vel, voices.output);
     } else {
       ensurePianoSamples();
     }
   }
   if (nodes === null) {
     nodes = synthMode === 'rhodes'
-      ? playRhodesNote(midi, vel)
-      : playPianoNote(midi, vel);
+      ? playRhodesNote(midi, vel, voices.output)
+      : playPianoNote(midi, vel, voices.output);
   }
 
   attachExpression(nodes);
-  activeOscillators.set(midi, nodes);
+  voices.active.set(midi, nodes);
 }
 
 // Pédale sustain du synthé : une note relâchée pédale enfoncée continue de
@@ -590,31 +608,30 @@ export function playNote(midi, velocity = 0.8) {
 // main.js connaissait déjà l'état de la pédale pour l'affichage — il lui
 // manquait de le demander au son. `releaseNote` consulte ce drapeau : rien ne
 // change pour les appelants.
-let sustainDown = false;
 
 /**
  * Fait remonter la pédale sustain dans le synthé.
  * @param {boolean} value - true = pédale enfoncée
  */
 export function setSustain(value) {
-  sustainDown = value === true;
-  if (!sustainDown) {
-    // Remontée de pédale : toutes les notes maintenues s'éteignent ensemble,
-    // comme les étouffoirs qui retombent d'un coup sur les cordes.
-    for (const [midi, nodes] of activeOscillators) {
-      if (releasedWithSustain.has(midi)) {
-        // Remontée de pédale : un peu plus douce que 0,22 s, pour que les
-        // étouffoirs ne coupent pas la résonance d'un coup sec.
-        stopOscillators(nodes, 0.34);
-        activeOscillators.delete(midi);
-        releasedWithSustain.delete(midi);
-      }
-    }
-  }
+  sustainVoices(keyboardVoices, value);
 }
 
-// Notes physiquement relâchées mais maintenues par la pédale.
-const releasedWithSustain = new Set();
+function sustainVoices(voices, value) {
+  voices.sustainDown = value === true;
+  if (!voices.sustainDown) {
+    // Remontée de pédale : toutes les notes maintenues s'éteignent ensemble,
+    // comme les étouffoirs qui retombent d'un coup sur les cordes.
+    for (const midi of voices.released) {
+      // Remontée de pédale : un peu plus douce que 0,22 s, pour que les
+      // étouffoirs ne coupent pas la résonance d'un coup sec.
+      const nodes = voices.active.get(midi);
+      if (nodes) stopOscillators(nodes, 0.34);
+      voices.active.delete(midi);
+    }
+    voices.released.clear();
+  }
+}
 
 // [Claude] — 2026-11-04 — Extinction d'une note relâchée. 0,18 s était plus
 // court qu'un étouffoir de piano : deux accords qui se suivent ne se touchaient
@@ -654,14 +671,18 @@ function stopOscillators({ oscillators, gains, masterGain, filter }, releaseSec 
 }
 
 export function releaseNote(midi) {
+  releaseVoice(keyboardVoices, midi);
+}
+
+function releaseVoice(voices, midi) {
   if (!isValidMidiNote(midi)) return;
-  if (!activeOscillators.has(midi)) return;
-  if (sustainDown) {
+  if (!voices.active.has(midi)) return;
+  if (voices.sustainDown) {
     // Pédale enfoncée : la note continue de résonner, mais se souvient qu'elle
     // est relâchée — la remontée de pédale l'éteindra.
-    releasedWithSustain.add(midi);
+    voices.released.add(midi);
     return;
   }
-  stopOscillators(activeOscillators.get(midi));
-  activeOscillators.delete(midi);
+  stopOscillators(voices.active.get(midi));
+  voices.active.delete(midi);
 }

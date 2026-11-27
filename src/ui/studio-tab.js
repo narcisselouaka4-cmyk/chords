@@ -12,7 +12,7 @@ import {
   renameTrack,
 } from '../recorder/studio-storage.js';
 import { importToLibrary } from './media-library.js';
-import { createStemMixer, dbToGain } from '../audio/stem-mixer.js';
+import { createStemMixer, dbToGain, gainToDb } from '../audio/stem-mixer.js';
 import { separateStems, cancelSeparation, getStems, STEMS } from '../audio/stem-separator.js';
 import { createPitchShifter } from '../audio/pitch-shifter.js';
 import { getAudioContext, connectOutput as connectSynthOutput } from '../audio/simple-synth.js';
@@ -95,7 +95,7 @@ let studioAudioCtx = null;
 let studioDestination = null;
 let mediaElementSource = null;
 let pitchShifterNode = null;
-let pitchGainNode = null;       // relicat de l'ancien graphe MediaElementSource (conservé pour compatibilité volume)
+let studioVolumeDb = 0;
 
 // Lecteurs audio/vidéo de l'Étape 1 (avant séparation en stems).
 let masterPlayer = null;        // lecteur AudioBuffer natif (fichier WAV décodé)
@@ -367,14 +367,8 @@ function bindPlayer() {
 
   els.volume?.addEventListener('input', () => {
     if (isLoadingTrack) return;
-    const db = Number(els.volume.value);
-    const masterLabel = document.getElementById('studio-volume-label');
-    if (masterLabel) masterLabel.textContent = formatDb(db);
-    if (pitchGainNode) {
-      const now = studioAudioCtx?.currentTime || 0;
-      pitchGainNode.gain.setTargetAtTime(dbToGain(db), now, 0.05);
-    }
-    mixer?.setMasterVolume(db);
+    setStudioVolume(Number(els.volume.value));
+    nowPlaying.notifyVolumeChanged('studio');
   });
 
   function onTransposeChanged() {
@@ -947,6 +941,18 @@ function getStudioDuration() {
   return getEffectiveDuration();
 }
 
+function setStudioVolume(db) {
+  studioVolumeDb = db;
+  if (els.volume) els.volume.value = String(db);
+  const masterLabel = document.getElementById('studio-volume-label');
+  if (masterLabel) masterLabel.textContent = formatDb(Math.round(db));
+
+  const gain = dbToGain(db);
+  studioDestination?.gain.setTargetAtTime(gain, studioAudioCtx.currentTime, 0.05);
+  mixer?.setMasterVolume(db);
+  if (html5Audio) html5Audio.volume = Math.min(1, gain);
+}
+
 function registerStudioPlayback() {
   nowPlaying.registerSource({
     id: 'studio', kind: 'studio', label: 'Studio',
@@ -954,6 +960,8 @@ function registerStudioPlayback() {
     isPlaying: () => isPlaying, isPaused: () => studioPaused,
     position: getStudioCurrentTime, duration: getStudioDuration,
     play, pause, stop: () => { pause(); stop(); }, seek, goTo: () => goToPlayback('studio'),
+    getVolume: () => Math.min(1, dbToGain(studioVolumeDb)),
+    setVolume: (volume) => setStudioVolume(Math.max(-60, gainToDb(volume))),
   });
 }
 
@@ -1785,6 +1793,8 @@ function ensureStudioAudioContext() {
   // nécessite que toutes les MediaStreamTracks proveniennent du même contexte.
   studioAudioCtx = mixer?.getAudioContext?.() || getAudioContext() || new (window.AudioContext || window.webkitAudioContext)();
   studioDestination = studioAudioCtx.createGain();
+  // Le volume choisi (réglage du Studio ou lecteur « En cours ») s'applique aussi à une sortie recréée.
+  studioDestination.gain.value = dbToGain(studioVolumeDb);
   studioDestination.connect(studioAudioCtx.destination);
   return studioAudioCtx;
 }
@@ -1909,12 +1919,6 @@ function createMasterPlayer(audioCtx, destination, buffer) {
     }
   }
 
-  function setVolume(db) {
-    if (gainNode) {
-      gainNode.gain.setTargetAtTime(dbToGain(db), audioCtx.currentTime, 0.05);
-    }
-  }
-
   return {
     play,
     pause,
@@ -1923,7 +1927,6 @@ function createMasterPlayer(audioCtx, destination, buffer) {
     getCurrentTime,
     getDuration: () => duration,
     setPitch,
-    setVolume,
   };
 }
 
@@ -2158,8 +2161,6 @@ async function createMediaPlayer(originalBlobUrl, wavPath, wavBytes, isVideo, op
     masterAudioBuffer = await decodeMasterAudio(decodePath);
     if (isValidAudioBuffer(masterAudioBuffer)) {
       masterPlayer = createMasterPlayer(studioAudioCtx, studioDestination, masterAudioBuffer);
-      const db = Number(els.volume?.value) || 0;
-      masterPlayer.setVolume(db);
     } else {
       console.error('[Studio] decoded audio buffer is invalid:', masterAudioBuffer);
       masterAudioBuffer = null;
@@ -3007,7 +3008,7 @@ async function startStudioPlayback(attempt) {
   } else if (html5Audio) {
     // Le seek HTML5 audio est asynchrone : on attend explicitement avant de lancer play().
     const audio = html5Audio;
-    audio.volume = dbToGain(Number(els.volume?.value) || 0);
+    audio.volume = Math.min(1, dbToGain(studioVolumeDb));
     await seekHtml5Audio(audio, resumeTime);
     if (playAttempt !== attempt) return;
     try { await audio.play(); }
@@ -3115,6 +3116,7 @@ async function refreshStems() {
   if (hasStems) {
     storeOriginalStems(blobUrls, stemPaths);
     await mixer.loadStems(stemPaths);
+    mixer.setMasterVolume(studioVolumeDb);
     updateExportButtons();
     if (transpose !== 0) mixer.setDetune(transpose);
     // Si la région était déjà confirmée, on passe automatiquement à l'étape 3
@@ -3291,7 +3293,7 @@ async function exportMixWav() {
   if (!target) return;
   await withExportBusy(document.getElementById('studio-export-wav-btn'), 'Export en cours…', async () => {
     try {
-      const masterDb = Number(els.volume?.value) || 0;
+      const masterDb = studioVolumeDb;
       let sources;
       let duration;
       if (mixer?.hasStems?.()) {
@@ -3302,7 +3304,7 @@ async function exportMixWav() {
       } else if (masterAudioBuffer) {
         const start = regionEnd !== null ? regionStart : 0;
         const end = regionEnd !== null ? regionEnd : masterAudioBuffer.duration;
-        sources = [{ buffer: masterAudioBuffer, gain: 10 ** (masterDb / 20), offset: start }];
+        sources = [{ buffer: masterAudioBuffer, gain: dbToGain(masterDb), offset: start }];
         duration = Math.max(0.1, end - start);
       } else {
         throw new Error('aucun son chargé');
