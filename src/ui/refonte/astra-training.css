@@ -1218,3 +1218,5 @@
 /* [Claude] — 2026-10-13 — Angle « Cascade » : pas de légende (la vélocité n'y est pas en hauteur). */
 .tr-roll-stage[data-view="fall"] .tr-roll-caption { display: none; }
 .tr-falling-notes { cursor: default; }
+/* [Claude] — 2026-11-27 — Cascade : un fond uni selon le thème, rien d'autre (Narcisse) — ni traits, ni halo coloré. */
+.tr-roll-stage:has(.tr-falling-notes) { background: none; }

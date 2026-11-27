@@ -195,14 +195,8 @@ export function renderFallingNotes(host, options) {
     const lineY = Math.max(40, h - 3);
     canvas.setAttribute('aria-label', `Notes qui tombent vers le clavier. ${notes.length} notes.`);
 
-    // [Claude] — 2026-11-27 — Fond uniforme, comme Synthesia (Narcisse : les couloirs des noires et des blanches
-    // n'avaient pas la même couleur). Plus de fond sur les touches noires ; un seul fin séparateur, identique,
-    // devant chaque do et chaque fa (là où deux blanches se touchent sans noire), pour se repérer.
-    ctx.lineWidth = 1;
-    ctx.fillStyle = css(palette.grid, 0.28);
-    for (const [midi, k] of keys) {
-      if (!k.black && (midi % 12 === 0 || midi % 12 === 5)) ctx.fillRect(Math.round(k.x), 0, 1, lineY);
-    }
+    // [Claude] — 2026-11-27 — Narcisse : « je ne veux rien voir du tout, juste un fond selon le thème ». Aucun couloir,
+    // aucun trait : seules les notes sont dessinées sur le fond du thème.
 
     // Notes : touches blanches d'abord, noires par-dessus (elles chevauchent la blanche voisine)
     hits = [];
