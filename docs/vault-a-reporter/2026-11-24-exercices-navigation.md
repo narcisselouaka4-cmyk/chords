@@ -35,3 +35,15 @@ retiré ; Pédagogie : badge « Lu à l'image + son » et menu « ⋮ » natif r
 « Pédale » à témoin lumineux ; Temps réel : bouton icône. Vérifié en captures isolées (1920, sombre/clair) et
 parcours Pédagogie 11/11. **Reste** : lecteur global « en cours de lecture » entre onglets (proposition à
 valider), harmonisation des lecteurs des cartes du Copilote, du Studio et d'Analyse.
+
+## 27/11/2026 (suite) — lecteur global, gestes, Temps réel
+
+- `e904b76` : « En cours de lecture » dans la barre du clavier, une seule lecture à la fois (choix de Narcisse).
+  Registre `src/audio/now-playing.js` (Codex) pour Studio, Analyse, Pédagogie (vidéo, rejeu lié, superposition
+  temporaire), Copilote, Exercices, Sessions ; lecteur visuel `components/now-playing-dock.{js,css}` (Claude).
+  Crochets minimes dans le Studio (moteur et synchro inchangés). Parcours Electron isolé de Codex : pause entre
+  sources, rejeu lié, superposition. **Non vérifié** : écoute réelle, MIDI physique, vrai fichier Studio.
+- `035d306` : gestes écrits en accords ou liens (`src/written-gesture-label.js`, « Fa · dixième majeure »,
+  « Do · octave », note seule « Fa3 ») ; Temps réel : déploiement / rétraction animés, icône fixe (mesurée :
+  même position et même taille dans les deux états, y compris pendant une lecture).
+- Reste : harmoniser les lecteurs des cartes du Copilote, du Studio et d'Analyse avec le nouveau langage.
