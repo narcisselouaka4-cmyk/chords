@@ -24,3 +24,14 @@ Rapport détaillé de Codex : `docs/qa/2026-11-24-exercices-navigation.md`.
   tuto ?
 - Échec préexistant : `practice-exercise.test.js` 561/562 (C6 shell), identique avant la tâche.
 - Pédale automatique « fidèle » au jeu : mise de côté par Narcisse (bonus).
+
+## 27/11/2026 — Design des lecteurs (fait par Claude, à la demande de Narcisse)
+
+`534dd79`. Narcisse veut des lecteurs « professionnels, comme YouTube / Deezer / Spotify » et le design fait par
+Claude plutôt que Codex. Mini-lecteur commun des Exercices (`components/exercise-transport.js`) ; bug de la
+Bibliothèque (la barre de la carte affichée suivait la démo d'une autre carte) corrigé ; barre de Sessions MIDI
+remplie (une surcharge de thème cachait le remplissage) ; cascade uniforme façon Synthesia, message d'accueil
+retiré ; Pédagogie : badge « Lu à l'image + son » et menu « ⋮ » natif retirés, interrupteurs « Vidéo » /
+« Pédale » à témoin lumineux ; Temps réel : bouton icône. Vérifié en captures isolées (1920, sombre/clair) et
+parcours Pédagogie 11/11. **Reste** : lecteur global « en cours de lecture » entre onglets (proposition à
+valider), harmonisation des lecteurs des cartes du Copilote, du Studio et d'Analyse.
