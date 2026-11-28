@@ -1916,14 +1916,13 @@
             </div>
           </div>
 
-          <!-- [Claude] — 2026-10-13 — Clavier et MIDI : ce qui était sous le clavier virtuel (ports
-               d'entrée et de sortie, couleur des notes, état) et la tolérance. Mêmes id= qu'avant :
-               main.js n'a rien à changer. -->
+          <!-- [Claude] — 2026-10-13 — Clavier et MIDI : ce qui était sous le clavier virtuel
+               (ports d'entrée et de sortie, couleur des notes et état). -->
           <div class="settings-section" id="settings-midi">
             <button type="button" class="ai-key-toggle settings-section-toggle" id="settings-midi-toggle" aria-expanded="false" aria-controls="settings-midi-panel">
               <span class="settings-toggle-text">
                 <span class="settings-toggle-label">Clavier et MIDI</span>
-                <span class="settings-toggle-desc">Ports d'entrée et de sortie, tolérance de jeu</span>
+                <span class="settings-toggle-desc">Ports d'entrée et de sortie</span>
               </span>
               <svg class="ai-key-toggle-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </button>
@@ -1945,23 +1944,6 @@
                       <option value="">Piano intégré</option>
                     </select>
                   </div>
-                </div>
-                <div class="settings-row">
-                  <label for="tolerance">Tolérance (ms)</label>
-                  <div class="settings-control">
-                    <input type="number" id="tolerance" value="200" min="50" max="500" step="10" />
-                  </div>
-                </div>
-                <!-- [Claude] — 2026-11-04 — Retard entre la touche et le son. Narcisse a dû
-                     découvrir lui-même, en changeant la sortie audio de son PC, qu'il y avait
-                     un écart : l'application ne le mesurait nulle part. Elle le dit maintenant. -->
-                <div class="settings-row">
-                  <label for="audio-latency-value">Retard du son</label>
-                  <div class="settings-control">
-                    <output id="audio-latency-value" class="settings-readout">mesure…</output>
-                    <button type="button" id="audio-latency-refresh" title="Remesurer le retard entre la touche et le son" aria-label="Remesurer le retard du son">↻</button>
-                  </div>
-                  <small class="settings-note" id="audio-latency-note">Délai entre l'appui sur une touche et le son du piano intégré.</small>
                 </div>
               </div>
               <div class="settings-virtual-keyboard" id="settings-virtual-keyboard">

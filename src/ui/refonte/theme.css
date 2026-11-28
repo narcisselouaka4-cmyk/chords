@@ -1005,12 +1005,7 @@
 }
 .settings-virtual-keyboard .settings-control input[type='text']:focus-visible { outline: 2px solid var(--r-accent, var(--accent)); outline-offset: 2px; }
 .settings-control input[type='color'] { width: 36px; height: 24px; padding: 0; border: 1px solid var(--r-border-strong, var(--panel-border)); border-radius: 5px; background: transparent; cursor: pointer; }
-.settings-control #midi-refresh,
-.settings-control #audio-latency-refresh { width: 28px; height: 28px; flex: none; border-radius: 6px; border: 1px solid var(--r-border-strong, var(--panel-border)); background: transparent; color: inherit; cursor: pointer; }
-/* [Claude] — 2026-11-04 — Retard du son : un chiffre, lisible d'un coup d'œil,
-   qui vire au rouge au-delà du seuil où le décalage s'entend au jeu. */
-.settings-readout { flex: 1; min-width: 0; padding: 9px 12px; font-size: 0.82rem; font-variant-numeric: tabular-nums; border-radius: var(--r-radius-btn, 8px); border: 1px solid var(--r-border-strong, var(--panel-border)); background: var(--r-surface-chip, transparent); color: inherit; }
-.settings-readout.is-warning { border-color: var(--r-error, #e47575); color: var(--r-error, #e47575); }
+.settings-control #midi-refresh { width: 28px; height: 28px; flex: none; border-radius: 6px; border: 1px solid var(--r-border-strong, var(--panel-border)); background: transparent; color: inherit; cursor: pointer; }
 
 /* [Claude] — 2026-11-04 — Métronome global de l'en-tête.
    Refait après un premier jet trop brut (Narcisse : « améliore le design UX,

@@ -11,7 +11,7 @@ const field = (value = '') => ({
 });
 const els = Object.fromEntries([
   'noteStart', 'noteEnd', 'notation', 'colorNote', 'transposeInput',
-  'silentMode', 'pcKeyboardMidi', 'toleranceInput', 'spelling',
+  'silentMode', 'pcKeyboardMidi', 'spelling',
 ].map(name => [name, field()]));
 const state = { noteStart: 'C0', noteEnd: 'C9', notation: 'english', transpose: 0, colorNote: '#2563eb' };
 let refreshes = 0;

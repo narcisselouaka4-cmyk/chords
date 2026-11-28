@@ -42,8 +42,13 @@ const inSettings = (id) => {
 };
 
 check('Plus de pied de page', !html.includes('<footer class="app-footer">'));
-check('Ports MIDI d\'entrée et de sortie, tolérance, état : dans Réglages',
-  ['midi-select', 'midi-output-select', 'tolerance', 'status-bar', 'midi-refresh'].every(inSettings));
+check('Ports MIDI d\'entrée et de sortie et état : dans Réglages, sans tolérance ni retard du son',
+  ['midi-select', 'midi-output-select', 'status-bar', 'midi-refresh'].every(inSettings)
+  && !html.includes('id="tolerance"')
+  && !html.includes('id="audio-latency-value"')
+  && !html.includes('id="audio-latency-refresh"')
+  && !html.includes('id="audio-latency-note"')
+  && !html.includes('tolérance de jeu'));
 check('« Couleur fondamentale » supprimée (champ et code)', !html.includes('color-tonic') && !main.includes("getElementById('color-tonic')") && !main.includes('els.colorTonic'));
 check('La tolérance a quitté la barre du clavier', !/vk-toolbar[\s\S]*?id="tolerance"[\s\S]*?vk-status/.test(html));
 // [Claude] — 2026-11-13 — Notation, Début et Fin ont quitté la barre du clavier pour Réglages →
