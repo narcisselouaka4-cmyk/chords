@@ -72,6 +72,14 @@ export function createExerciseTransport({ onRate, onToggle, onSeek, onBack, onFo
   root.querySelector('[data-stop]').addEventListener('click', () => current.active && onStop());
   root.querySelector('[data-now-toggle]').addEventListener('click', () => onToggle());
   root.querySelector('[data-now-stop]').addEventListener('click', () => onStop());
+  // [Claude] — 2026-11-28 — La poignée ne se fige que pendant que la souris la TIENT. Avant, un clic laissait le focus
+  // sur la barre et la poignée restait figée (Narcisse : la poignée à mi-chemin, le remplissage aux trois quarts).
+  let holding = false;
+  range.addEventListener('pointerdown', () => { holding = true; });
+  const release = () => { holding = false; };
+  range.addEventListener('pointerup', release);
+  range.addEventListener('pointercancel', release);
+  range.addEventListener('change', release);
   // En pause, chercher montre les notes sans les jouer, comme dans le Copilote.
   range.addEventListener('input', () => {
     if (!current.active) return;
@@ -93,8 +101,10 @@ export function createExerciseTransport({ onRate, onToggle, onSeek, onBack, onFo
     for (const button of root.querySelectorAll('[data-back], [data-forward], [data-stop]')) button.disabled = !active;
     range.disabled = !active;
     range.max = String(duration || 1);
-    if (document.activeElement !== range) range.value = String(active ? at : 0);
-    setFill(active ? at : 0, duration || 1);
+    if (!holding) {
+      range.value = String(active ? at : 0);
+      setFill(active ? at : 0, duration || 1);
+    }
     root.querySelector('[data-elapsed]').textContent = clockText(beatsToSeconds(active ? at : 0, tempo, rate));
     root.querySelector('[data-total]').textContent = active && duration ? clockText(beatsToSeconds(duration, tempo, rate)) : '–:––';
     const bar = Math.floor((active ? at : 0) / 4) + 1;
