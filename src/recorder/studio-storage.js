@@ -130,10 +130,13 @@ export async function findTrackByName(displayName, excludeTrackId = null) {
 export async function ensureStudioDir() {
   const files = getElectronFiles();
   if (!files) return null;
-  const homeDir = await files.homeDir();
-  const dir = `${homeDir}/${STUDIO_DIR_NAME}`;
+  const dir = await studioDirPath(files);
   await files.ensureDir(dir);
   return dir;
+}
+
+async function studioDirPath(files) {
+  return `${await files.homeDir()}/${STUDIO_DIR_NAME}`;
 }
 
 export async function createTrackDir(trackId) {
@@ -146,10 +149,10 @@ export async function createTrackDir(trackId) {
   return dir;
 }
 
-export async function listTracks() {
+export async function listTracks({ readOnly = false } = {}) {
   const files = getElectronFiles();
   if (!files) return [];
-  const studioDir = await ensureStudioDir();
+  const studioDir = readOnly ? await studioDirPath(files) : await ensureStudioDir();
   const entries = await files.readDir(studioDir);
   const tracks = [];
   for (const entry of entries) {

@@ -315,5 +315,12 @@ export function createTutorialMemory(files, home) {
     });
   }
 
-  return { dir, readIndex, updateCard, saveAnalysis, loadAnalysis, analysisPath, forget };
+  /** Relevé déjà rattaché à un contenu, utilisable même après déplacement de la vidéo. */
+  async function loadAnalysisByKey(key) {
+    if (!/^(?:media:[a-f0-9]{64}|youtube:[\w-]{11})$/.test(key || '')) return null;
+    const saved = await readJson(analysisPath('', key));
+    return saved?.mediaKey === key ? unpackAnalysis(saved) : null;
+  }
+
+  return { dir, readIndex, updateCard, saveAnalysis, loadAnalysis, loadAnalysisByKey, analysisPath, forget };
 }

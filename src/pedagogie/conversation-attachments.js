@@ -43,13 +43,16 @@ export function addAttachment(history, attachment) {
   return [...attachments, record];
 }
 
-function attachmentPatch({ ref, title, status, progress, error }) {
+function attachmentPatch({ ref, title, status, progress, error, step, keyboard }) {
   return {
     ...(attachmentKey({ ref }) ? { ref } : {}),
     ...(typeof title === 'string' ? { title } : {}),
     ...(statuses.includes(status) ? { status } : {}),
     ...(Number.isFinite(progress) ? { progress: Math.max(0, Math.min(1, progress)) } : {}),
     ...(typeof error === 'string' || error === null ? { error } : {}),
+    ...(typeof step === 'string' ? { step } : {}),
+    ...(typeof keyboard?.readable === 'boolean' && typeof keyboard.kind === 'string'
+      ? { keyboard: { readable: keyboard.readable, kind: keyboard.kind, reason: keyboard.reason ?? null } } : {}),
   };
 }
 

@@ -282,6 +282,16 @@ export function createTutorialJobs({
 
 export const { enqueueTutorial, jobOf, subscribe, cancel, activeJob, pendingJobForPath } = createTutorialJobs();
 
+/** Recherche locale seule, y compris la migration, pour rattacher une vidéo déjà lue. */
+export async function findAnalyzedTutorial(path) {
+  const api = globalThis.window?.electronAPI;
+  const memory = await getTutorialMemory(api);
+  if (!memory) return null;
+  const media = await identifyPath(api, memory, path);
+  const saved = await loadReading(api, memory, media);
+  return saved ? { key: media.key, title: media.title, path, keyboard: resultFromMemory(saved).keyboard } : null;
+}
+
 /** Catalogue des relevés encore valides, du plus récent au plus ancien. */
 export async function listAnalyzedTutorials() {
   const api = globalThis.window?.electronAPI;
