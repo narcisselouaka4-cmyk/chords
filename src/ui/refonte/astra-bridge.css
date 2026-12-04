@@ -2441,31 +2441,61 @@
 :is(#practice-view-copilot, #pedagogie-copilot-panel) .copilot-chord-table tr:last-child > * { border-bottom: 0; }
 :is(#practice-view-copilot, #pedagogie-copilot-panel) .copilot-chord-table tr > :last-child { border-right: 0; }
 
+/* [Claude] — 2026-12-04 — Mémoire du Copilote : un champ libre et des réglages à cliquer (deux colonnes). */
 #practice-view-copilot .copilot-memory-dialog {
   box-sizing: border-box;
   margin: auto;
-  overflow-y: auto;
-  width: min(560px, calc(100vw - 32px));
-  max-height: min(680px, calc(100vh - 48px));
-  padding: 22px;
+  width: min(980px, calc(100vw - 32px));
+  max-height: min(760px, calc(100vh - 48px));
+  padding: 0;
   border: 1px solid var(--tr-border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--tr-surface);
   color: var(--tr-text);
-  font: 13px/1.6 var(--tr-sans, sans-serif);
+  font: 13px/1.55 var(--tr-sans, sans-serif);
+  overflow: hidden;
 }
-#practice-view-copilot .copilot-memory-dialog::backdrop { background: rgb(0 0 0 / .4); }
-#practice-view-copilot .copilot-memory-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+#practice-view-copilot .copilot-memory-dialog[open] { display: flex; flex-direction: column; }
+#practice-view-copilot .copilot-memory-dialog::backdrop { background: rgb(0 0 0 / .45); }
+#practice-view-copilot .copilot-memory-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 24px 16px; border-bottom: 1px solid var(--tr-border); }
 #practice-view-copilot .copilot-memory-dialog h2 { margin: 0; font-size: 19px; }
-#practice-view-copilot .copilot-memory-dialog h3 { margin: 22px 0 6px; font-size: 14px; }
-#practice-view-copilot .copilot-memory-dialog p { margin: 8px 0; }
-#practice-view-copilot .copilot-memory-entry { border-top: 1px solid var(--tr-border); padding: 12px 0; }
-#practice-view-copilot .copilot-memory-dialog textarea { box-sizing: border-box; width: 100%; padding: 9px; border: 1px solid var(--tr-border); border-radius: 6px; background: var(--tr-inset); color: var(--tr-text); font: inherit; resize: vertical; }
-#practice-view-copilot .copilot-memory-entry-actions { display: flex; gap: 8px; margin-top: 7px; }
-/* [Claude] — 2026-11-11 — Provenance d'un souvenir (automatique ou ajouté, date, phrase d'origine) et souvenirs remplacés. */
-#practice-view-copilot .copilot-memory-provenance { margin: 0 0 6px; color: var(--tr-muted); font-size: 12px; line-height: 1.4; }
-#practice-view-copilot .copilot-memory-superseded { border-top: 1px solid var(--tr-border); padding: 10px 0; color: var(--tr-muted); font-size: 12px; }
-#practice-view-copilot .copilot-memory-superseded summary { cursor: pointer; color: var(--tr-text); }
+#practice-view-copilot .copilot-memory-lead { margin: 4px 0 0; color: var(--tr-muted); font-size: 12.5px; }
+#practice-view-copilot :is(.copilot-memory-close, .copilot-memory-forget) { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--tr-muted); cursor: pointer; }
+#practice-view-copilot :is(.copilot-memory-close, .copilot-memory-forget):hover { border-color: var(--tr-border); background: var(--tr-raised); color: var(--tr-text); }
+#practice-view-copilot .copilot-memory-forget { width: 28px; height: 28px; }
+#practice-view-copilot .copilot-memory-body { display: flex; flex-wrap: wrap; gap: 28px; flex: 1 1 auto; min-height: 0; padding: 20px 24px; overflow-y: auto; }
+#practice-view-copilot .copilot-memory-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#practice-view-copilot .copilot-memory-writing { flex: 999 1 420px; }
+#practice-view-copilot .copilot-memory-prefs { flex: 1 1 340px; padding-left: 28px; border-left: 1px solid var(--tr-border); }
+#practice-view-copilot .copilot-memory-label { color: var(--tr-text); font-size: 13px; font-weight: 600; }
+#practice-view-copilot .copilot-memory-hint { margin: 0; color: var(--tr-muted); font-size: 12.5px; line-height: 1.5; }
+#practice-view-copilot .copilot-memory-text { box-sizing: border-box; width: 100%; min-height: 170px; padding: 11px 13px; border: 1px solid var(--tr-border); border-radius: 10px; background: var(--tr-inset); color: var(--tr-text); font: 13.5px/1.6 var(--tr-sans, sans-serif); resize: vertical; }
+#practice-view-copilot .copilot-memory-text:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 1px; }
+#practice-view-copilot .copilot-memory-count { align-self: flex-end; color: var(--tr-muted); font: 11px var(--tr-mono, monospace); }
+#practice-view-copilot .copilot-memory-dialog h3 { margin: 0; font-size: 13px; }
+#practice-view-copilot .copilot-memory-auto-head { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+#practice-view-copilot .copilot-memory-switch { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; color: var(--tr-secondary); font-size: 12.5px; cursor: pointer; }
+#practice-view-copilot .copilot-memory-switch input { accent-color: var(--tr-accent); width: 16px; height: 16px; margin: 0; }
+#practice-view-copilot .copilot-memory-auto { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+#practice-view-copilot .copilot-memory-entry { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border: 1px solid var(--tr-border); border-radius: 9px; background: var(--tr-inset); }
+#practice-view-copilot .copilot-memory-entry > span { flex: 1 1 auto; min-width: 0; }
+#practice-view-copilot .copilot-memory-empty { color: var(--tr-muted); font-size: 12.5px; }
+#practice-view-copilot .copilot-memory-overline { color: var(--tr-muted); font: 600 10.5px var(--tr-mono, monospace) !important; letter-spacing: .08em; text-transform: uppercase; }
+#practice-view-copilot .copilot-memory-row { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+#practice-view-copilot .copilot-memory-segment { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--tr-border); border-radius: 9px; background: var(--tr-inset); }
+#practice-view-copilot .copilot-memory-choice { flex: 1 1 0; min-height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--tr-secondary); font: 500 12.5px var(--tr-sans, sans-serif); cursor: pointer; }
+#practice-view-copilot .copilot-memory-choice[aria-pressed="true"] { border-color: var(--tr-border); background: var(--tr-raised); color: var(--tr-text); box-shadow: inset 0 -2px 0 var(--tr-accent); }
+#practice-view-copilot .copilot-memory-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+#practice-view-copilot .copilot-memory-tag { min-height: 30px; padding: 0 11px; border: 1px solid var(--tr-border); border-radius: 999px; background: var(--tr-inset); color: var(--tr-secondary); font: 500 12.5px var(--tr-sans, sans-serif); cursor: pointer; }
+#practice-view-copilot .copilot-memory-tag[aria-pressed="true"] { border-color: var(--tr-accent); background: var(--tr-accent-soft); color: var(--tr-text); }
+#practice-view-copilot :is(.copilot-memory-choice, .copilot-memory-tag):focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 1px; }
+#practice-view-copilot :is(.copilot-memory-choice, .copilot-memory-tag):disabled { opacity: .6; cursor: progress; }
+#practice-view-copilot .copilot-memory-foot { display: flex; align-items: center; gap: 12px; padding: 12px 24px; border-top: 1px solid var(--tr-border); }
+#practice-view-copilot .copilot-memory-status { flex: 1 1 auto; margin: 0; color: var(--tr-muted); font-size: 12.5px; }
+#practice-view-copilot .copilot-memory-status.is-error { color: var(--tr-red, #e17878); }
+@media (max-width: 720px) {
+  #practice-view-copilot .copilot-memory-prefs { padding-left: 0; border-left: 0; }
+}
 /* [Claude] — 2026-11-11 — « Partition » sous une prise, une proposition ou un exemple. Le papier
    reste clair dans les deux thèmes : la gravure (VexFlow) trace en noir. */
 .copilot-score { margin-top: 8px; border: 1px solid var(--tr-border); border-radius: 10px; background: var(--tr-inset); }
@@ -2494,8 +2524,6 @@
 .copilot-memory-notice button { flex: 0 0 auto; padding: 3px 9px; border: 1px solid var(--tr-border); border-radius: 7px; background: var(--tr-surface); color: var(--tr-text); font: inherit; cursor: pointer; }
 .copilot-memory-notice button:hover { background: var(--tr-raised); }
 .copilot-memory-notice.is-undone { color: var(--tr-muted); }
-#practice-view-copilot .copilot-memory-add { margin-top: 16px; }
-#practice-view-copilot .copilot-memory-add button { margin-top: 8px; }
 /* [Claude] — 2026-10-03 — La barre de lecture de l'exemple qui joue (Narcisse : « revenir en
    arrière manuellement quand le copilote joue, un peu comme sur un lecteur ») : Pause /
    Reprendre, « ⟲ 5 s », le curseur avec les moments où le prof parle, la phrase pendant

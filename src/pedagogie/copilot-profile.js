@@ -6,11 +6,11 @@ export const PROFILE_TEXT_LIMIT = 2000;
 export const AUTO_MEMORY_LIMIT = 20;
 export const PROFILE_CHOICES = {
   level: { debutant: 'Débutant', intermediaire: 'Intermédiaire', avance: 'Avancé' },
-  styles: { gospel: 'Gospel', worship: 'Worship', jazz: 'Jazz', 'rnb-soul': 'R&B / soul', pop: 'Pop', blues: 'Blues', latin: 'Latin', classique: 'Classique' },
-  notation: { latin: 'Do Ré Mi', anglais: 'C D E', degres: 'Degrés (1 – 4 – 5)' },
+  styles: { gospel: 'Gospel', worship: 'Worship', jazz: 'Jazz', 'rnb-soul': 'R&B / Soul', pop: 'Pop', blues: 'Blues', latin: 'Musique latine', classique: 'Classique' },
+  notation: { latin: 'Latin', anglais: 'Anglais', degres: 'Degrés' },
   length: { courte: 'Courte', normale: 'Normale', detaillee: 'Détaillée' },
   tone: { direct: 'Direct', pedagogue: 'Pédagogue', encourageant: 'Encourageant' },
-  language: { fr: 'Français', en: 'Anglais' },
+  language: { fr: 'Français', en: 'English' },
 };
 
 const defaultProfile = () => ({
