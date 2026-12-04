@@ -12,7 +12,8 @@
 // lit/écrit une structure JSON stable.
 
 import { getUserDataDir } from './tutorial-library.js';
-import {buildConversationMemory,MEMORY_FILE} from './copilot-memory.js';
+import { buildConversationMemory } from './copilot-memory.js';
+import { MEMORY_FILE, PROFILE_FILE } from './copilot-profile.js';
 import { attachmentsOf, AUTONOMOUS_KEY } from './conversation-attachments.js';
 
 export const STORAGE_VERSION = 2;
@@ -227,7 +228,7 @@ export async function listAllConversations() {
     const conversations = [];
     for (const entry of entries || []) {
       // Le dossier contient aussi les souvenirs et leurs copies de sûreté : ce ne sont pas des conversations.
-      if (!entry.name?.endsWith('.json') || entry.name === MEMORY_FILE || entry.name.startsWith('memories')) continue;
+      if (!entry.name?.endsWith('.json') || entry.name === PROFILE_FILE || entry.name === MEMORY_FILE || entry.name.startsWith('memories')) continue;
       const filePath = `${dir}/${entry.name}`;
       let updatedAt = null;
       let preview = '';

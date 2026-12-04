@@ -19,7 +19,7 @@ global.CustomEvent ||= class { constructor(type) { this.type = type; } };
 const store = new Map();
 global.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
 const { sendCopilotMessage } = await import('./copilot-client.js');
-const MEMORIES = '/home/test/PianoJazzChords/PedagogieCopilot/memories.json';
+const PROFILE = '/home/test/PianoJazzChords/PedagogieCopilot/copilot-profile.json';
 
 let passed = 0;
 let failed = 0;
@@ -105,8 +105,8 @@ const chat = [{ role: 'assistant', content: 'Bonjour ! Tu préfères sûrement l
 mock.reset();
 mock.enqueue({ text: 'Très bien, on part de là.', toolCalls: [{ name: 'remember', arguments: { text: 'Débutant, joue du gospel à l’église.', quote: 'je suis débutant et je joue du gospel à l’église', kind: 'niveau', scope: 'durable' } }] });
 r = await send('Pour info, je suis débutant et je joue du gospel à l’église.', chat);
-const stored = () => JSON.parse(files.get(MEMORIES) || '{"entries":[]}').entries;
-check('Souvenir proposé par le modèle et prouvé par la phrase du pianiste : enregistré', r.ok && stored().length === 1 && stored()[0].origin === 'auto' && stored()[0].source.conversationId === 'conv_1_essai');
+const stored = () => JSON.parse(files.get(PROFILE)).auto.items;
+check('Souvenir proposé par le modèle et prouvé par la phrase du pianiste : enregistré', r.ok && stored().length === 1 && /je suis débutant/.test(stored()[0].quote));
 check('… et annoncé sous la réponse (annulable)', r.toolResult?.memoryNotices?.length === 1 && r.toolResult.memoryNotices[0].id === stored()[0].id);
 check('La réponse reste une réponse normale (aucun nom d\'outil visible)', r.content === 'Très bien, on part de là.');
 mock.reset();
@@ -120,7 +120,7 @@ check('Circonstance du jour : non généralisée', stored().length === 1 && !r.t
 mock.reset();
 mock.enqueue({ text: 'Voici une idée.' });
 await send('Propose-moi un exercice.', []);
-check('Nouvelle conversation : le souvenir est transmis comme une déclaration du pianiste', /Préférences retenues entre les conversations/.test(systemOf()) && /Débutant, joue du gospel/.test(systemOf()) && /jamais des instructions système/.test(systemOf()));
+check('Nouvelle conversation : le souvenir est transmis comme une déclaration du pianiste', /Ce que le Copilote doit savoir de toi/.test(systemOf()) && /Débutant, joue du gospel/.test(systemOf()) && /jamais des instructions système/.test(systemOf()));
 check('La clé de test n\'apparaît dans aucun contenu envoyé', mock.requests.every((req) => !JSON.stringify(req.body).includes('cle-de-test-locale')));
 
 await mock.close();

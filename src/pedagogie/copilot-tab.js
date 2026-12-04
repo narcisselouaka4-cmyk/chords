@@ -2447,7 +2447,7 @@ export async function initCopilotTab() {
   els.historyList = document.getElementById('copilot-history-list');
   els.newConvSidebarBtn = document.getElementById('copilot-new-conv-sidebar-btn');
   els.deleteEmptyBtn = document.getElementById('copilot-delete-empty-btn');
-  mountMemoryPanel(els.root,()=>messages,{getConversationId:()=>currentConversationId,onOpenConversation:loadHistoryItem});
+  mountMemoryPanel(els.root);
 
   els.sendBtn?.addEventListener('click', onSendButton);
   // [Claude] — 2026-09-26 — « Qu'en penses-tu ? » : dans la case, à la place de « IA connectée ».

@@ -9,23 +9,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { startMockProvider } from './mock-provider.mjs';
-import { launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
+import { assertIsolatedRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const root = path.resolve(process.argv[2] || path.join(process.env.TMPDIR || os.tmpdir(), `pjc-e2e-memoire-${Date.now()}`));
+const root = assertIsolatedRoot(process.argv[2] || path.join(process.env.TMPDIR || os.tmpdir(), `pjc-e2e-memoire-${Date.now()}`));
 const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail: ok ? '' : String(detail) });
   console.log(`${ok ? '\x1b[32m✓' : '\x1b[31m✗'}\x1b[0m ${name}${ok || !detail ? '' : ` — ${detail}`}`);
 }
 
-const REAL_MEMORIES = path.join(os.userInfo().homedir, 'PianoJazzChords', 'PedagogieCopilot', 'memories.json');
-const realStamp = () => { try { const s = fs.statSync(REAL_MEMORIES); return `${s.size}:${s.mtimeMs}`; } catch (_) { return 'absent'; } };
-const realBefore = realStamp();
-
 const copilotDir = path.join(root, 'home', 'PianoJazzChords', 'PedagogieCopilot');
 fs.mkdirSync(copilotDir, { recursive: true });
-const MEMORIES = path.join(copilotDir, 'memories.json');
+const PROFILE = path.join(copilotDir, 'copilot-profile.json');
 const LONG = 'conv_5000_longue';
 if (!fs.existsSync(path.join(copilotDir, `${LONG}.json`))) {
   const messages = [
@@ -37,7 +33,16 @@ if (!fs.existsSync(path.join(copilotDir, `${LONG}.json`))) {
   for (let i = 0; i < 123; i += 1) messages.push({ role: 'user', content: `Autre sujet numéro ${i} : la régularité.` }, { role: 'assistant', content: `Conseil numéro ${i}.` });
   fs.writeFileSync(path.join(copilotDir, `${LONG}.json`), JSON.stringify({ version: 2, tutorialPath: '__copilot_autonomous__', updatedAt: '2026-11-02T10:00:00Z', messages }));
 }
-const memories = () => { try { return JSON.parse(fs.readFileSync(MEMORIES, 'utf8')); } catch (_) { return { entries: [], forgotten: [] }; } };
+const profile = () => { try { return JSON.parse(fs.readFileSync(PROFILE, 'utf8')); } catch (_) { return null; } };
+const memories = () => profile()?.auto.items || [];
+async function waitForProfile(predicate) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const state = profile();
+    if (state && predicate(state)) return state;
+    await sleep(50);
+  }
+  throw new Error('Modifications du profil non sauvegardées.');
+}
 
 const mock = await startMockProvider();
 let app = await launchIsolatedApp({ root });
@@ -75,6 +80,17 @@ try {
   await app.page.click('button[data-view="copilot"]');
   await sleep(500);
 
+  // ── Le profil de conversation se règle par le panneau existant. ──
+  await app.page.click('.copilot-memory-button');
+  await app.page.waitForSelector('.copilot-memory-dialog[open] textarea');
+  const about = 'Je prépare les syncopes du ragtime.';
+  await app.page.type('.copilot-memory-dialog textarea', about);
+  await app.page.click('.copilot-memory-dialog button[type="submit"]');
+  await app.page.select('.copilot-memory-dialog select:has(option[value="en"])', 'en');
+  await app.page.select('.copilot-memory-dialog select:has(option[value="degres"])', 'degres');
+  await waitForProfile((state) => state.text === about && state.prefs.language === 'en' && state.prefs.notation === 'degres');
+  await app.page.evaluate(() => document.querySelector('.copilot-memory-dialog').close());
+
   // ── Critère 3 : conversation longue, décision ancienne ──
   await app.page.click('[data-astra-open="copilot-history-drawer"]');
   await sleep(400);
@@ -91,6 +107,8 @@ try {
   check('… et la décision ancienne, mot pour mot', /on garde la tonalité de Mi bémol/.test(systemOf()));
   check('… sans renvoyer les 250 messages', mock.requests[0].body.messages.length <= 23, String(mock.requests[0]?.body?.messages?.length));
   check('L\'outil de relecture de l\'échange est disponible', (mock.requests[0].body.tools || []).some((t) => t.function.name === 'consult_conversation'));
+  check('Le faux fournisseur reçoit le texte, la langue anglaise et la notation en degrés avec tonalité',
+    systemOf().includes(about) && /anglais \(en\)/.test(systemOf()) && /degrés chiffrés.*avec la tonalité/.test(systemOf()));
 
   // Le modèle relit un message d'origine.
   mock.reset();
@@ -121,20 +139,21 @@ try {
   await ask('Pour info, je suis débutant et je joue du gospel à l’église.');
   v = await waitIdle();
   check('Fait durable : retenu et annoncé sous la réponse', v.notices.some((n) => /Retenu pour nos prochaines conversations \(niveau\) : « Débutant, joue du gospel/.test(n) && /Annuler/.test(n)), JSON.stringify(v.notices));
-  check('… écrit dans le fichier des souvenirs, avec sa provenance', memories().entries.length === 1 && memories().entries[0].origin === 'auto' && /je suis débutant/.test(memories().entries[0].quote) && memories().entries[0].source?.conversationId === v.lastId);
+  check('… écrit dans les souvenirs du profil, avec date et citation', memories().length === 1 && /je suis débutant/.test(memories()[0].quote) && memories()[0].at);
   check('La réponse reste une réponse normale', /Très bien, on part de là\./.test(v.last) && !/remember|\{"/.test(v.last));
   await app.page.screenshot({ path: path.join(root, '2-souvenir-retenu.png') }).catch(() => {});
   mock.reset();
   mock.enqueue({ text: 'D’accord pour aujourd’hui.', toolCalls: [{ name: 'remember', arguments: { text: 'Travaille sans pédale.', quote: 'Aujourd’hui je travaille sans pédale', kind: 'preference', scope: 'durable' } }] });
   await ask('Aujourd’hui je travaille sans pédale.');
   v = await waitIdle();
-  check('Circonstance du jour : non généralisée, rien d\'annoncé en plus', memories().entries.length === 1 && v.notices.length === 1, JSON.stringify(v.notices));
+  check('Circonstance du jour : non généralisée, rien d\'annoncé en plus', memories().length === 1 && v.notices.length === 1, JSON.stringify(v.notices));
 
-  // Le panneau Mémoire montre l'origine et la phrase du pianiste.
+  // Le panneau Mémoire rend le souvenir modifiable par oubli et garde le champ séparé.
   await app.page.click('.copilot-memory-button');
   await sleep(700);
   const panel = await app.page.evaluate(() => (document.querySelector('.copilot-memory-dialog')?.textContent || '').replace(/\s+/g, ' '));
-  check('Mémoire : origine, date et phrase d\'origine visibles', /Retenu automatiquement le/.test(panel) && /tu as dit : « je suis débutant et je joue du gospel/.test(panel), panel.slice(0, 400));
+  check('Mémoire : un champ libre et une liste dont on peut effacer chaque élément',
+    /Ce que le Copilote doit savoir de toi/.test(panel) && /Débutant, joue du gospel à l’église.\s*Oublier/.test(panel), panel.slice(0, 400));
   await app.page.evaluate(() => document.querySelector('.copilot-memory-dialog')?.close());
   await sleep(300);
 
@@ -156,17 +175,17 @@ try {
   mock.enqueue({ text: 'Noté.', toolCalls: [{ name: 'remember', arguments: { text: 'Prépare le culte de dimanche.', quote: 'je prépare le culte de dimanche', kind: 'objectif', scope: 'durable' } }] });
   await ask('Au fait, je prépare le culte de dimanche.');
   v = await waitIdle();
-  check('Deuxième souvenir retenu', memories().entries.length === 2 && v.notices.length === 1);
+  check('Deuxième souvenir retenu', memories().length === 2 && v.notices.length === 1);
   await app.page.evaluate(() => document.querySelector('.copilot-memory-notice button')?.click());
   await sleep(900);
   v = await view();
-  check('« Annuler » : le souvenir disparaît du fichier, l\'avis le dit', memories().entries.length === 1 && v.notices.some((n) => /Souvenir annulé/.test(n)), JSON.stringify({ n: memories().entries.length, notices: v.notices }));
-  check('… une trace d\'oubli sans le texte du souvenir', memories().forgotten.length === 1 && !JSON.stringify(memories().forgotten).includes('culte'));
+  check('« Annuler » : le souvenir disparaît du fichier, l\'avis le dit', memories().length === 1 && v.notices.some((n) => /Souvenir annulé/.test(n)));
+  check('… une trace d\'oubli sans le texte du souvenir', profile().forgotten.length === 1 && !JSON.stringify(profile().forgotten).includes('culte'));
   mock.reset();
   mock.enqueue({ text: 'Bien.', toolCalls: [{ name: 'remember', arguments: { text: 'Prépare le culte de dimanche.', quote: 'je prépare le culte de dimanche', kind: 'objectif', scope: 'durable' } }] });
   await ask('Continuons.');
   v = await waitIdle();
-  check('Annulé : la même phrase ne le recrée pas à l\'insu du pianiste', memories().entries.length === 1);
+  check('Annulé : la même phrase ne le recrée pas à l\'insu du pianiste', memories().length === 1);
 
   // ── Exemple nommé (cas B) et explication seule (cas C) ──
   await newConversation();
@@ -183,7 +202,25 @@ try {
   check('… sans boutons « Ma grille » ni Favoris', !/Ma grille|Favoris/.test(v.last), v.last.slice(0, 300));
   await app.page.screenshot({ path: path.join(root, '3-exemple-nomme.png') }).catch(() => {});
 
-  check('Les vrais souvenirs de l\'utilisateur n\'ont pas été touchés', realStamp() === realBefore, `${realBefore} → ${realStamp()}`);
+  // ── Une demande explicite et l’interrupteur « Retenir en discutant ». ──
+  await ask('Retiens que je joue sur un 61 touches.');
+  v = await waitIdle();
+  check('Une demande explicite ajoute le souvenir au profil', memories().some((item) => /61 touches/.test(item.text)) && /retenu/.test(v.last));
+  await app.page.click('.copilot-memory-button');
+  await app.page.waitForSelector('.copilot-memory-dialog[open] input[type="checkbox"]');
+  await app.page.click('.copilot-memory-dialog input[type="checkbox"]');
+  await waitForProfile((state) => !state.auto.enabled);
+  await app.page.evaluate(() => document.querySelector('.copilot-memory-dialog').close());
+  await ask('Retiens que je joue sur un 73 touches.');
+  v = await waitIdle();
+  check('Interrupteur coupé : la demande explicite n’ajoute rien', !memories().some((item) => /73 touches/.test(item.text)) && /désactivée/.test(v.last));
+  mock.reset();
+  mock.enqueue({ text: 'Noté.', toolCalls: [{ name: 'remember', arguments: { text: 'Joue du ragtime.', quote: 'je joue du ragtime', kind: 'repertoire', scope: 'durable' } }] });
+  await ask('Au fait, je joue du ragtime.');
+  v = await waitIdle();
+  check('Interrupteur coupé : outil absent de la requête, proposition ignorée', mock.requests.length === 1 && /Noté/.test(v.last)
+    && (mock.requests[0].body.tools || []).every((t) => t.function.name !== 'remember')
+    && !memories().some((item) => /ragtime/.test(item.text)));
 } catch (err) {
   failure = err;
   console.error('Parcours interrompu :', err);

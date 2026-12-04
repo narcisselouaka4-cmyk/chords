@@ -9,7 +9,8 @@ import {playingHarmonyFacts} from './playing-harmony-facts.js';
 import {sessionAdjustmentAnswer} from './session-adjustments.js';
 import {personalContext,samePlayingSource,restoreConversationPlaying} from './personal-source.js';
 import {personalDemoAnswer, isPersonalExample, demoScope, onlyNamedObject} from './personal-demo.js';
-import {buildConversationMemory,conversationMemoryContext,loadPersonalMemories,personalMemoryContext,memoryCommandAnswer,rememberedMessages} from './copilot-memory.js';
+import { buildConversationMemory, conversationMemoryContext, memoryCommandAnswer } from './copilot-memory.js';
+import { loadProfile, profileForPrompt } from './copilot-profile.js';
 import {isExplanationQuestion,explicitPlaybackRequest,proposalExplanationAnswer} from './proposal-explanation.js';
 // [Claude] — 2026-09-06 — Copilot IA : client de chat avec outil clavier.
 //
@@ -105,7 +106,7 @@ Contexte fourni :
 - l'état du clavier MIDI virtuel : visible ou masqué/réduit.
 
 Règles :
-1. Réponds toujours en français, de façon claire et pédagogique.
+1. Réponds dans la langue choisie (français par défaut) et suis les réglages du pianiste pour le ton et le niveau de détail.
 2. Sur ce qui vient de l'application (grille, notes relevées, tonalité, constats d'analyse, jeu du pianiste), n'invente aucun accord ni aucune note que ses données ne soutiennent pas. Cette règle ne limite pas tes connaissances musicales générales : théorie, harmonie, styles, histoire, artistes, technique, pratique, matériel.
 3. Un exemple à écouter seulement si le pianiste le demande (« joue-moi », « fais-moi entendre », « montre-moi », « un exemple », « rejoue »). Une question d'explication (« c'est quoi… », « pourquoi… », « quelle est la progression ? ») reçoit une explication, SANS outil audio : l'application lui propose ensuite « Fais-le-moi entendre » d'un clic. Les outils audio (play_progression, play_voicing, play_lick, play_note) ne jouent RIEN pendant que tu réponds : ils ajoutent SOUS ta réponse un exemple qui démarre après elle. Quand il a demandé à entendre : rédige ton explication (courte : règle 4), appelle l'outil, et termine par une phrase qui renvoie à l'exemple (« Écoute l'exemple ci-dessous : … »). N'écris jamais « je te joue… » ou « voici la démonstration » en tête de réponse.
 4. Applique le cadre pédagogique ci-dessus à toutes les réponses, y compris les détails : raison simple, effet audible et vocabulaire accessible. Le tempo en BPM et un moment à réécouter sont autorisés ; les chiffres d'analyse interne ne le sont pas. Les modes Posé, Arpégé, Rythmé et Plaqué décrivent un placement des notes, pas une conversion de genre musical.
@@ -126,7 +127,7 @@ Règles :
 14. Si une suite est utile, appelle suggest_actions pour une ou deux questions courtes, compréhensibles, avec label = message. Aucun bouton obligatoire ; ne propose pas « Plus de détails », déjà présent dans l'application.
 15. Les champs impliedChordName, impliedRomanNumeral et impliedKey ne servent qu'avec play_note, et seulement si tu es sûr de l'accord et du degré.
 16. Écris en texte brut lisible : jamais de LaTeX ; des flèches Unicode (→) ou des tirets (—), et les notes et accords écrits directement (« Do (7e de Dm7) → Si (tierce de G7) »).
-17. Donne les notes utiles avec leur nom français, jamais leur numéro MIDI. Ajoute l'octave seulement pour distinguer deux positions ou si elle est demandée.
+17. Écris les notes et les accords selon la notation choisie. N’affiche jamais de numéro MIDI. Indique l’octave lorsqu’elle aide le pianiste.
 18. Sur le clavier de l'application, les touches que TU fais entendre s'allument en jaune, celles que le pianiste joue lui-même en bleu. Il n'y a pas d'étiquettes sur les touches : pour montrer où sont des notes, fais-les entendre (elles s'allument en jaune) et nomme-les dans ta réponse.
 19. Tutoriel : ton rôle est d'ajouter des explications au cours pour que le pianiste puisse l'appliquer à une musique actuelle (analyse de ce que joue le pianiste, pourquoi ça marche, comment le transposer ou l'adapter). Quand il demande de jouer un lick, un voicing ou un passage de la vidéo, utilise play_tutorial_passage avec les moments de la frise (jamais des notes inventées) ; transposeTo pour l'appliquer dans une autre tonalité. Dans Pédagogie IA, tu es affiché à côté de la vidéo : « ici », « à ce moment-là », « ce passage », « ce qu'il vient de faire » désignent le passage du bloc « Le moment dont parle le pianiste » ; réponds sur CE passage. Le pianiste ne joue pas tout le temps : le relevé dit quand il joue et quand il parle (« Ce que fait le pianiste », et « Dans ce passage ») ; là où il parle sans jouer, explique ce qu'il dit, avec tes mots, sans décrire d'accord ni rien rejouer (les notes et accords que le son y aurait donnés ne sont pas son jeu). Explique ce que le pianiste montre en partant des notes qu'il joue (selon le relevé disponible, qui peut être incomplet) ; la transcription de sa parole est automatique et souvent imparfaite : un indice seulement, jamais une citation (le pianiste ne la voit pas) ; dis avec tes mots ce que le pianiste veut montrer. Pour une progression donnée en degrés, les accords sont calculés par l'application dans la tonalité demandée. Ne change jamais leurs qualités en invoquant un style. L'adaptation d'une source à une autre progression est contrôlée par le moteur local avant ton appel : conserver le voicing et conserver le mouvement harmonique sont deux demandes distinctes. Si la demande est ambiguë ou incomplète, demande ce qui doit être conservé, la source et la cible. Ne propose jamais des notes de remplacement pour contourner un refus du moteur. Un relevé incomplet signifie que l'adaptation ne peut pas être vérifiée ; cela ne prouve pas qu'elle serait impossible musicalement. Explique en quelques lignes (règle 4) l'idée de ce que fait le pianiste (sa forme de main gauche, ce que tient sa main droite, ce que font ses accords de passage, de quelles notes de l'accord part son lick) et pourquoi ça marche sur la nouvelle progression ; le rôle de chaque note, main par main, seulement s'il demande plus de détails.
 20. Ton : tu es un assistant, pas un coach. Quand tu parles du jeu du pianiste, propose (« essaie… », « tu peux… », « une idée : … ») au lieu de juger ; n'écris jamais « erreur », « faute », « faux », « fausse note », « ce qui ne va pas », « tu t'es trompé » ; pas de note sur 10 ni de verdict sévère. Une tension ou une note hors de l'accord peut être voulue : propose sans l'imposer (« si c'est voulu, garde-la »).
@@ -2136,7 +2137,7 @@ export async function sendCopilotMessage(params) {
   return reply.ok && !reply.toolResult?.memoryCommand ? {...reply,content:readableTeachingText(reply.content)} : reply;
 }
 
-async function modelPlayingAnswer({message,messages,context,memory,preferences,deadline=null}){
+async function modelPlayingAnswer({message,messages,context,memory,profile,deadline=null}){
   // Revue indépendante : appelée depuis la conversation (outil harmonize_my_playing), elle garde
   // l'échéance du tour au lieu d'en prendre une neuve (un tour pouvait durer deux fois le délai).
   // [Claude] — 2026-11-12 — Conversation de Narcisse du 11/11 : « version enrichie » → délai dépassé
@@ -2153,8 +2154,10 @@ async function modelPlayingAnswer({message,messages,context,memory,preferences,d
   const follow=/autre|encore|plus loin/i.test(message);
   const previous=messages.filter(m=>samePlayingSource(m.toolResult?.originalTake,source.take));
   const exclude=follow?previous.flatMap(m=>m.toolResult?.variants||[]).map(v=>v.example?.events).filter(Boolean):[];
-  const payload=[{role:'system',content:MODEL_HARMONY_INSTRUCTIONS},
-    {role:'user',content:JSON.stringify({source:modelHarmonyData(source),memory:conversationMemoryContext(memory),recentRequests:memory.questions,preferences,request:message})}];
+  const payload = [
+    { role: 'system', content: `${MODEL_HARMONY_INSTRUCTIONS}\n\n${profileForPrompt(profile)}` },
+    { role: 'user', content: JSON.stringify({ source: modelHarmonyData(source), memory: conversationMemoryContext(memory), recentRequests: memory.questions, request: message }) },
+  ];
   let reason='';const contents=[];
   const harmonyAnswer=(realized)=>{
     const variants=realized.variants.map(v=>({...v,generation})),first=variants[0];
@@ -2229,7 +2232,8 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   }
   context = personalContext(restoreConversationPlaying(context,messages));
   const memory=buildConversationMemory(messages,{take:context?.playing?.passage,conversationId});
-  const command=await memoryCommandAnswer(message,{memory});if(command)return command;
+  const command = await memoryCommandAnswer(message, { memory, messages });
+  if (command) return command;
   if(!skipHarmonyBrief&&!review){
     const guided=harmonyBriefTurn({message,messages,context});
     if(guided?.reply)return guided.reply;
@@ -2292,8 +2296,11 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   const style = playingStyleAnswer({ message, messages, context });
   if (style) return style;
   const explained=proposalExplanationAnswer({message,memory});if(explained)return explained;
-  const remembered=await loadPersonalMemories();
-  const preferences=remembered.ok?remembered.entries.map(e=>e.text):[];
+  const { profile } = await loadProfile();
+  const preferences = [
+    ...(profile?.text.split('\n').filter((line) => !line.startsWith('Proposition de référence (')) || []),
+    ...(profile?.auto.items.map((item) => item.text) || []),
+  ].filter(Boolean);
   if(!explanation&&personalScope){
   // Un rejeu exact ne nécessite ni réponse du modèle ni génération musicale.
   const replay=myPlayingRequest(message,{session:Boolean(context?.playing?.session||context?.type==='session')});
@@ -2316,7 +2323,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   // variantes déterministes. Rejouer la prise reste une lecture exacte locale.
   if(!review&&generationMode!=='local'&&getAIConfig().apiKey&&context?.playing?.passage?.events?.length
     &&(ownMelodyChords||modelHarmonyRequest(message,{hasProposal:Boolean(memory.proposals.length)}))){
-    return modelPlayingAnswer({message,messages,context,memory,preferences});
+    return modelPlayingAnswer({message,messages,context,memory,profile});
   }
   const adjustment=sessionAdjustmentAnswer({message,context});
   if(adjustment)return adjustment;
@@ -2335,9 +2342,9 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     return Boolean(result.variants?.length || result.phraseHarmony || /Je n’ai pas trouvé (?:de proposition compatible|d’autre version)/.test(local.content || ''));
   };
   const demo = personalDemoAnswer({message, messages, context, preferences});
-  if (demo) return newLocalGeneration(demo) ? modelPlayingAnswer({message,messages,context,memory,preferences}) : demo;
+  if (demo) return newLocalGeneration(demo) ? modelPlayingAnswer({message,messages,context,memory,profile}) : demo;
   const variants = personalVariantsAnswer({ message, messages, context, preferences });
-  if (variants) return newLocalGeneration(variants) ? modelPlayingAnswer({message,messages,context,memory,preferences}) : variants;
+  if (variants) return newLocalGeneration(variants) ? modelPlayingAnswer({message,messages,context,memory,profile}) : variants;
   const personal = personalPlayingAnswer({ message, messages, context, review });
   if (personal) return personal;
   }
@@ -2413,8 +2420,11 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   // les derniers messages tels quels. Avant : vingt messages et un rappel par mots communs.
   const recall = composeConversationRecall(Array.isArray(messages) ? messages : [], message, { mode: usesCompactPrompt(config.baseUrl) ? 'compact' : 'full', currentModel: config.model });
   const consultTool = recall.stats.total > recall.stats.recent + 1;
-  const rememberTool = remembered.ok;
-  const contextText = [formatContext(context || {}, { copilotStyleId }),conversationMemoryContext(memory),recall.context,personalMemoryContext(remembered.ok?remembered.entries:[],message),rememberTool?REMEMBER_GUIDANCE:''].filter(Boolean).join('\n\n');
+  const rememberTool = Boolean(profile?.auto.enabled);
+  const contextText = [
+    profileForPrompt(profile), formatContext(context || {}, { copilotStyleId }), conversationMemoryContext(memory),
+    recall.context, rememberTool ? REMEMBER_GUIDANCE : '',
+  ].filter(Boolean).join('\n\n');
   // [Claude] — 2026-09-25 — Notes du professeur (tutoriel) : pour ses outils, pas pour le texte.
   // [Claude] — 2026-10-03 — Plus la grille et le passage regardé (apply_tutorial_passage).
   const tutorialData = context?.type === 'tutorial' && Array.isArray(context.noteEvents) && context.noteEvents.length
@@ -2565,7 +2575,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
       let wanted = '';
       try { wanted = String(JSON.parse(harmonizeCall.function.arguments || '{}').request || '').slice(0, 400); } catch (_) { wanted = ''; }
       // La phrase du pianiste reste la demande ; la reformulation du modèle la précise seulement.
-      return modelPlayingAnswer({ message: wanted && wanted !== message ? `${message}\n(Précision : ${wanted})` : message, messages, context, memory, preferences, deadline: config.copilotDeadline });
+      return modelPlayingAnswer({ message: wanted && wanted !== message ? `${message}\n(Précision : ${wanted})` : message, messages, context, memory, profile, deadline: config.copilotDeadline });
     }
     // Souvenirs proposés par le modèle : gardés de côté ; ils ne sont validés et écrits qu'au moment
     // de rendre la réponse, pour que l'avis « Retenu… » accompagne toujours l'enregistrement.
@@ -2574,7 +2584,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     // Une seule relance sans outils demande le texte, sinon échec explicite, jamais bulle vide.
     if (!hasCompletionOutput(first.choice)) {
       const suggestions = (first.choice.tool_calls || []).filter((call) => call?.function?.name === 'suggest_actions');
-      const completed = await retryWithInternalReminder(config, payloadMessages, '', 'Réponds maintenant à la dernière question en français, avec une explication concrète fondée sur le contexte fourni. Pas de liste de questions de suivi, pas d’appel d’outil : seulement la réponse au pianiste.', { includeTools: false, maxTokens: first.diagnostics?.finishReason === 'length' || first.diagnostics?.reasoningTokens > 0 ? 4800 : 1200 });
+      const completed = await retryWithInternalReminder(config, payloadMessages, '', 'Réponds maintenant à la dernière question dans la langue choisie, avec une explication concrète fondée sur le contexte fourni. Pas de liste de questions de suivi, pas d’appel d’outil : seulement la réponse au pianiste.', { includeTools: false, maxTokens: first.diagnostics?.finishReason === 'length' || first.diagnostics?.reasoningTokens > 0 ? 4800 : 1200 });
       if (!completed.ok) return completed;
       if (!String(completed.choice.content || '').trim()) return completionFailure(completed, 'text-retry');
       first = { ...completed, choice: { ...completed.choice, tool_calls: suggestions } };
@@ -3076,7 +3086,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     // pas de secret, oubli respecté) avant d'écrire quoi que ce soit.
     const memoryNotices = [];
     for (const call of activeTurn.cancelled ? [] : rememberCalls) {
-      const proposal = proposeAutoMemory(call.function.arguments, { messages: Array.isArray(messages) ? messages : [], conversationId, existing: [...remembered.entries, ...(remembered.superseded || [])], forgotten: remembered.forgotten || [] });
+      const proposal = proposeAutoMemory(call.function.arguments, { messages, forgotten: profile.forgotten });
       if (!proposal.ok) { console.log('[CopilotMemory] souvenir non retenu :', proposal.reason); continue; }
       const stored = await saveAutoMemory(proposal);
       if (stored.ok && stored.created) memoryNotices.push({ id: stored.entry.id, text: stored.entry.text, kind: stored.entry.kind });

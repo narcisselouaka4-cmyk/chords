@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {buildConversationMemory,conversationMemoryContext,loadPersonalMemories,updatePersonalMemory,memoryCommandAnswer,rememberedMessages,conversationSourceForTurn,MEMORY_FILE} from './copilot-memory.js';
+import {buildConversationMemory,conversationMemoryContext,memoryCommandAnswer,rememberedMessages,conversationSourceForTurn} from './copilot-memory.js';
+import { loadProfile, PROFILE_FILE, saveProfileText, setAutoEnabled, setPref } from './copilot-profile.js';
 import {saveHistory,loadHistory,listAllConversations} from './copilot-history.js';
 import {buildPhraseVariants} from './phrase-variants.js';
 import {sendCopilotMessage,wantsToHear,asksForExample,looksLikeDemoRequest} from './copilot-client.js';
@@ -53,14 +54,16 @@ assert.equal(buildConversationMemory([...messages,{role:'user',take:other,conten
 console.log('✓ Mémoire de conversation : plans persistés et réindexés, source intacte, question exacte après 80 messages, explication sans audio/modèle, Détails et réécoute, nouvelle prise isolée');
 
 let command=await memoryCommandAnswer('Retiens que je préfère garder ma basse.');assert.match(command.content,/retenu/);
-assert.equal((await loadPersonalMemories()).entries.length,1);
-await Promise.all([updatePersonalMemory({text:'Je préfère les explications courtes.'}),updatePersonalMemory({text:'Je préfère les résolutions douces.'})]);
-assert.equal((await loadPersonalMemories()).entries.length,3);
-await updatePersonalMemory({text:'Je préfère les explications courtes.'});assert.equal((await loadPersonalMemories()).entries.length,3);
-const id=(await loadPersonalMemories()).entries[0].id;
-await updatePersonalMemory({id,text:'Je préfère garder ma basse, sauf demande contraire.'});assert.match((await loadPersonalMemories()).entries[0].text,/sauf/);
-await memoryCommandAnswer('Retiens cette proposition comme référence.',{memory});
-const reference=(await loadPersonalMemories()).entries.at(-1);assert.equal(reference.reference.conversationId,'conv_fixture');assert.deepEqual(progression(reference.reference.variants[0].harmony),progression(variants[0].harmony));
+assert.equal((await loadProfile()).profile.auto.items.length,1);
+await Promise.all([saveProfileText('Je préfère les explications courtes.\nJe préfère les résolutions douces.'), setPref('length', 'courte')]);
+await memoryCommandAnswer('Retiens que je préfère garder ma basse.');
+assert.equal((await loadProfile()).profile.auto.items.length,1);
+const referenceAnswer = await memoryCommandAnswer('Retiens cette proposition comme référence.', { memory });
+assert.match(referenceAnswer.content, /retenue/);
+const line = (await loadProfile()).profile.text.split('\n').at(-1);
+assert.match(line, /conv_fixture/);
+const reference = JSON.parse(line.slice(line.indexOf(' : ') + 3));
+assert.deepEqual(reference[0].accords, variants[0].harmony.map((h) => [h.at, h.chord, h.notes]));
 // Ces deux assertions comparent les préférences du moteur local ; le parcours
 // cloud et sa mémoire sont couverts par test-model-harmonic-plan.js.
 const personalised=await sendCopilotMessage({generationMode:'local',message:'Fais-moi des propositions',messages:[],context:{type:'session',playing:{session:take}}});
@@ -75,14 +78,20 @@ assert(system.includes('13#11')&&system.includes('Je préfère les explications 
 assert(requests[0].messages.every(m=>Object.keys(m).every(k=>['role','content'].includes(k))));
 const fresh=await sendCopilotMessage({message:'Comment travailler mon oreille ?',messages:[],context:null});assert(fresh.ok);
 assert(!requests.at(-1).messages[0].content.includes('Mémoire vérifiable de cet échange'),'Pas de session implicite d’une autre conversation');
-assert(requests.at(-1).messages[0].content.includes('Préférences retenues entre les conversations'));
-await updatePersonalMemory({id,remove:true});assert(!(await loadPersonalMemories()).entries.some(e=>e.id===id));
-await memoryCommandAnswer('Oublie tous mes souvenirs');assert.equal((await loadPersonalMemories()).entries.length,0);
+assert(requests.at(-1).messages[0].content.includes('Ce que le Copilote doit savoir de toi'));
+assert.match((await memoryCommandAnswer('Qu’est-ce que tu sais de moi ?')).content, /garder ma basse/);
+assert.match((await memoryCommandAnswer('Oublie que je préfère garder ma basse.')).content, /oublié/);
+assert.equal((await loadProfile()).profile.auto.items.length,0);
+await setAutoEnabled(false);
+assert.match((await memoryCommandAnswer('Retiens que je joue sur un 61 touches.')).content, /désactivée/);
+await memoryCommandAnswer('Oublie tous mes souvenirs');
+assert.equal((await loadProfile()).profile.text,'');
+assert.equal((await loadProfile()).profile.prefs.length,'courte');
 assert.equal((await loadHistory('conv_fixture')).messages.length,messages.length);
-const memoryPath=`/fixture/PianoJazzChords/PedagogieCopilot/${MEMORY_FILE}`;
+const memoryPath=`/fixture/PianoJazzChords/PedagogieCopilot/${PROFILE_FILE}`;
 store.set(memoryPath,'corrompu');const failed=await memoryCommandAnswer('Retiens que je joue du gospel');assert.match(failed.content,/pas pu/);assert.equal(store.get(memoryPath),'corrompu');
 assert.equal(await memoryCommandAnswer('Je préfère ce passage.'),null,'Pas de souvenir personnel implicite');
-console.log('✓ Souvenirs personnels : commandes explicites, persistance, dédoublonnage, écritures simultanées, modification/oubli, référence exacte, contexte fournisseur, pas de fausse confirmation sur fichier corrompu');
+console.log('✓ Profil : commandes explicites, référence musicale, contexte fournisseur, désactivation et fichier illisible');
 
 const relevant=[{role:'user',content:'Je travaille le morceau Ebenezer.'},{role:'assistant',content:'Nous garderons la mélodie d’Ebenezer.'},...Array.from({length:60},(_,i)=>({role:i%2?'assistant':'user',content:`Tour ${i}`}))];
 const retrieved=rememberedMessages(relevant,'Reprenons Ebenezer.');assert(retrieved.some(m=>m.content.includes('Ebenezer')));assert(retrieved.length<=28);assert.equal(retrieved.at(-1).content,'Tour 59');

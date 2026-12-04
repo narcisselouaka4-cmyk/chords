@@ -1,62 +1,136 @@
-import {buildConversationMemory,loadPersonalMemories,updatePersonalMemory} from './copilot-memory.js';
-import {memoryProvenance} from './auto-memory.js';
+import {
+  PROFILE_CHOICES, PROFILE_TEXT_LIMIT, forgetAutoItem, loadProfile, saveProfileText, setAutoEnabled, setPref,
+} from './copilot-profile.js';
 
-const el=(tag,text='',className='')=>{const n=document.createElement(tag);n.textContent=text;if(className)n.className=className;return n;};
+function el(tag, text = '', className = '') {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
 
-/** Mémoire consultable et contrôlée par le pianiste, indépendante des conversations. */
-export function mountMemoryPanel(root,getMessages,{getConversationId = ()=>null,onOpenConversation = null} = {}) {
-  const actions=root.querySelector('.tr-heading-actions');
-  if(!actions||root.querySelector('.copilot-memory-button'))return;
-  const button=el('button','Mémoire','tr-button copilot-memory-button');button.type='button';
-  actions.insertBefore(button,actions.querySelector('#copilot-new-conv-btn'));
-  const dialog=el('dialog','','copilot-memory-dialog');dialog.setAttribute('aria-label','Mémoire du Copilot');
+const labels = {
+  level: 'Niveau', styles: 'Styles', notation: 'Noms des notes et accords',
+  length: 'Longueur des réponses', tone: 'Ton', language: 'Langue des réponses',
+};
+
+/** Profil du pianiste, indépendant de la conversation ouverte. */
+export function mountMemoryPanel(root) {
+  const actions = root.querySelector('.tr-heading-actions');
+  if (!actions || root.querySelector('.copilot-memory-button')) return;
+  const button = el('button', 'Mémoire', 'tr-button copilot-memory-button');
+  button.type = 'button';
+  actions.insertBefore(button, actions.querySelector('#copilot-new-conv-btn'));
+  const dialog = el('dialog', '', 'copilot-memory-dialog');
+  dialog.setAttribute('aria-label', 'Mémoire du Copilot');
   root.append(dialog);
-  async function render(){
-    dialog.replaceChildren();
-    const header=el('div','','copilot-memory-heading'),title=el('h2','Mémoire'),close=el('button','Fermer','tr-button');close.type='button';close.onclick=()=>dialog.close();
-    header.append(title,close);dialog.append(header);
-    dialog.append(el('h3','Dans cet échange'));
-    const memory=buildConversationMemory(getMessages(),{conversationId:getConversationId()});
-    dialog.append(el('p',memory.source?`Jeu conservé : ${memory.source.name}. Il reste associé à cet échange.`:'Aucun jeu confié dans cet échange.'));
-    const latest=memory.proposals.at(-1);
-    if(latest)dialog.append(el('p',`Propositions retrouvées : ${latest.variants.map(v=>v.title).join(' ; ')}.`));
-    if(memory.decisions.length){const list=el('ul');for(const text of memory.decisions.slice(-3))list.append(el('li',text));dialog.append(list);}
-    dialog.append(el('h3','Souvenirs entre les conversations'));
-    dialog.append(el('p','Ils sont conservés sur cet ordinateur. Le Copilot retient de lui-même ce que tu dis de durable sur toi (niveau, instrument, objectif, préférence) ; tu peux aussi écrire « Retiens que… » ou ajouter une préférence ici. Chaque souvenir se corrige ou s’oublie. Les éléments utiles sont transmis au service IA configuré pour répondre.'));
-    const state=await loadPersonalMemories();
-    const status=el('p','','copilot-memory-status');status.setAttribute('role','status');
-    // [Claude] — 2026-11-11 — Un fichier de souvenirs illisible est dit comme tel : il n'est ni écrasé ni vidé.
-    if(!state.ok){status.textContent=state.corrupt?'Le fichier des souvenirs est illisible. Il n’a pas été modifié et une copie de sûreté a été mise de côté. Rien ne sera enregistré tant qu’il n’est pas réparé.':'La mémoire n’est pas accessible pour le moment.';dialog.append(status);return;}
-    if(!state.entries.length)dialog.append(el('p','Aucun souvenir enregistré.'));
-    for(const entry of state.entries){
-      const row=el('div','','copilot-memory-entry');
-      if(entry.reference?.variants?.length)row.append(el('p',`Référence : ${entry.reference.variants.map(v=>v.title).join(' ; ')}`));
-      // D'où vient ce souvenir : retenu automatiquement ou ajouté par le pianiste, quand, et sa phrase d'origine.
-      row.append(el('p',memoryProvenance(entry),'copilot-memory-provenance'));
-      const input=el('textarea');input.value=entry.text;input.maxLength=500;input.rows=2;input.setAttribute('aria-label','Souvenir enregistré');
-      const buttons=el('div','','copilot-memory-entry-actions');
-      const save=el('button','Enregistrer','tr-button'),forget=el('button','Oublier','tr-button');save.type=forget.type='button';
-      save.onclick=async()=>{save.disabled=true;const r=await updatePersonalMemory({id:entry.id,text:input.value});if(r.ok)await render();else{save.disabled=false;status.textContent=r.error;}};
-      forget.onclick=async()=>{forget.disabled=true;const r=await updatePersonalMemory({id:entry.id,remove:true});if(r.ok)await render();else{forget.disabled=false;status.textContent=r.error;}};
-      buttons.append(save,forget);
-      const sourceId=entry.reference?.conversationId || entry.source?.conversationId || '';
-      if(onOpenConversation&&/^conv_[a-zA-Z0-9_]+$/.test(sourceId)){
-        const open=el('button','Ouvrir l’échange','tr-button');open.type='button';
-        open.onclick=async()=>{if(await onOpenConversation(sourceId))dialog.close();else status.textContent='Cette conversation n’est plus disponible. Le souvenir, lui, est conservé.';};buttons.append(open);
+
+  async function render() {
+    const header = el('div', '', 'copilot-memory-heading');
+    const close = el('button', 'Fermer', 'tr-button');
+    close.type = 'button';
+    close.onclick = () => dialog.close();
+    header.append(el('h2', 'Mémoire'), close);
+    const status = el('p', '', 'copilot-memory-status');
+    status.setAttribute('role', 'status');
+    dialog.replaceChildren(header);
+    const state = await loadProfile();
+    if (!state.ok) {
+      status.textContent = state.error;
+      dialog.append(status);
+      return;
+    }
+    const { profile } = state;
+
+    async function apply(control, task, onSuccess = () => {}, onFailure = () => {}) {
+      control.disabled = true;
+      const result = await task();
+      status.textContent = result.ok ? 'Enregistré.' : result.error;
+      control.disabled = false;
+      if (result.ok) onSuccess(result.profile);
+      else onFailure();
+    }
+
+    const form = el('form', '', 'copilot-memory-add');
+    const textLabel = el('label', 'Ce que le Copilote doit savoir de toi');
+    const input = el('textarea');
+    input.value = profile.text;
+    input.maxLength = PROFILE_TEXT_LIMIT;
+    input.rows = 5;
+    textLabel.append(input);
+    const save = el('button', 'Enregistrer', 'tr-button');
+    save.type = 'submit';
+    form.append(textLabel, save);
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      void apply(save, () => saveProfileText(input.value));
+    };
+    dialog.append(form);
+
+    for (const [key, choices] of Object.entries(PROFILE_CHOICES)) {
+      const field = el('label', labels[key]);
+      const select = el('select');
+      const multiple = key === 'styles';
+      if (multiple) select.multiple = true;
+      if (key === 'level') {
+        const option = el('option', 'Non précisé');
+        option.value = '';
+        select.append(option);
       }
-      row.append(input,buttons);dialog.append(row);
+      for (const [value, title] of Object.entries(choices)) {
+        const option = el('option', title);
+        option.value = value;
+        select.append(option);
+      }
+      let current = profile.prefs[key];
+      const showValue = () => {
+        if (multiple) {
+          for (const option of select.options) option.selected = current.includes(option.value);
+        } else select.value = current ?? '';
+      };
+      showValue();
+      select.onchange = () => {
+        const value = multiple ? [...select.selectedOptions].map((option) => option.value) : select.value || null;
+        void apply(select, () => setPref(key, value), (saved) => { current = saved.prefs[key]; }, showValue);
+      };
+      field.append(select);
+      dialog.append(field);
     }
-    // Les souvenirs remplacés par une consigne plus récente restent consultables.
-    if(state.superseded?.length){
-      const old=el('details','','copilot-memory-superseded');old.append(el('summary',`Souvenirs remplacés (${state.superseded.length})`));
-      for(const entry of state.superseded){const active=state.entries.find(e=>e.id===entry.supersededBy);old.append(el('p',`« ${entry.text} »${active?` — remplacé par « ${active.text} »`:''}`));}
-      dialog.append(old);
-    }
-    const form=el('form','','copilot-memory-add'),input=el('textarea');input.rows=2;input.maxLength=500;input.required=true;input.setAttribute('aria-label','Nouveau souvenir');input.placeholder='Ex. : je préfère garder la mélodie au-dessus des accords.';
-    const add=el('button','Retenir cette préférence','tr-button');add.type='submit';
-    form.append(input,add);form.onsubmit=async e=>{e.preventDefault();add.disabled=true;const r=await updatePersonalMemory({text:input.value});if(r.ok)await render();else{add.disabled=false;status.textContent=r.error;}};
-    dialog.append(form,status);
+
+    const toggleLabel = el('label');
+    const toggle = el('input');
+    toggle.type = 'checkbox';
+    toggle.checked = profile.auto.enabled;
+    toggleLabel.append(toggle, ' Retenir en discutant');
+    toggle.onchange = () => {
+      const checked = toggle.checked;
+      void apply(toggle, () => setAutoEnabled(checked), undefined, () => { toggle.checked = !checked; });
+    };
+    dialog.append(toggleLabel, el('h3', 'Souvenirs automatiques'));
+    const autoList = el('div');
+    const showItems = (items) => {
+      autoList.replaceChildren();
+      if (!items.length) autoList.append(el('p', 'Aucun souvenir automatique.'));
+      for (const item of items) {
+        const row = el('div', '', 'copilot-memory-entry');
+        const forget = el('button', 'Oublier', 'tr-button');
+        forget.type = 'button';
+        forget.setAttribute('aria-label', `Oublier : ${item.text}`);
+        forget.onclick = () => { void apply(forget, () => forgetAutoItem(item.id), (saved) => showItems(saved.auto.items)); };
+        row.append(el('p', item.text), forget);
+        autoList.append(row);
+      }
+    };
+    showItems(profile.auto.items);
+    dialog.append(autoList, status);
   }
-  button.onclick=async()=>{button.disabled=true;try{await render();if(!dialog.open)dialog.showModal();}finally{button.disabled=false;}};
-  dialog.addEventListener('close',()=>button.focus());
+
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      await render();
+      if (!dialog.open) dialog.showModal();
+    } finally { button.disabled = false; }
+  };
+  dialog.addEventListener('close', () => button.focus());
 }
