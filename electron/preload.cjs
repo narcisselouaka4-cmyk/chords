@@ -84,6 +84,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   copilot: {
     transcribeDictation: (audio) => ipcRenderer.invoke('copilot:transcribe-dictation', audio),
   },
+  media: {
+    fingerprint: (filePath) => ipcRenderer.invoke('media:fingerprint', filePath),
+    downloadYoutube: (request) => ipcRenderer.invoke('media:youtube-download', request),
+    cancelYoutube: (id) => ipcRenderer.invoke('media:youtube-cancel', id),
+    onYoutubeProgress: (callback) => {
+      const handler = (event, progress) => callback(progress);
+      ipcRenderer.on('media:youtube-progress', handler);
+      return () => ipcRenderer.removeListener('media:youtube-progress', handler);
+    },
+  },
   pedagogie: {
     analyzeVideo: (filePath, options = {}) => ipcRenderer.invoke('pedagogie:analyze-video', filePath, options),
     transcribeVideo: (filePath, options = {}) => ipcRenderer.invoke('pedagogie:transcribe-video', filePath, options),

@@ -79,7 +79,8 @@ export function tutorialItem(fileKey, saved) {
   const notes = (analysis.noteEvents || []).filter((n) => Number.isFinite(n?.midi) && Number.isFinite(n?.start));
   const segments = (analysis.segments || []).filter((s) => Number.isFinite(s?.start))
     .map((s) => ({ start: s.start, end: s.end, label: s.chord?.label || s.label || null }));
-  const title = String(saved?.path || fileKey).split('/').pop().replace(/\.(mp4|mov|mkv|webm)$/i, '').replace(/\s+/g, ' ').replace(/^[\s\-–—_.]+/, '').trim();
+  const title = String(saved?.title || String(saved?.path || fileKey).split('/').pop().replace(/\.(mp4|mov|mkv|webm)$/i, ''))
+    .replace(/\s+/g, ' ').replace(/^[\s\-–—_.]+/, '').trim();
   const end = Math.max(0, ...notes.map((n) => n.end || n.start), ...segments.map((s) => s.end || s.start));
   // [Claude] — 2026-11-13 — Révision de lecture et recoupement au son : la confiance qu'on peut
   // accorder au relevé (tutorial-comping.js ne reprend pas le jeu d'une lecture ancienne).

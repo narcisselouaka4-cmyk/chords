@@ -22,6 +22,8 @@ import {
   busyWindows, capBusyWindows, mergeFineSamples, FINE_FPS, FINE_READING_BUDGET_SECONDS,
 } from '../src/pedagogie/fine-reading.js';
 import { thumbnailTime, thumbnailArgs, IMAGE_READER_REVISION } from '../src/pedagogie/tutorial-memory.js';
+import { LIBRARY_SUBDIR } from '../src/pedagogie/tutorial-library.js';
+import { downloadYoutube, fingerprintMedia } from './tutorial-media.js';
 // [Claude] — 2026-10-02 — Suivi des entrées MIDI par NOM (pur, testé : src/midi-ports.test.js).
 import { createInputWatcher, OWN_PORT_NAME } from '../src/midi-ports.js';
 
@@ -74,6 +76,7 @@ let analysisInFlight = null;
 // Processus Python vivants : suivis pour être tués à la fermeture, afin qu'aucune
 // analyse ne continue à consommer le CPU après la fermeture de la fenêtre.
 const liveChildren = new Set();
+const youtubeDownloads = new Map();
 let midiPollTimer = null;
 let midiInput = null; // l'entrée ouverte ; son nom et sa place sont suivis par inputWatcher
 
@@ -888,6 +891,7 @@ function trackChild(proc) {
 
 /** Tue tous les processus Python encore vivants (fermeture de l'application). */
 function killLiveChildren() {
+  for (const { controller } of youtubeDownloads.values()) controller.abort(new Error('Téléchargement YouTube annulé.'));
   for (const proc of liveChildren) {
     try { proc.kill('SIGTERM'); } catch { /* déjà mort */ }
   }
@@ -1812,6 +1816,39 @@ function setupStudioIPC() {
   //
   // Rien n'est écrit sur le disque : ni PNG intermédiaires, ni WAV. Le dossier
   // de travail du projet reste réservé à l'audio.
+  ipcMain.handle('media:fingerprint', async (event, filePath) => {
+    const safePath = await assertAllowedPath(filePath);
+    return fingerprintMedia(safePath, async (file) => (await probeVideoDimensions(file))?.duration);
+  });
+
+  ipcMain.handle('media:youtube-download', async ({ sender }, { id, url } = {}) => {
+    if (typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) throw new Error('Identifiant de téléchargement invalide.');
+    const request = `${sender.id}:${id}`;
+    if (youtubeDownloads.has(request)) throw new Error('Ce téléchargement est déjà en cours.');
+    const controller = new AbortController();
+    const abort = () => controller.abort(new Error('Téléchargement YouTube annulé.'));
+    youtubeDownloads.set(request, { controller });
+    sender.once('destroyed', abort);
+    try {
+      const folder = await assertAllowedPath(path.join(APP_DATA_ROOT, LIBRARY_SUBDIR));
+      return await downloadYoutube({
+        url, folder, signal: controller.signal,
+        onProgress: (progress) => {
+          if (!sender.isDestroyed()) sender.send('media:youtube-progress', { id, ...progress });
+        },
+      });
+    } finally {
+      sender.removeListener('destroyed', abort);
+      youtubeDownloads.delete(request);
+    }
+  });
+
+  ipcMain.handle('media:youtube-cancel', ({ sender }, id) => {
+    const download = youtubeDownloads.get(`${sender.id}:${id}`);
+    download?.controller.abort(new Error('Téléchargement YouTube annulé.'));
+    return Boolean(download);
+  });
+
   ipcMain.handle('pedagogie:analyze-video', async (event, filePath, options = {}) => {
     const sampleFps = Number(options.sampleFps) || 4;
 

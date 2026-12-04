@@ -48,34 +48,29 @@ import { bindMediaSource, nowPlaying, goToPlayback } from '../audio/now-playing.
 // [Claude] — 2026-10-03 — Retours de Narcisse après la refonte :
 //   - « Une fois qu'on a choisi un tutoriel, on n'a pas d'option qui permette d'en
 //     changer » : « ← Mes tutoriels » ramène aux cartes (le tiroir est retiré).
-//   - Un relevé est un TRAVAIL rangé à part (runReading) : il continue si l'on revient aux
+//   - Un relevé est un TRAVAIL rangé à part (tutorial-jobs.js) : il continue si l'on revient aux
 //     cartes ou si l'on ouvre un autre tuto, ses résultats sont gardés sous SON tuto et ne
 //     s'affichent que si ce tuto est ouvert. Un seul relevé tourne à la fois.
 
 import { bindTutorialCopilotRail } from './components/tutorial-copilot-rail.js';
 import { bindTutorialReplayLink } from './components/tutorial-replay-link.js';
-import { buildVideoAnalysis, buildAudioOnlyAnalysis } from '../pedagogie/video-analysis.js';
-import { reconcileWithSound, soundCheckSentence } from '../pedagogie/sound-reconcile.js';
-import { pickSoundWindows, windowsToSpans, busiestWindow } from '../pedagogie/sound-sampling.js';
+import { soundCheckSentence } from '../pedagogie/sound-reconcile.js';
+import { busiestWindow } from '../pedagogie/sound-sampling.js';
 import { appConfirm } from './components/app-dialog.js';
-import { explainUnrecognised } from '../pedagogie/format-detector.js';
-import { crossCheck } from '../pedagogie/cross-check.js';
-import { normalizeAnalyzerChords } from '../pedagogie/audio-fallback.js';
-import { normalizeTranscription, alignNarration } from '../pedagogie/transcription.js';
 import { listTutorialFiles, copyTutorialIntoFolder, tutorialDisplayName, isMp4Name, libraryFolder, deleteTutorialFile } from '../pedagogie/tutorial-library.js';
 import { getTutorialFolder, saveTutorialFolder } from '../pedagogie/tutorial-folder-pref.js';
-import { eventsFromTranscription, compactTimeline, passageExample } from '../pedagogie/teacher-notes.js';
-import { buildDrawnVideoAnalysis } from '../pedagogie/drawn-video-analysis.js';
+import { compactTimeline, passageExample } from '../pedagogie/teacher-notes.js';
 import { getAIConfig, callChatCompletions } from '../ai/openai-config.js';
-import { withMeasuredVelocity } from '../pedagogie/dynamics.js';
 import { registerCopilotContext } from '../pedagogie/copilot-context.js';
 import { dockCopilot, undockCopilot } from '../pedagogie/copilot-dock.js';
 import { momentContext, passageWindow, clock } from '../pedagogie/tutorial-moment.js';
 import { FOLLOW_SECONDS, MAX_PASSAGE_SECONDS, setRangeBound } from '../pedagogie/passage-range.js';
 import { createPassageTimeline } from './components/passage-timeline.js';
 import { DEFAULT_SHARE, shareAt, isWide, toggledShare, shareForKey, storedShare, clampShare } from '../pedagogie/copilot-width.js';
-import { createTutorialMemory, cardDuration, READING_REVISION, isCurrentImageReader } from '../pedagogie/tutorial-memory.js';
-import { teacherActivity, cleanTeacherNotes, chordsWhilePlaying, activitySummary, isPlaying, ACTIVITY, withoutReadingArtifacts } from '../pedagogie/teacher-activity.js';
+import { cardDuration } from '../pedagogie/tutorial-memory.js';
+import { activeJob, cancel, enqueueTutorial, getTutorialMemory, pendingJobForPath, subscribe } from '../pedagogie/tutorial-jobs.js';
+import { getV2nCorners, saveV2nCorners } from '../pedagogie/tutorial-reading.js';
+import { teacherActivity, chordsWhilePlaying, activitySummary, isPlaying, ACTIVITY, withoutReadingArtifacts } from '../pedagogie/teacher-activity.js';
 import { songStructure, harmonicTokens, structureKey, keyCoverage } from '../pedagogie/song-structure.js';
 import { readSpokenTheory, spokenKeyFor, keyText as spokenKeyText } from '../pedagogie/spoken-theory.js';
 import { createSpeedMenu, setSpeedMenuValue, clampSpeed } from './components/speed-menu.js';
@@ -85,52 +80,8 @@ import { estimateTempo } from '../pedagogie/tempo-estimate.js';
 import { getAudioContext } from '../audio/simple-synth.js';
 import { bindTutorialVideoZoom } from './components/tutorial-video-zoom.js';
 
-// [Claude] — 2026-09-25 — Pourquoi l'image n'a pas été lue (Narcisse : « l'application
-// ne peut pas analyser l'image, et je ne sais pas pourquoi ») : dit en clair.
-// [Claude] — 2026-10-03 — Ces raisons vont dans « Détails techniques » (repliés).
-const V2N_REASONS = {
-  'model-missing': 'Le modèle qui lit un vrai clavier filmé (V2N) est absent : electron/v2n-deps/v2n_pianovam.safetensors.',
-  'model-lfs-pointer': 'Le modèle V2N n\'est qu\'un pointeur Git LFS (quelques octets au lieu de 113 Mo). Dans le dossier du projet : « git lfs install » puis « git lfs pull ».',
-  'missing-packages': 'Paquets Python manquants pour lire un vrai clavier filmé : {detail}. Commande : « .venv/bin/pip install -r requirements.txt ».',
-  'python-missing': 'Python est introuvable ({detail}) : la lecture d\'un vrai clavier filmé est impossible.',
-  'dependency-missing': 'Paquets Python manquants pour lire un vrai clavier filmé{detail}. Commande : « .venv/bin/pip install -r requirements.txt ».',
-  'invalid-corners': 'La calibration du clavier est incomplète : recliquez les 4 coins.',
-  failed: 'La lecture du vrai clavier (V2N) a échoué : {detail}',
-};
-
-function v2nReasonText(state) {
-  const template = V2N_REASONS[state?.reason] || V2N_REASONS.failed;
-  const detail = state?.detail ? String(state.detail).split('\n')[0].slice(0, 160) : 'raison inconnue';
-  return template.replace('{detail}', state?.reason === 'dependency-missing' ? (state?.detail ? ` : ${detail}` : '') : detail);
-}
-
-// [OpenCode] — 2026-09-07 — V2N : calibration persistante par chemin de vidéo.
-const V2N_CORNERS_KEY = 'v2n-corners';
-
-function getV2nCorners(path) {
-  if (!path) return null;
-  try {
-    const raw = localStorage.getItem(V2N_CORNERS_KEY);
-    const all = raw ? JSON.parse(raw) : {};
-    const entry = all[path];
-    return Array.isArray(entry) && entry.length === 4 ? entry : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveV2nCorners(path, corners) {
-  if (!path || !corners) return;
-  try {
-    const raw = localStorage.getItem(V2N_CORNERS_KEY);
-    const all = raw ? JSON.parse(raw) : {};
-    all[path] = corners;
-    localStorage.setItem(V2N_CORNERS_KEY, JSON.stringify(all));
-  } catch { /* silencieux */ }
-}
-
 const els = {};
-// Un tutoriel est identifié par son CHEMIN de fichier, pas par un Track_ID.
+// La vue sélectionne un chemin. La file reconnaît le contenu et retrouve son relevé.
 let tutorials = [];
 let selectedPath = null;
 // La vidéo est prête à lire (contrôles du lecteur) : une fois le tuto analysé.
@@ -140,19 +91,12 @@ let playbackStarted = false;
 // qu'on impose une durée maximale de vidéo traitée ») : 30 min, le plafond de
 // pedagogie:analyze-video, dit dès l'import.
 const MAX_TUTORIAL_SECONDS = 30 * 60;
-// La mémoire du tuto ouvert a été consultée (l'écran d'attente ne s'affiche pas avant).
-let memoryChecked = false;
 // Dernière analyse qui n'a pas abouti : son tuto et la raison.
 let lastFailure = null;
 // Le compteur de temps écoulé de l'écran d'attente.
 let readingTicker = null;
-// [Claude] — 2026-10-03 — Le relevé en cours (un seul à la fois) : son tuto et l'étape où il
-// en est. Les relevés demandés pendant ce temps attendent leur tour (readingQueue).
-let reading = null;
-let readingQueue = Promise.resolve();
-const waitingPaths = new Set();
-/** Un relevé tourne sur le tuto affiché. */
-const isReadingHere = () => Boolean(selectedPath && reading?.path === selectedPath);
+/** Le tuto ouvert fait l'objet d'un travail en cours ou en attente. */
+const isReadingHere = () => Boolean(selectedPath && pendingJobForPath(selectedPath));
 let analysis = null;
 let comparison = null;
 // Passages parlés rapprochés des accords (voir transcription.js) : jamais affichés,
@@ -267,11 +211,6 @@ function setStatus(message, tone = 'info', details = '') {
   }
 }
 
-/** L'étape de l'analyse en cours, sur l'écran d'attente du tuto. */
-function setProgress(message) {
-  if (els.readingStep && reading?.path === selectedPath) els.readingStep.textContent = message || '';
-}
-
 // ---------------------------------------------------------------------------
 // Bibliothèque de tutoriels — dossier propre, .mp4 uniquement
 // ---------------------------------------------------------------------------
@@ -291,7 +230,7 @@ function legacyFolder() {
 
 /** Le titre d'un tuto : le nom que Narcisse lui a donné, sinon son nom de fichier. */
 function tutorialTitle(path) {
-  const given = cards[path]?.name;
+  const given = cards[path]?.name || cards[path]?.title;
   if (typeof given === 'string' && given.trim()) return given.trim();
   return tutorialDisplayName(String(path || '').split('/').pop() || String(path || ''));
 }
@@ -429,7 +368,7 @@ function resetTutorialView() {
   looping = false;
   resetNarration();
   setStatus('');
-  setProgress('');
+  v2nState = null;
 }
 
 function selectTrack(path) {
@@ -439,22 +378,11 @@ function selectTrack(path) {
     stopMetronome();
     loadMetronomeFor(path);
   }
-  // [Claude] — 2026-10-03 — Plus bloqué par un relevé en cours : il continue de son côté
-  // (runReading), sous son tuto.
   selectedPath = path;
   resetTutorialView();
-  memoryChecked = false;
   mountVideo(path);
+  if (!isTooLong(path)) analyzeSelected(false);
   render();
-  // [Claude] — 2026-10-03 — Déjà analysé : l'analyse revient de la mémoire, sans relire la
-  // vidéo. Sinon elle démarre (Narcisse : « un temps de chargement, comme dans l'onglet
-  // Analyse et l'onglet Studio ») ; l'écran d'attente le dit, et le Copilote attend.
-  restoreFromMemory(path).catch(() => false).then(() => {
-    if (selectedPath !== path) return;
-    memoryChecked = true;
-    if (!analysis && !isReadingHere() && !waitingPaths.has(path) && !isTooLong(path)) analyzeSelected();
-    else render();
-  });
 }
 
 /**
@@ -463,8 +391,8 @@ function selectTrack(path) {
  */
 function tutorialStatus(path) {
   if (!path) return 'none';
-  if (reading?.path === path) return 'reading';
-  if (waitingPaths.has(path)) return 'waiting';
+  const job = pendingJobForPath(path);
+  if (job) return job.state === 'queued' ? 'waiting' : 'reading';
   if (path === selectedPath ? Boolean(analysis) : Boolean(cards[path]?.analyzedAt)) return 'ready';
   if (isTooLong(path)) return 'tooLong';
   return 'todo';
@@ -508,23 +436,9 @@ function resetTutorialPlayback() {
 
 /** La mémoire des tutos (relevés, fiches), si l'application peut écrire sur le disque. */
 async function getMemory() {
-  if (memory) return memory;
-  const files = window.electronAPI?.files;
-  if (!files?.homeDir || !files.readFile || !files.writeFile) return null;
-  try {
-    const home = await files.homeDir();
-    if (!home) return null;
-    const created = createTutorialMemory(files, home);
-    cards = await created.readIndex();
-    memory = created;
-  } catch (err) {
-    console.warn('[Pedagogie] mémoire des tutos indisponible :', err);
-  }
+  memory = await getTutorialMemory();
+  if (memory) cards = await memory.readIndex();
   return memory;
-}
-
-async function fileStat(path) {
-  try { return (await window.electronAPI?.files?.stat?.(path)) || null; } catch (_) { return null; }
 }
 
 /**
@@ -536,54 +450,6 @@ async function fileStat(path) {
 function readingInUse(raw) {
   if (!raw) return raw;
   return withoutReadingArtifacts(raw, { source: raw.notesSource || (raw.source === 'audio' ? 'son' : 'image') });
-}
-
-/** Un tuto déjà lu : son relevé revient de la mémoire, sans relire la vidéo. */
-async function restoreFromMemory(path) {
-  const mem = await getMemory();
-  if (!mem) return false;
-  const saved = await mem.loadAnalysis(path, await fileStat(path));
-  // Un relevé de ce tuto tourne (ou attend) : c'est lui qui s'affichera, pas l'ancien.
-  if (!saved || selectedPath !== path || isReadingHere() || waitingPaths.has(path) || analysis) return false;
-  analysis = readingInUse(saved.analysis);
-  playbackStarted = true;
-  comparison = saved.comparison;
-  narrationView = Array.isArray(saved.narration) ? saved.narration : [];
-  detectedKey = saved.key ?? null;
-  notesUnavailable = saved.notesUnavailable ?? null;
-  restoredAt = saved.savedAt || null;
-  if (saved.status?.message) setStatus(saved.status.message, saved.status.tone || 'info', saved.status.details || '');
-  // Le Copilote est réannoncé : son en-tête dit maintenant ce qu'il sait du tuto.
-  announcedPath = null;
-  render();
-  return true;
-}
-
-/**
- * Garde le relevé qui vient d'être fait, sous SON tuto (ouvert ou non), et le dit sur
- * l'accueil.
- * @param {{path: string, analysis: object, comparison: object|null, narrationView: object[],
- *   key: string|null, notesUnavailable: string|null, status: object|null}} job
- */
-async function saveReading(job) {
-  const mem = await getMemory();
-  if (!mem || !job?.analysis) return;
-  try {
-    await mem.saveAnalysis({
-      path: job.path,
-      stat: await fileStat(job.path),
-      analysis: job.analysis,
-      comparison: job.comparison,
-      narration: job.narrationView,
-      key: job.key,
-      notesUnavailable: job.notesUnavailable,
-      status: job.status,
-    });
-    cards = await mem.readIndex();
-    renderHomeGrid();
-  } catch (err) {
-    console.warn('[Pedagogie] relevé non gardé :', err);
-  }
 }
 
 /** Complète la fiche d'un tuto (vignette, durée) et redessine sa carte. */
@@ -793,7 +659,7 @@ function startRename(row, name, tut) {
 
 /** Supprime un tuto de la bibliothèque : sa vidéo (copiée par l'application), sa fiche et son relevé. */
 async function removeTutorial(tut) {
-  if (reading?.path === tut.path) {
+  if (activeJob()?.path === tut.path) {
     importNotice('Ce tutoriel est en cours d\'analyse : attends la fin avant de le supprimer.', 'error');
     return;
   }
@@ -803,6 +669,12 @@ async function removeTutorial(tut) {
     confirmLabel: 'Supprimer',
     danger: true,
   })) return;
+  if (activeJob()?.path === tut.path) {
+    importNotice('Ce tutoriel est en cours d’analyse : attends la fin avant de le supprimer.', 'error');
+    return;
+  }
+  const queued = pendingJobForPath(tut.path);
+  if (queued) cancel(queued.id);
   try {
     await deleteTutorialFile(tut.path);
     const mem = await getMemory();
@@ -812,7 +684,6 @@ async function removeTutorial(tut) {
     importNotice('Suppression impossible.', 'error');
     return;
   }
-  waitingPaths.delete(tut.path);
   if (selectedPath === tut.path) closeTutorial();
   await refreshTutorials();
 }
@@ -1314,18 +1185,18 @@ function renderCalibrationOverlay() {
  * re-filtré ici) est COPIÉ dans la bibliothèque de Pédagogie IA. Plus d'entrée dans le
  * magasin Studio — studio-storage.js et media-library.js ne sont pas touchés.
  */
-async function importVideo() {
+export async function importVideo(chosenPath = null) {
   const api = window.electronAPI;
   const folder = await getLibraryDir();
   if (!folder) {
     importNotice('La bibliothèque n\'est pas disponible dans cet environnement.', 'error');
     return;
   }
-  if (!api?.studio?.selectVideoFile) {
+  if (!chosenPath && !api?.studio?.selectVideoFile) {
     importNotice('L\'import de vidéo n\'est pas disponible.', 'error');
     return;
   }
-  const picked = await api.studio.selectVideoFile();
+  const picked = chosenPath ?? await api.studio.selectVideoFile();
   const filePath = typeof picked === 'string' ? picked : picked?.filePath || picked?.path;
   if (!filePath) return;
   if (!isMp4Name(filePath)) {
@@ -1444,333 +1315,45 @@ function pauseVideo() {
 // Analyse
 // ---------------------------------------------------------------------------
 
-/**
- * Ce que l'écran dit de la lecture du clavier, en clair ; le détail technique est
- * replié (« Détails techniques »). Null s'il n'y a rien à dire.
- * @param {string[]} technical - raisons techniques (format, V2N, outils)
- * @param {{fromSound?: boolean, calibrateHint?: boolean}} what
- * @returns {{message: string, tone: string, details: string}|null}
- */
-function readingStatus(technical, { fromSound = false, calibrateHint = false } = {}) {
-  const parts = [];
-  if (fromSound) parts.push('Je n\'ai pas pu lire le clavier à l\'image : j\'ai écouté le son à la place (les accords, pas toujours les notes exactes du pianiste).');
-  if (calibrateHint) parts.push('Si le pianiste joue sur un vrai clavier filmé du dessus : « Calibrer le clavier », puis clique ses 4 coins sur la vidéo.');
-  if (!parts.length && !technical.length) return null;
-  return { message: parts.join(' ') || 'Lecture du clavier incomplète.', tone: 'info', details: technical.join('\n') };
-}
-
-/**
- * Lance l'analyse du tuto affiché. [Claude] — 2026-10-03 — Une analyse est un travail rangé
- * à part (runReading) : un seul tourne à la fois, les suivants attendent leur tour. Pendant
- * ce temps, l'écran d'attente couvre le tuto (pas de Copilote) ; on peut aller ailleurs.
- */
-async function analyzeSelected() {
+/** La vue rejoint le même travail que le Copilote, même s'il tourne déjà. */
+function analyzeSelected(force = true) {
   const path = selectedPath;
-  if (!path || reading?.path === path || waitingPaths.has(path)) return;
-  const api = window.electronAPI;
-  if (!api?.pedagogie?.analyzeVideo) {
-    lastFailure = { path, status: { message: 'L\'analyse vidéo n\'est pas disponible dans cet environnement.', tone: 'error', details: '' } };
-    render();
-    return;
-  }
-  // La vidéo attend la fin de l'analyse (Narcisse : « une fois que c'est fini, on revient
-  // et on fait ce qu'on veut »).
+  if (!path || pendingJobForPath(path)) return;
   pauseVideo();
   resetTutorialView();
-  if (lastFailure?.path === path) lastFailure = null;
-  if (reading) waitingPaths.add(path);
-  render();
-  refreshCard(path);
-  readingQueue = readingQueue.then(() => {
-    waitingPaths.delete(path);
-    return runReading(path);
-  }).catch((err) => console.warn('[Pedagogie] relevé interrompu :', err));
-  await readingQueue;
+  lastFailure = null;
+  try {
+    enqueueTutorial({ path, force });
+  } catch (err) {
+    lastFailure = { path, status: { message: err.message, tone: 'error', details: '' } };
+    render();
+  }
 }
 
-/**
- * Le relevé d'un tuto : lecture des images, sinon du vrai clavier (V2N), sinon du son ;
- * puis la parole. Ses résultats restent dans `job` : ils sont gardés sous son tuto,
- * et montrés seulement si ce tuto est ouvert (on a pu revenir aux cartes, ou en ouvrir un
- * autre, pendant qu'il tournait).
- * @param {string} path
- */
-async function runReading(path) {
-  const api = window.electronAPI;
-  const job = {
-    path,
-    startedAt: Date.now(),
-    step: '',
-    analysis: null,
-    comparison: null,
-    narrationView: [],
-    key: null,
-    notesUnavailable: null,
-    status: null,
-  };
-  reading = job;
-  // Le compteur de temps écoulé de l'écran d'attente.
-  clearInterval(readingTicker);
-  readingTicker = setInterval(renderReading, 1000);
-  const here = () => selectedPath === path;
-  const step = (message) => {
-    job.step = message;
-    if (here()) setProgress(message);
-    refreshCard(path);
-  };
-  const note = (status) => {
-    job.status = status;
-    if (here()) setStatus(status?.message || '', status?.tone || 'info', status?.details || '');
-  };
-  if (here()) render();
+function onTutorialJob(job) {
+  const { path, state, status, result } = job;
+  if (!path) return;
+  const here = selectedPath === path;
+  const finished = state === 'ready' || state === 'failed';
+  if (here) {
+    if (status) setStatus(status.message, status.tone || 'info', status.details || '');
+    if (state === 'failed') lastFailure = { path, status };
+    if (state === 'ready') {
+      applyReading(result);
+      restoredAt = job.cached ? job.analyzedAt : null;
+      lastFailure = null;
+    }
+    if (finished) announcedPath = null;
+    if (finished || state === 'queued') render();
+    else renderReading();
+  }
   refreshCard(path);
-  let succeeded = false;
-  step('Lecture des images…');
-  note(null);
-
-  try {
-    // La parole ne dépend pas du résultat de l'image, mais les deux traitements
-    // ne doivent plus tourner en même temps : ffmpeg + Whisper faisaient monter
-    // le pic mémoire jusqu'à l'OOM sur les tutoriels longs. La promesse reste
-    // mémorisée pour ne transcrire qu'une fois, et ne démarre qu'après l'image
-    // (ou le repli audio) au moment où le récit est réellement nécessaire.
-    let transcriptionPromise = null;
-    const transcription = () => {
-      transcriptionPromise ??= runTranscription(path);
-      return transcriptionPromise;
-    };
-    // [Claude] — 2026-10-14 — Les notes ENTENDUES (transcription du piano au son) : une seconde lecture
-    // de la même vidéo, lancée tout de suite en parallèle de l'image. Elle sert dans les deux cas :
-    // à recouper la lecture à l'image (sound-reconcile.js : octaves, lacunes, glissandos), et, quand
-    // l'image ne donne rien, à fournir les notes. Une seule transcription par relevé.
-    let pianoPromise = null;
-    const soundNotes = () => {
-      if (!api?.pedagogie?.transcribePiano) return Promise.resolve({ available: false, reason: 'not-attempted' });
-      pianoPromise ??= api.pedagogie.transcribePiano(path).catch((err) => ({ available: false, reason: 'failed', detail: err.message }));
-      return pianoPromise;
-    };
-    // [Claude] — 2026-10-15 — La transcription COMPLÈTE n'est plus lancée d'office : elle coûte ~2,5x la
-    // durée de la vidéo sur CPU (« Above All », 19 min : 38 min). Quand l'image se lit bien, quelques
-    // extraits suffisent à fixer l'octave et à recouper (sound-sampling.js) ; la transcription complète
-    // ne part que si l'image ne donne rien (pianiste filmé de côté : les notes SONT le son).
-
-    // [Claude] — 2026-09-25 — 8 images/s (au lieu de 4) : les notes brèves d'un lick
-    // tiennent au moins une image et sont gardées (notes du professeur).
-    let result = await api.pedagogie.analyzeVideo(path, { sampleFps: 8 });
-    const technical = [];
-
-    if (!result?.ok) {
-      // Outils de lecture absents ou pas de piste image : on le dit, puis le son.
-      if (result?.reason === 'ToolsMissing' || result?.reason === 'NoVideoStream') {
-        technical.push(result.message || result.reason);
-        result = { ok: true, implemented: false, reason: result.reason };
-      } else {
-        // [Claude] — 2026-10-03 — Plus de 30 min : le message de l'analyse le dit tel quel.
-        note(result?.reason === 'VideoTooLong'
-          ? { message: result.message || 'Cette vidéo est trop longue pour être analysée.', tone: 'error', details: '' }
-          : { message: 'La vidéo n\'a pas pu être lue.', tone: 'error', details: result?.message || '' });
-        return;
-      }
-    }
-
-    if (result.implemented && !isCurrentImageReader(result)) {
-      note({
-        message: 'Redémarre complètement l’application pour mettre à jour la lecture des vidéos, puis relance cette analyse.',
-        tone: 'error',
-        details: 'Le moteur vidéo Electron est encore sur une ancienne version. Recharger seulement la fenêtre ne le met pas à jour. Ce relevé n’a pas été enregistré.',
-      });
-      return;
-    }
-
-    // [OpenCode] — 2026-09-07 — V2N : si le format B n'est pas reconnu et que
-    // l'utilisateur a calibré un clavier réel, tenter la transcription visuelle.
-    let v2nResult = null;
-    let calibrateHint = false;
-    if (!result.implemented && result.reason !== 'ToolsMissing' && result.reason !== 'NoVideoStream') {
-      // Pourquoi le clavier dessiné n'a pas été reconnu (format-detector).
-      const why = explainUnrecognised(result.reason);
-      if (why) technical.push(`Pas de clavier dessiné à l'image : ${why}`);
-    }
-    if (!result.implemented && api?.pedagogie?.checkV2n && api?.pedagogie?.analyzeVideoVision) {
-      v2nState = await api.pedagogie.checkV2n();
-      const corners = getV2nCorners(path);
-      if (v2nState?.available && corners) {
-        step('Vrai clavier filmé : lecture des touches à l\'image (plusieurs minutes)…');
-        v2nResult = await api.pedagogie.analyzeVideoVision(path, {
-          corners,
-          onsetThreshold: 0.5,
-          frameThreshold: 0.5,
-          bottomMargin: 0,
-        });
-        if (!v2nResult?.available) technical.push(v2nReasonText(v2nResult));
-      } else if (v2nState?.available) {
-        calibrateHint = true;
-      } else if (v2nState) {
-        technical.push(v2nReasonText(v2nState));
-      }
-    }
-
-    if (!result.implemented && (!v2nResult || !v2nResult.available)) {
-      // L'image n'a rien donné : on le dit, puis on tente le son.
-      step('Le clavier n\'a pas pu être lu à l\'image : écoute du son…');
-      const audioSegments = await runAudioFallback(path);
-      job.key = audioSegments.key ?? null;
-      step('Écoute de ce que dit le pianiste…');
-      const narration = normalizeTranscription(await transcription());
-      const built = buildAudioOnlyAnalysis({
-        reason: result.reason,
-        audioSegments: audioSegments.segments,
-        key: audioSegments.key,
-        narration,
-      });
-      job.narrationView = alignNarration(narration.segments, built.segments);
-      // [Claude] — 2026-09-25 — Pianiste filmé de côté : les notes elles-mêmes,
-      // transcrites depuis le son (piano-transcriber.py), si le paquet est là.
-      if (api?.pedagogie?.transcribePiano) {
-        step('Relevé des notes jouées (au son)…');
-        const piano = await soundNotes();
-        if (piano?.available && piano.notes?.length) {
-          built.noteEvents = eventsFromTranscription(piano.notes);
-          built.notesSource = 'son';
-          // [Claude] — 2026-10-03 — Sa pédale, entendue au son : le rejeu la reprend.
-          built.pedals = (piano.pedals || [])
-            .filter((p) => Number.isFinite(p?.onset) && Number.isFinite(p?.offset) && p.offset > p.onset)
-            .map((p) => ({ start: p.onset, end: p.offset }));
-        } else {
-          job.notesUnavailable = piano?.reason === 'dependency-missing'
-            ? `transcription des notes au son non installée (${piano.detail || 'piano-transcription-inference'} : « .venv/bin/pip install -r requirements.txt »)`
-            : `transcription des notes au son impossible${piano?.detail ? ` : ${String(piano.detail).split('\n')[0]}` : ''}`;
-          technical.push(`Notes du pianiste : ${job.notesUnavailable}.`);
-        }
-      }
-      // Relevé au son faute de clavier : relu une fois si la lecture de l'image change (tutorial-memory.js).
-      built.readingRevision = READING_REVISION;
-      job.analysis = built;
-      note(readingStatus(technical, { fromSound: true, calibrateHint }));
-      succeeded = true;
-      return;
-    }
-
-    step('Écoute de ce que dit le pianiste…');
-    const narration = normalizeTranscription(await transcription());
-
-    step('Relevé des accords…');
-    let built;
-    if (v2nResult?.available) {
-      built = buildVideoAnalysis({
-        v2nNotes: v2nResult.notes,
-        v2nDuration: v2nResult.duration,
-        narration,
-      });
-      built.noteEvents = eventsFromTranscription(v2nResult.notes);
-      built.notesSource = 'image (V2N)';
-    } else {
-      // Les harmonies peuvent être regroupées sur un rendu « éclair », mais le
-      // rejeu garde les attaques ET les relâchements effectivement vus.
-      built = buildDrawnVideoAnalysis({
-        samples: result.samples,
-        geometry: result.geometry,
-        sampleInterval: result.sampleInterval,
-        narration,
-      });
-      built.imageReaderRevision = result.readerRevision;
-      built.notesSource = 'image (clavier dessiné)';
-      // [Claude] — 2026-10-09 — Révision de la lecture (relecture fine comprise) : un relevé plus
-      // ancien est relu à la réouverture du tuto (tutorial-memory.js, staleImageReading).
-      built.readingRevision = READING_REVISION;
-      built.fineReading = result.fineReading || null;
-    }
-    // [Claude] — 2026-10-14 — Le SON recoupe l'image (sound-reconcile.js) : une octave fausse est
-    // corrigée, les notes qu'une image brouillée n'a pas vues et celles d'un glissando sont ajoutées.
-    // Si le son et l'image ne se recoupent pas (musique de fond…), rien n'est changé.
-    if (api.pedagogie?.transcribePiano && built.noteEvents?.length) {
-      const videoDuration = Number(built.stats?.duration) || Number(els.videoPlayer?.duration) || 0;
-      // Les amas du titre ne doivent pas attirer la transcription vers l'intro
-      // au détriment du jeu. Même nettoyage que les notes reçues par le Copilote.
-      const windows = pickSoundWindows(cleanTeacherNotes(built.noteEvents, { source: built.notesSource }), videoDuration);
-      const sampled = windows.length > 0 && !(windows.length === 1 && windows[0].start === 0 && windows[0].duration >= videoDuration - 0.5);
-      step(sampled ? `Recoupement des notes avec le son (${windows.length} extraits)…` : 'Recoupement des notes avec le son…');
-      const piano = sampled
-        ? await api.pedagogie.transcribePiano(path, { windows }).catch((err) => ({ available: false, reason: 'failed', detail: err.message }))
-        : await soundNotes();
-      if (piano?.available && piano.notes?.length) {
-        const merged = reconcileWithSound(built.noteEvents, piano.notes, {
-          ...(sampled ? { spans: windowsToSpans(windows) } : {}),
-          refineDurations: built.source === 'video',
-          refineTiming: built.source === 'video',
-          refineLinks: built.source === 'video',
-        });
-        built.soundCheck = merged.report;
-        if (merged.report.reliable) {
-          built.noteEvents = merged.notes;
-          // Sa pédale, entendue au son : le rejeu la reprend (l'image ne la voit pas). Par extraits, elle
-          // n'est connue que par morceaux : on ne la garde pas (pédale d'harmonie, partout pareille).
-          if (!sampled && !built.pedals?.length) {
-            built.pedals = (piano.pedals || [])
-              .filter((p) => Number.isFinite(p?.onset) && Number.isFinite(p?.offset) && p.offset > p.onset)
-              .map((p) => ({ start: p.onset, end: p.offset }));
-          }
-        }
-      } else {
-        // [Claude] — 2026-11-01 — La raison est gardée et dite (modèle non téléchargé, torch…) : avant,
-        // un échec de la transcription se résumait à « le son n'a pas pu être transcrit ».
-        built.soundCheck = {
-          reliable: false,
-          reason: piano?.reason === 'dependency-missing' ? 'not-installed' : 'no-sound',
-          detail: piano?.detail ? String(piano.detail).split('\n')[0].slice(0, 300) : null,
-        };
-      }
-    }
-    // [Claude] — 2026-10-09 — La force de chaque attaque, mesurée au son de la vidéo (l'image ne
-    // la montre pas) : src/pedagogie/dynamics.js. Enregistrée avec les notes : le rejeu du
-    // Copilote nuance ses accords comme le prof. Sans son lisible, les règles de pianiste seules.
-    if (api.pedagogie?.loudness && built.noteEvents?.length) {
-      step('Force des attaques (au son)…');
-      const loud = await api.pedagogie.loudness(path).catch(() => null);
-      if (loud?.ok) built.noteEvents = withMeasuredVelocity(built.noteEvents, loud, {
-        offset: built.soundCheck?.performanceAlignment ?? 0,
-      });
-    }
-    job.narrationView = alignNarration(narration.segments, built.segments);
-
-    // Recoupement : le son est une seconde lecture indépendante de la même
-    // vidéo. Un désaccord est consigné, jamais arbitré.
-    step('Recoupement avec le son…');
-    const audio = await runAudioFallback(path).catch(() => null);
-    job.key = audio?.key ?? null;
-    if (audio?.segments?.length) {
-      job.comparison = crossCheck({
-        video: built.segments
-          .filter((s) => s.chord.resolved)
-          .map((s) => ({ start: s.start, end: s.end, label: s.chord.label })),
-        audio: audio.segments,
-        step: 0.5,
-      });
-    }
-    job.analysis = built;
-    if (technical.length || calibrateHint) note(readingStatus(technical, { calibrateHint }));
-    succeeded = true;
-  } catch (err) {
-    console.error('[Pedagogie] analyse échouée :', err);
-    note({ message: 'L\'analyse n\'a pas abouti.', tone: 'error', details: err.message });
-  } finally {
-    reading = null;
-    clearInterval(readingTicker);
-    readingTicker = null;
-    if (!(succeeded && job.analysis)) lastFailure = { path, status: job.status || { message: 'L\'analyse n\'a pas abouti.', tone: 'error', details: '' } };
-    if (here()) {
-      if (succeeded && job.analysis) applyReading(job);
-      // Le Copilote réannonce le tuto : son en-tête dit maintenant ce qu'il en sait.
-      announcedPath = null;
-      render();
-    }
-    refreshCard(path);
-    // [Claude] — 2026-10-03 — L'analyse est gardée : rouvrir ce tuto sera instantané.
-    if (succeeded && job.analysis) {
-      await saveReading(job);
-      // Prêt : on le dit, où que soit le pianiste (sauf s'il le regarde déjà).
-      if (!(here() && isViewVisible())) showReadyToast(path);
-    }
+  clearInterval(readingTicker);
+  readingTicker = !finished && isReadingHere() ? setInterval(renderReading, 1000) : null;
+  if (state === 'ready') {
+    // Une vidéo ajoutée depuis le Copilote peut arriver dans la bibliothèque pendant que la vue est ouverte.
+    void (job.youtubeId ? refreshTutorials() : getMemory().then(renderHomeGrid));
+    if (!job.cached && !(here && isViewVisible())) showReadyToast(path);
   }
 }
 
@@ -1790,26 +1373,7 @@ function applyReading(job) {
   narrationView = job.narrationView;
   detectedKey = job.key;
   notesUnavailable = job.notesUnavailable;
-  restoredAt = null;
-}
-
-/**
- * Repli audio : réutilise le pipeline d'analyse d'accords déjà en place
- * (`analyzer:process-file`), en mode `posthoc_discriminator`, plutôt que d'en
- * écrire un second. C'est le même moteur que l'onglet Analyse.
- *
- * La traduction des champs vit dans `src/pedagogie/audio-fallback.js` : elle
- * lisait `start` / `end` là où le moteur écrit `startTime` / `endTime`, et
- * vidait donc la grille en silence. Voir l'en-tête de ce module.
- */
-async function runAudioFallback(originalPath) {
-  const api = window.electronAPI;
-  if (!api?.analyzer?.processFile) return { segments: [], key: null };
-  const result = await api.analyzer.processFile(originalPath, {
-    analyzeBass: false,
-    observationMode: 'posthoc_discriminator',
-  });
-  return { segments: normalizeAnalyzerChords(result), key: result?.key ?? null };
+  v2nState = job.v2nState ?? null;
 }
 
 /** Remet à zéro tout ce qui concerne la parole. Appelé à chaque nouveau relevé. */
@@ -1817,26 +1381,6 @@ function resetNarration() {
   narrationView = [];
   detectedKey = null;
   notesUnavailable = null;
-}
-
-/**
- * Transcription de la bande son par le modèle local (faster-whisper).
- *
- * Ne lève jamais : une panne de transcription ne doit pas emporter le relevé
- * d'accords, qui est le cœur de l'écran. Elle devient un état d'indisponibilité,
- * traduit en message par transcription.js.
- */
-async function runTranscription(originalPath) {
-  const api = window.electronAPI;
-  // Pas d'IPC du tout (environnement de test, preload ancien) : on ne prétend
-  // pas que la vidéo est muette, on dit que rien n'a été écouté.
-  if (!api?.pedagogie?.transcribeVideo) return { available: false, reason: 'not-attempted' };
-  try {
-    return await api.pedagogie.transcribeVideo(originalPath, {});
-  } catch (err) {
-    console.warn('[Pedagogie] transcription échouée :', err);
-    return { available: false, reason: 'failed', detail: err.message };
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1941,7 +1485,7 @@ function renderFormat() {
     className: 'pedagogie-format-text',
     text: fromImage
       ? `${analysis.stats.segmentCount} accords relevés sur ${formatTime(analysis.stats.duration)}.${analysis.soundCheck ? ` ${soundCheckSentence(analysis.soundCheck)}` : ''}`
-      : 'Aucun clavier lisible à l\'image ; le relevé vient du son.',
+      : 'Lecture du clavier lumineux indisponible. Le relevé s’appuie sur le son.',
   }));
 }
 
@@ -1996,7 +1540,7 @@ function renderReading() {
   const path = selectedPath;
   const status = tutorialStatus(path);
   const failed = lastFailure?.path === path && !analysis && status !== 'reading' && status !== 'waiting';
-  const show = Boolean(path) && status !== 'ready' && (memoryChecked || status === 'reading' || status === 'waiting');
+  const show = Boolean(path) && status !== 'ready';
   box.hidden = !show;
   if (!show) return;
   const name = tutorialTitle(path);
@@ -2006,12 +1550,14 @@ function renderReading() {
   let hint = 'Tu peux aller dans les autres onglets, ou revenir à tes tutoriels : l\'analyse continue. Le Copilote s\'ouvrira quand elle sera finie.';
   let still = false;
   if (status === 'reading') {
+    const reading = pendingJobForPath(path);
     step = reading.step || 'Préparation…';
     elapsed = `Depuis ${elapsedText(Date.now() - reading.startedAt)}`;
   } else if (status === 'waiting') {
     title = 'Analyse en attente';
-    const other = reading ? tutorialTitle(reading.path) : '';
-    step = other ? `« ${other} » est en cours d'analyse : celui-ci passera juste après.` : 'Un autre tuto passe avant.';
+    const current = activeJob();
+    const other = current?.path !== path ? current?.title : null;
+    step = other ? `« ${other} » est en cours d'analyse.` : 'Préparation…';
   } else if (failed) {
     title = 'L\'analyse n\'a pas abouti';
     step = lastFailure.status?.message || '';
@@ -2251,6 +1797,7 @@ function seekVideo(seconds) {
 export function initPedagogieTab() {
   els.root = document.getElementById('practice-view-pedagogie');
   if (!els.root) return;
+  subscribe(onTutorialJob);
   // [Claude] — 2026-09-25 — Le Copilote lit le tutoriel par le registre (sans importer cet écran).
   registerCopilotContext('tutorial', getPedagogieCopilotContext);
 

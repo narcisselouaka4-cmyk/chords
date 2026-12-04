@@ -12,8 +12,8 @@
 // La conversation du Copilote sur un tuto est déjà gardée par le Copilote lui-même
 // (copilot-history.js, reprise par resumeOrStartConversation) : rien à faire ici.
 //
-// Un relevé n'est rendu que s'il est encore celui du fichier (même taille, même date de
-// modification) : un tuto remplacé sur le disque est relu.
+// Les nouveaux relevés sont liés au contenu. La taille et la date restent le contrôle
+// de migration des anciens relevés, dont seule la clé de chemin était connue.
 //
 // Les accès au disque passent par l'API `files` d'Electron (preload), injectée : le
 // module se teste sans Electron (test-tutorial-memory.js). Refaire le relevé d'un tuto
@@ -84,7 +84,7 @@ export function staleImageReading(analysis) {
   return analysis.source === 'audio' && revision < AUDIO_RECHECK_REVISION;
 }
 
-/** Clé courte et stable d'un chemin de tuto : FNV-1a 32 bits, en hexadécimal. */
+/** Ancienne clé de chemin et identifiant historique du catalogue : FNV-1a 32 bits. */
 export function memoryKey(path) {
   let hash = 0x811c9dc5;
   for (const ch of String(path || '')) {
@@ -175,15 +175,29 @@ export function cardDuration(seconds) {
 export function createTutorialMemory(files, home) {
   const dir = memoryDir(home);
   const indexPath = `${dir}/index.json`;
-  const analysisPath = (path) => `${dir}/${memoryKey(path)}.json`;
+  const analysisPath = (path, mediaKey) => {
+    const [kind, value] = String(mediaKey || '').split(':');
+    let name = memoryKey(path);
+    if (kind === 'media' && /^[a-f0-9]{64}$/.test(value)) name = `media${value}`;
+    if (kind === 'youtube' && /^[\w-]{11}$/.test(value)) {
+      // Le nom sur disque reste portable et distingue les ID YouTube selon la casse.
+      name = `youtube${[...value].map((ch) => ch.charCodeAt(0).toString(16)).join('')}`;
+    }
+    return `${dir}/${name}.json`;
+  };
   let ready = null;
-  let index = null;
+  let indexPromise = null;
   // Les écritures de l'index se suivent (lire, changer, écrire) : jamais deux à la fois.
   let queue = Promise.resolve();
 
   const ensure = () => {
     if (!ready) ready = Promise.resolve(files?.ensureDir?.(dir)).catch(() => null);
     return ready;
+  };
+  const serialize = (task) => {
+    const operation = queue.then(task);
+    queue = operation.catch(() => {});
+    return operation;
   };
   const readJson = async (path) => {
     try {
@@ -196,56 +210,109 @@ export function createTutorialMemory(files, home) {
   };
 
   /** Les fiches de l'accueil : { [chemin]: { duration, thumb, analyzedAt } }. */
-  async function readIndex() {
-    if (index) return index;
-    const saved = await readJson(indexPath);
-    index = saved && typeof saved === 'object' && saved.cards && typeof saved.cards === 'object' ? saved.cards : {};
-    return index;
+  function readIndex() {
+    indexPromise ??= readJson(indexPath).then((saved) => (
+      saved?.cards && typeof saved.cards === 'object' ? saved.cards : {}
+    ));
+    return indexPromise;
+  }
+
+  async function writeCard(path, patch) {
+    await ensure();
+    const cards = await readIndex();
+    const card = { ...(cards[path] || {}), ...patch };
+    await files.writeFile(indexPath, JSON.stringify({ version: MEMORY_VERSION, cards: { ...cards, [path]: card } }));
+    cards[path] = card;
+    return card;
   }
 
   /** Complète la fiche d'un tuto (vignette, durée, date du relevé). */
   function updateCard(path, patch) {
-    queue = queue.then(async () => {
-      await ensure();
-      const cards = await readIndex();
-      cards[path] = { ...(cards[path] || {}), ...patch };
-      await files.writeFile(indexPath, JSON.stringify({ version: MEMORY_VERSION, cards }));
-      return cards[path];
-    }).catch((err) => {
+    return serialize(() => writeCard(path, patch)).catch((err) => {
       console.warn('[Pedagogie] fiche non enregistrée :', err?.message || err);
       return null;
     });
-    return queue;
+  }
+
+  function attachAnalysis(path, packed, media) {
+    return readIndex().then((cards) => writeCard(path, {
+      analyzedAt: packed.savedAt,
+      ...(media?.key ? { mediaKey: media.key, fingerprint: media.fingerprint, youtubeId: media.youtubeId } : {}),
+      ...(cards[path]?.fingerprint && cards[path].fingerprint !== media?.fingerprint ? { thumb: null } : {}),
+      ...(media?.title ? { title: media.title } : {}),
+      ...(media?.duration > 0 ? { duration: media.duration } : {}),
+    }));
   }
 
   /** Garde le relevé d'un tuto, et note sur sa fiche qu'il est lu. */
-  async function saveAnalysis(entry) {
-    await ensure();
+  function saveAnalysis(entry) {
     const packed = packAnalysis(entry);
-    await files.writeFile(analysisPath(entry.path), JSON.stringify(packed));
-    await updateCard(entry.path, { analyzedAt: packed.savedAt });
-    return packed;
+    if (entry.media) Object.assign(packed, {
+      mediaKey: entry.media.key,
+      fingerprint: entry.media.fingerprint,
+      title: entry.media.title,
+      duration: entry.media.duration,
+      youtubeId: entry.media.youtubeId,
+      keyboard: entry.keyboard,
+      v2nState: entry.v2nState,
+    });
+    return serialize(async () => {
+      await ensure();
+      await files.writeFile(analysisPath(entry.path, packed.mediaKey), JSON.stringify(packed));
+      await attachAnalysis(entry.path, packed, entry.media);
+      return packed;
+    });
   }
 
-  /** Le relevé gardé d'un tuto, s'il est encore celui du fichier. */
-  async function loadAnalysis(path, stat = null) {
-    return unpackAnalysis(await readJson(analysisPath(path)), stat);
+  /** Migre l'ancien relevé au premier accès, en conservant la date et le fichier d'origine. */
+  async function loadAnalysis(path, stat = null, media = null) {
+    if (!media?.key) return unpackAnalysis(await readJson(analysisPath(path)), stat);
+    const target = analysisPath(path, media.key);
+    return serialize(async () => {
+      const current = await readJson(target);
+      if (current) {
+        const sameContent = media.youtubeId || current.fingerprint === media.fingerprint;
+        const saved = current.mediaKey === media.key && sameContent && unpackAnalysis(current);
+        if (!saved) return null;
+        const cards = await readIndex();
+        const card = cards[path];
+        if (card?.mediaKey !== media.key || card.analyzedAt !== saved.savedAt || card.fingerprint !== media.fingerprint) {
+          await attachAnalysis(path, saved, media).catch((err) => console.warn('[Pedagogie] fiche non enregistrée :', err.message));
+        }
+        return saved;
+      }
+      // Sans état actuel du fichier, la concordance avec un ancien relevé ne peut pas être vérifiée.
+      const legacy = stat && unpackAnalysis(await readJson(analysisPath(path)), stat);
+      if (!legacy || legacy.path !== path || legacy.size == null || legacy.mtimeMs == null) return null;
+      const migrated = { ...legacy, mediaKey: media.key, fingerprint: media.fingerprint, duration: media.duration, title: media.title };
+      try {
+        await ensure();
+        await files.writeFile(target, JSON.stringify(migrated));
+        await attachAnalysis(path, migrated, media);
+      } catch (err) {
+        console.warn('[Pedagogie] relevé ancien non migré :', err?.message || err);
+      }
+      return migrated;
+    });
   }
 
   /** Oublie un tuto : sa fiche et son relevé (la vidéo n'est pas touchée ici). */
   function forget(path) {
-    queue = queue.then(async () => {
+    return serialize(async () => {
       await ensure();
       const cards = await readIndex();
+      const mediaKey = cards[path]?.mediaKey;
       delete cards[path];
       await files.writeFile(indexPath, JSON.stringify({ version: MEMORY_VERSION, cards }));
       try { await files.deleteFile?.(analysisPath(path)); } catch (_) { /* pas de relevé gardé */ }
+      if (mediaKey && !Object.values(cards).some((card) => card.mediaKey === mediaKey)) {
+        try { await files.deleteFile?.(analysisPath(path, mediaKey)); } catch (_) { /* pas de relevé gardé */ }
+      }
       return true;
     }).catch((err) => {
       console.warn('[Pedagogie] fiche non effacée :', err?.message || err);
       return false;
     });
-    return queue;
   }
 
   return { dir, readIndex, updateCard, saveAnalysis, loadAnalysis, analysisPath, forget };
