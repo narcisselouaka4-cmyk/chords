@@ -2214,6 +2214,22 @@ function renderContextOffer() {
  */
 function onContextEvent(type, source) {
   return inOrder(async () => {
+    // [Claude] — 2026-12-04 — « Vue tuto » : le tuto qui s'ouvre est joint à cette conversation. Elle le prend comme
+    // source vivante (passage, moment de la vidéo) sans changer d'échange ni proposer « Parler de ce tutoriel ».
+    const entry = keeper.current();
+    if (type === 'announce' && entry && !entry.deleted && entry.attachments?.some((a) => a.status === 'ready' && matchesAttachmentSource(a, source))) {
+      if (!sameSource(entry.source, source)) {
+        entry.source = source;
+        entry.touched = true;
+        syncConversationSource(entry);
+        void keeper.save(entry);
+      }
+      offeredSource = null;
+      updateHeaderForMode();
+      refreshComposerForMode();
+      renderContextOffer();
+      return 'attach';
+    }
     const decision = decideContextEvent(keeper.stateFor(), { type, source });
     if (decision.action === 'switch') {
       await openSourceConversation(source);

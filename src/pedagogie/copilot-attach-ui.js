@@ -220,7 +220,8 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
     const shown = (attachments || []).filter((a) => a && !String(a.id || '').startsWith('legacy:'));
     strip.hidden = !shown.length;
     for (const a of shown) {
-      const chip = el('div', `copilot-attachment is-${a.status || 'pending'}`);
+      const tutoKind = ['tutorial', 'youtube'].includes(a.kind) ? ' is-tuto' : '';
+      const chip = el('div', `copilot-attachment is-${a.status || 'pending'}${tutoKind}`);
       const icon = el('span', 'copilot-attachment-icon');
       icon.innerHTML = ICONS[KIND_ICON[a.kind] || 'video'];
       const text = el('span', 'copilot-attachment-text');
@@ -237,7 +238,7 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
       // Vidéo sans clavier lumineux : les deux chemins, directement (Narcisse, 04/12).
       const path = attachmentPath(a);
       if (a.status === 'ready' && a.keyboard?.readable === false && path) {
-        const routes = el('div', 'copilot-attachment-routes');
+        const routes = el('div', 'copilot-attachment-routes is-tuto');
         routes.append(el('span', 'copilot-attachment-routes-title', `${a.title} :`));
         const grid = el('button', 'copilot-attachment-route', 'Relever les accords dans Analyse');
         grid.type = 'button';

@@ -19,7 +19,11 @@ export function attachmentKey(attachment) {
 }
 
 export function matchesAttachmentSource(attachment, source) {
-  return attachment.kind === source?.kind && attachmentKey(attachment) === source.key;
+  if (attachment.kind === source?.kind && attachmentKey(attachment) === source.key) return true;
+  // [Claude] — 2026-12-04 — Une vidéo jointe par le « + » porte sa clé de contenu ; Pédagogie IA annonce le tuto par son
+  // chemin. C'est le même tuto quand le chemin joint est celui qui s'ouvre.
+  return source?.kind === 'tutorial' && ['tutorial', 'youtube'].includes(attachment.kind)
+    && typeof attachment.ref === 'object' && Boolean(attachment.ref?.path) && attachment.ref.path === source.key;
 }
 
 export function attachmentsOf(history) {

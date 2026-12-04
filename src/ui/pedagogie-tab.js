@@ -1590,6 +1590,9 @@ function renderReading() {
  */
 let toastTimer = null;
 function showReadyToast(path) {
+  // [Claude] — 2026-12-04 — Dans l'onglet Copilote IA, la pièce jointe dit déjà « Prêt » et « Vue tuto » l'ouvre :
+  // pas de seconde annonce (règle de Narcisse : aucune répétition).
+  if (document.documentElement.dataset.appTab === 'copilot') return;
   if (typeof document === 'undefined' || !document.body) return;
   let toast = document.getElementById('pedagogie-ready-toast');
   if (!toast) {

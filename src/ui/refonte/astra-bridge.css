@@ -2914,3 +2914,6 @@
 .copilot-question-editor-foot > span { flex: 1 1 200px; color: var(--tr-muted); font-size: 11px; }
 .copilot-attachment-routes { align-items: center; }
 .copilot-attachment-routes-title { color: var(--tr-muted); font-size: 12px; }
+/* Vue tuto : la vidéo est à l'écran, sa pièce jointe ne se répète pas dans le Copilote ancré à côté. */
+#pedagogie-copilot-panel .copilot-attachments > .is-tuto { display: none; }
+#pedagogie-copilot-panel .copilot-attachments:not(:has(> :not(.is-tuto))) { display: none; }
