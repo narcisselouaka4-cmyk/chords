@@ -701,15 +701,19 @@ async function prepareRegionStep() {
 }
 
 /** Chemin déjà choisi par l'utilisateur (dialogue natif ou glisser-déposer) : valide le format et lance l'analyse. */
-function importAnalysisFile(filePath) {
+export function importAnalysisFile(filePath) {
   if (!filePath) return;
+  if (analysisRunning) {
+    showToast('Une analyse est en cours : attendez qu’elle se termine avant d’importer.', 4000, 'warning');
+    return;
+  }
   // Validation défensive : refuser un format qui aurait contourné le filtre natif ou la
   // liste blanche du glisser-déposer (electron/main.js, files:approve-dropped-file).
   if (!isAudioFile(filePath) && !isVideoFile(filePath) && inferSourceType(filePath) !== 'midi') {
     notifyError('Format non supporté\n\nFormats acceptés : MP3, WAV, M4A, MP4, MIDI.');
     return;
   }
-  loadAnalysisSource(inferSourceType(filePath, 'audio'), filePath);
+  return loadAnalysisSource(inferSourceType(filePath, 'audio'), filePath);
 }
 
 async function handleImportClick() {

@@ -94,5 +94,23 @@ const broken = fakeFiles();
 broken.store.set('/home/test/PianoJazzChords/Pedagogie/memoire/index.json', '{pas du json');
 check('index illisible : fiches vides, pas d\'erreur', JSON.stringify(await createTutorialMemory(broken, '/home/test').readIndex()) === '{}');
 
+const media = { key: `media:${'a'.repeat(64)}`, fingerprint: `media:${'a'.repeat(64)}`, duration: 725, title: 'Leçon' };
+const legacyPath = again.analysisPath(PATH);
+const migrated = await again.loadAnalysis(PATH, STAT, media);
+check('clé historique migrée sans effacer le fichier ni modifier la date ou le relevé',
+  migrated?.analysis.noteEvents[0].midi === 50 && migrated?.savedAt === JSON.parse(files.store.get(legacyPath)).savedAt
+  && files.store.has(legacyPath) && files.store.has(again.analysisPath(PATH, media.key)));
+const moved = '/dossier/renommé.mp4';
+check('une copie avec une autre date réutilise le relevé par contenu',
+  (await again.loadAnalysis(moved, { ...STAT, mtimeMs: STAT.mtimeMs + 5000 }, media))?.savedAt === migrated?.savedAt);
+check('la fiche du nouveau chemin est liée à la même analyse', (await again.readIndex())[moved]?.mediaKey === media.key);
+const wrongStat = createTutorialMemory(fakeFiles(), '/home/test');
+await wrongStat.saveAnalysis({ path: PATH, stat: STAT, analysis: ANALYSIS });
+check('un ancien fichier remplacé ne se rattache pas à la nouvelle clé',
+  await wrongStat.loadAnalysis(PATH, { ...STAT, mtimeMs: STAT.mtimeMs + 5000 }, media) === null);
+const stale = createTutorialMemory(fakeFiles(), '/home/test');
+await stale.saveAnalysis({ path: PATH, stat: STAT, analysis: drawnOld.analysis });
+check('la migration refuse les anciennes révisions', await stale.loadAnalysis(PATH, STAT, media) === null);
+
 console.log(`\n=== Résultat : ${passed}/${passed + failed} contrôles passés ===`);
 if (failed) process.exit(1);

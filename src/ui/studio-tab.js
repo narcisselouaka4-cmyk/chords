@@ -1507,14 +1507,14 @@ function isAudioOnlyByExtension(filePath) {
   return AUDIO_ONLY_FORMATS.includes(getFileExtension(filePath));
 }
 
-async function importFile() {
+export async function importFile(selectedPath) {
   if (!window.electronAPI?.files) {
     setStatus('Import disponible uniquement sous Electron');
     return;
   }
 
   try {
-    const filePath = await window.electronAPI.studio.selectFile();
+    const filePath = selectedPath ?? await window.electronAPI.studio.selectFile();
     if (!filePath) return;
 
     if (!isSupportedFormat(filePath)) {

@@ -229,19 +229,16 @@ export function explainUnrecognised(reason, detail) {
     case 'NoStrikeLine':
     case 'NoKeyboardRows':
     case 'NoWhiteGrid':
-      return 'Aucun clavier graphique n\'a été trouvé à l\'image. C\'est le cas des tutoriels '
-        + 'filmés sur un vrai piano : l\'analyse repose alors uniquement sur le son.';
+      return 'Pas de clavier lumineux à l’écran (un clavier graphique dont les touches s’allument).';
     case 'BlackKeyPattern':
     case 'InconsistentAnchor':
       return 'Un clavier a été entrevu mais sa lecture n\'est pas fiable (angle, incrustation, '
         + 'ou clavier partiellement masqué). L\'analyse repose uniquement sur le son.';
     case 'AllStrategiesFailed':
       if (detail) {
-        return 'Aucun clavier graphique n\'a pu être lu : ' + detail + '. L\'analyse repose '
-          + 'uniquement sur le son.';
+        return 'Lecture du clavier lumineux indisponible : ' + detail + '.';
       }
-      return 'Aucun clavier graphique n\'a pu être lu à l\'image. L\'analyse repose uniquement '
-        + 'sur le son.';
+      return 'Pas de clavier lumineux à l’écran (un clavier graphique dont les touches s’allument).';
     default:
       if (typeof reason === 'string' && reason.startsWith('UnstableGeometry')) {
         return 'Le clavier bouge d\'une image à l\'autre (plan qui change, zoom) : sa lecture '

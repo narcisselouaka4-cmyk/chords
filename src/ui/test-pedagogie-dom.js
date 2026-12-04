@@ -36,6 +36,8 @@ function stripComments(source) {
     .replace(/\/\*[\s\S]*?\*\//g, '');
 }
 const tabCode = stripComments(tabJs);
+const readingCode = stripComments(readText('src/pedagogie/tutorial-reading.js'));
+const jobsCode = stripComments(readText('src/pedagogie/tutorial-jobs.js'));
 
 let total = 0;
 let passed = 0;
@@ -106,7 +108,7 @@ check('Le handler IPC pedagogie:analyze-video existe',
   electronMain.includes("ipcMain.handle('pedagogie:analyze-video'"));
 check('Le preload actif expose analyzeVideo',
   preload.includes("ipcRenderer.invoke('pedagogie:analyze-video'"));
-check('Le contrôleur appelle bien cet IPC', tabCode.includes('pedagogie.analyzeVideo'));
+check('Le contrôleur appelle bien cet IPC', readingCode.includes('pedagogie.analyzeVideo'));
 check('L\'extraction d\'images réutilise ffmpeg, comme le remux Studio',
   /spawn\('ffmpeg'/.test(electronMain));
 check('Les images sont lues en flux, jamais toutes gardées en mémoire',
@@ -125,20 +127,20 @@ const streamFramesCode = electronMainCode.match(/async function streamFrames[\s\
 check('Le flux vidéo réutilise un tampon d\'image au lieu de Buffer.concat',
   streamFramesCode.includes('Buffer.allocUnsafe(frameBytes)') && !streamFramesCode.includes('Buffer.concat'));
 check('La transcription de la parole démarre après la lecture vidéo, pas en parallèle',
-  /let transcriptionPromise = null;[\s\S]*?const transcription = \(\) =>/.test(tabCode)
-  && !/const transcriptionPromise = runTranscription\(path\)/.test(tabCode)
-  && tabCode.indexOf('await api.pedagogie.analyzeVideo') < tabCode.indexOf('await transcription()'));
+  /let transcriptionPromise = null;[\s\S]*?const transcription = \(\) =>/.test(readingCode)
+  && !/const transcriptionPromise = runTranscription\(api, path\)/.test(readingCode)
+  && readingCode.indexOf('await api.pedagogie.analyzeVideo') < readingCode.indexOf('await transcription()'));
 
 // ---------------------------------------------------------------------------
 // 6. Le repli audio réutilise le pipeline existant
 // ---------------------------------------------------------------------------
 
 check('Le repli audio passe par analyzer.processFile, pas par un second moteur',
-  tabCode.includes('analyzer.processFile'));
+  readingCode.includes('analyzer.processFile'));
 check('Le repli audio demande le mode posthoc_discriminator',
-  tabCode.includes('posthoc_discriminator'));
+  readingCode.includes('posthoc_discriminator'));
 check('Le repli audio traduit les bornes par le module pur, pas à la main',
-  tabCode.includes('normalizeAnalyzerChords'));
+  readingCode.includes('normalizeAnalyzerChords'));
 check('La traduction lit bien startTime/endTime, les noms du moteur',
   readText('src/pedagogie/audio-fallback.js').includes('c?.startTime')
   && readText('src/pedagogie/audio-fallback.js').includes('c?.endTime'));
@@ -153,7 +155,7 @@ check('Le handler IPC pedagogie:transcribe-video existe',
   electronMain.includes("ipcMain.handle('pedagogie:transcribe-video'"));
 check('Le preload actif expose transcribeVideo',
   preload.includes("ipcRenderer.invoke('pedagogie:transcribe-video'"));
-check('Le contrôleur appelle bien cet IPC', tabCode.includes('pedagogie.transcribeVideo'));
+check('Le contrôleur appelle bien cet IPC', readingCode.includes('pedagogie.transcribeVideo'));
 
 check('La transcription réutilise l\'extraction audio existante, pas une seconde',
   /extractTrackAudio\([^)]*wavPath/.test(electronMain));
@@ -164,7 +166,7 @@ check('Les trois indisponibilités sont distinguées par l\'IPC',
   && electronMain.includes("'no-speech'")
   && electronMain.includes("reason: 'failed'"));
 check('Le contrôleur traduit le retour par le module pur',
-  tabCode.includes('normalizeTranscription') && tabCode.includes('alignNarration'));
+  readingCode.includes('normalizeTranscription') && readingCode.includes('alignNarration'));
 
 check('Le script Python suit le contrat du dépôt : JSON sur stdout, journaux sur stderr',
   transcriber.includes('print(json.dumps(') && transcriber.includes('file=sys.stderr'));
@@ -263,8 +265,8 @@ check('selectTrack() remet playbackStarted à false',
   && /function resetTutorialView\(\) \{\s*playbackStarted = false;/.test(tabCode));
 check('Supprimer le tuto ouvert (ou changer de vue) ramène aux cartes, lecture remise à zéro',
   /async function removeTutorial\(tut\)[\s\S]*?closeTutorial\(\)/.test(tabCode) && /function closeTutorial\(\)[\s\S]*?resetTutorialView\(\)/.test(tabCode));
-check('analyzeSelected() passe playbackStarted à true au début',
-  /async function analyzeSelected\(\)[\s\S]*?playbackStarted = true/.test(tabCode));
+check('Le lecteur devient prêt à réception du relevé de son propre tutoriel',
+  /const here = selectedPath === path;[\s\S]*?if \(here\) \{[\s\S]*?if \(state === 'ready'\) \{\s*applyReading\(result\);/.test(tabCode));
 
 // [Claude] — 2026-10-03 — Le Copilote est INTÉGRÉ à Pédagogie IA (Narcisse : « pourquoi
 // ne pas intégrer directement Copilot IA au sein de Pédagogie IA, plutôt que d'être
@@ -300,7 +302,7 @@ check('Plus de carte « Résumé du cours »',
 check('Plus de fiches du glossaire à l\'écran',
   !html.includes('id="pedagogie-glossary"'));
 check('Les détails techniques (V2N, pip, git lfs) sont repliés, le message reste en clair',
-  tabCode.includes("'Détails techniques'") && tabCode.includes('note(readingStatus(technical'));
+  tabCode.includes("'Détails techniques'") && readingCode.includes('note(readingStatus(technical'));
 
 const audioOnlyJs = readText('src/pedagogie/video-analysis.js');
 check('Le panneau notes ne répète plus le badge de provenance (explainUnrecognised retiré du rendu notes)',
@@ -390,10 +392,12 @@ check('« Calibrer le clavier » : caché par défaut, montré seulement si V2N 
 
 const pedagoCss = readText('src/ui/refonte/astra-pedagogie.css');
 check('Le relevé est gardé après une lecture réussie, et rouvert sans relire la vidéo',
-  tabCode.includes('createTutorialMemory') && /if \(succeeded && job\.analysis\) \{\s*await saveReading\(job\);/.test(tabCode)
-  && /restoreFromMemory\(path\)/.test(tabCode) && tabCode.includes('loadAnalysis(path, await fileStat(path))'));
+  jobsCode.includes('createTutorialMemory') && jobsCode.includes('await memory?.saveAnalysis({ ...result')
+  && /const saved = await memory\?\.loadAnalysis[\s\S]*?if \(saved\) \{ ready\(entry, resultFromMemory\(saved\), saved.savedAt, true\); return; \}/.test(jobsCode));
 check('Un tuto déjà analysé s\'ouvre sans nouvelle analyse ; « Refaire l\'analyse » relit tout',
-  /if \(!analysis && !isReadingHere\(\) && !waitingPaths\.has\(path\) && !isTooLong\(path\)\) analyzeSelected\(\);/.test(tabCode)
+  /if \(!isTooLong\(path\)\) analyzeSelected\(false\);/.test(tabCode)
+  && /function analyzeSelected\(force = true\)[\s\S]*?enqueueTutorial\(\{ path, force \}\)/.test(tabCode)
+  && /entry.force \? null : await loadReading\(/.test(jobsCode)
   && /id="pedagogie-redo-btn"[^>]*hidden[^>]*>Refaire l'analyse</.test(html) && /redoBtn\?\.addEventListener\('click', \(\) => \{ analyzeSelected\(\); \}\)/.test(tabCode));
 check('Accueil en cartes : vignette, durée, « Déjà lu »',
   html.includes('id="pedagogie-home-grid"') && tabCode.includes("className: 'pedago-card-thumb'") && tabCode.includes('cardDuration(card.duration)')
@@ -412,14 +416,14 @@ check('Une carte dit « Analyse en cours… » quand on est revenu aux cartes pe
 // ---------------------------------------------------------------------------
 check('Écran d\'attente de l\'analyse : la scène commune, l\'étape, le temps écoulé, « tu peux aller ailleurs »',
   /id="pedagogie-reading"[^>]*hidden[\s\S]*?<div data-chroma-stage><\/div>[\s\S]*?id="pedagogie-reading-step"[\s\S]*?id="pedagogie-reading-elapsed"/.test(html)
-  && tabCode.includes('Tu peux aller dans les autres onglets') && /readingTicker = setInterval\(renderReading, 1000\)/.test(tabCode));
+  && tabCode.includes('Tu peux aller dans les autres onglets') && /readingTicker = !finished && isReadingHere\(\) \? setInterval\(renderReading, 1000\)/.test(tabCode));
 check('Le Copilote ne s\'ouvre que sur un tuto analysé',
   /const ready = Boolean\(selectedPath && analysis && !isReadingHere\(\)\);/.test(tabCode) && /if \(viewActive && ready && els\.copilotSlot\)/.test(tabCode));
 check('Importer : la durée est lue avant la copie, 30 min au plus ; le tuto s\'ouvre et son analyse démarre',
   /const MAX_TUTORIAL_SECONDS = 30 \* 60;/.test(tabCode) && /api\.pedagogie\.thumbnail\(filePath, \{ width: 360 \}\)/.test(tabCode)
   && /duration > MAX_TUTORIAL_SECONDS[\s\S]{0,300}30 minutes au plus/.test(tabCode) && /importNotice\(''\);\s*selectTrack\(path\);/.test(tabCode));
 check('Prêt : un message, depuis n\'importe quel onglet, ouvre le tuto',
-  /if \(!\(here\(\) && isViewVisible\(\)\)\) showReadyToast\(path\);/.test(tabCode) && tabCode.includes("id: 'pedagogie-ready-toast'")
+  /if \(!job.cached && !\(here && isViewVisible\(\)\)\) showReadyToast\(path\);/.test(tabCode) && tabCode.includes("id: 'pedagogie-ready-toast'")
   && /function openTutorialAnywhere\(path\)/.test(tabCode));
 check('Un tuto trop long, ou une analyse qui n\'aboutit pas, est dit (et « Relancer l\'analyse »)',
   tabCode.includes("title = 'Tutoriel trop long'") && tabCode.includes("title = 'L\\'analyse n\\'a pas abouti'")
@@ -445,10 +449,9 @@ check('Le titre et le sous-titre de Pédagogie IA sont retirés',
 check('Retour aux cartes : vidéo arrêtée, plus de tuto ouvert, le Copilote quitte le mode tuto',
   /function closeTutorial\(\) \{[\s\S]*?pauseVideo\(\);[\s\S]*?selectedPath = null;[\s\S]*?destroyVideo\(\);[\s\S]*?new CustomEvent\('pedagogie-selection-change', \{ detail: \{ path: null \} \}\)/.test(tabCode));
 check('Un relevé est un travail à part : il continue après le retour aux cartes et reste gardé sous son tuto',
-  /async function runReading\(path\)/.test(tabCode) && /const here = \(\) => selectedPath === path;/.test(tabCode)
-  && /if \(here\(\)\) \{[\s\S]*?if \(succeeded && job\.analysis\) applyReading\(job\);/.test(tabCode)
-  && !/function selectTrack\(path\) \{\s*if \(busy\) return;/.test(tabCode)
-  && /readingQueue = readingQueue\.then\(/.test(tabCode));
+  tabCode.includes('subscribe(onTutorialJob)') && tabCode.includes('pendingJobForPath(path)')
+  && !/function closeTutorial\(\) \{[^}]*cancel\(/.test(tabCode)
+  && /const entry = pending.shift\(\);[\s\S]*?await run\(entry, inputs\);/.test(jobsCode));
 // [Claude] — 2026-11-13 — Le sélecteur « Style » a été retiré le 04/11/2026 (b717592, coffre :
 // interpretations-multiples-et-lecteur-sobre) : la demande part toujours en « auto », et le style
 // vient de ce que dit le pianiste. L'ancien contrôle exigeait encore la liste dans la page.
@@ -487,7 +490,7 @@ check('Le Copilote reçoit les notes JOUÉES (sans celles de sa voix), et les mo
   /const view = teacherView\(\);/.test(tabCode) && /const noteEvents = view\.played;/.test(tabCode)
   && /activity: view\.spans,/.test(tabCode) && /chordsWhilePlaying\(allChords, view\.spans\)/.test(tabCode));
 check('Sa pédale, entendue au son, est gardée avec le relevé et passée au Copilote',
-  /built\.pedals = \(piano\.pedals \|\| \[\]\)/.test(tabCode) && /pedals: measuredTutorialPedals\(analysis\)/.test(tabCode));
+  /built\.pedals = \(piano\.pedals \|\| \[\]\)/.test(readingCode) && /pedals: measuredTutorialPedals\(analysis\)/.test(tabCode));
 
 // ---------------------------------------------------------------------------
 // 13. [Claude] — 2026-10-03 — La plage du Copilote, choisie sans rien taper, 10 min au plus ; la
@@ -692,9 +695,9 @@ check('Les notes du pianiste sont nettoyées de ce que la lecture a pris pour de
   && activityCode.indexOf('readingArtifacts(read, { source })') < activityCode.indexOf('if (!fromSound(source)) return list;')
   && /export const KEY_BLOCK = 6;/.test(activityCode));
 check('La grille du relevé en usage est corrigée (relevé gardé et analyse neuve), le fichier gardé non',
-  /analysis = readingInUse\(saved\.analysis\);/.test(tabCode) && /analysis = readingInUse\(job\.analysis\);/.test(tabCode)
+  /analysis = readingInUse\(job\.analysis\);/.test(tabCode) && /applyReading\(result\);/.test(tabCode)
   && /return withoutReadingArtifacts\(raw, \{ source: raw\.notesSource \|\| \(raw\.source === 'audio' \? 'son' : 'image'\) \}\);/.test(tabCode)
-  && /analysis: job\.analysis,/.test(tabCode));
+  && jobsCode.includes('await memory?.saveAnalysis({ ...result'));
 
 // ---------------------------------------------------------------------------
 // 22. [Claude] — 2026-10-04 — Jamais d'appel d'outil écrit en texte sous les yeux du pianiste
