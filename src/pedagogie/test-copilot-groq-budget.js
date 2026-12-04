@@ -22,8 +22,12 @@ async function request(baseUrl) {
 const compact = await request('https://api.groq.com/openai/v1');
 const full = await request('https://example.test/v1');
 const openRouter = await request('https://openrouter.ai/api/v1');
-assert.deepEqual(openRouter.messages, compact.messages);
-assert.deepEqual(openRouter.tools, compact.tools);
+// 04/12 : Groq (8 000 jetons par minute) peut recevoir une version allégée ; OpenRouter, allégé de la même façon,
+// doit donner exactement la même requête.
+const { fitGroqRequest } = await import('../ai/groq-token-budget.js');
+const asGroq = fitGroqRequest('https://api.groq.com/openai/v1', { ...openRouter, max_tokens: undefined, max_completion_tokens: 1200 });
+assert.deepEqual(asGroq.messages, compact.messages);
+assert.deepEqual(asGroq.tools, compact.tools);
 // 12/11 : 1 200 pour la réponse + 4 000 pour le raisonnement, qui compte dans max_tokens chez OpenRouter.
 assert.equal(openRouter.max_tokens, 5200);
 assert.deepEqual(openRouter.reasoning, { effort: 'low' });
@@ -138,3 +142,29 @@ assert.equal(requests.length, 2);
 assert.equal(timedOut.error, 'AI_TIMEOUT');
 setCopilotTimeout(90000);
 console.log('Groq 10503/8000 : réserve 8192 → 5561, prise identique, plan validé ; deux appels maximum, aucune proposition tronquée ni repli local.');
+
+// [Claude] — 2026-12-04 — Avant l'envoi chez Groq, une requête trop lourde (vrai tuto joint) est allégée de ce qui sert
+// le moins : bibliothèque de mouvements, puis outil de mélodie ; jamais le contexte joint ni la conversation.
+{
+  const { fitGroqRequest } = await import('../ai/groq-token-budget.js');
+  const filler = 'x'.repeat(9000);
+  const body = {
+    max_completion_tokens: 1200,
+    messages: [
+      { role: 'system', content: `Consignes.\n\n## Bibliothèque de mouvements de référence\n- ${filler}\n\n## Tutoriel en cours\nFichier : Amazing Grace\n${'note '.repeat(2400)}` },
+      { role: 'user', content: 'c’est qui Cory Henry ?' },
+    ],
+    tools: [{ function: { name: 'play_melody_chords', parameters: { description: 'y'.repeat(1800) } } }, { function: { name: 'play_voicing' } }],
+  };
+  const fitted = fitGroqRequest('https://api.groq.com/openai/v1', body);
+  const system = fitted.messages[0].content;
+  assert.ok(!system.includes('Bibliothèque de mouvements'), 'bibliothèque retirée pour une question qui n’en parle pas');
+  assert.ok(system.includes('## Tutoriel en cours') && system.includes('Amazing Grace'), 'le tuto joint reste entier');
+  assert.equal(fitted.messages[1].content, 'c’est qui Cory Henry ?');
+  assert.ok(JSON.stringify({ m: fitted.messages, t: fitted.tools }).length / 3.2 + fitted.max_completion_tokens <= 8000, 'tient dans 8 000 jetons');
+  assert.equal(body.messages[0].content.includes('Bibliothèque de mouvements'), true, 'la requête d’origine n’est pas modifiée');
+  assert.equal(fitGroqRequest('https://api.example.test/v1', body), body, 'autres fournisseurs : rien ne change');
+  const small = { max_completion_tokens: 1200, messages: [{ role: 'system', content: 'court' }, { role: 'user', content: 'bonjour' }] };
+  assert.equal(fitGroqRequest('https://api.groq.com/openai/v1', small), small, 'requête légère : rien ne change');
+  console.log('✓ Groq : une requête trop lourde est allégée sans couper le tuto joint');
+}

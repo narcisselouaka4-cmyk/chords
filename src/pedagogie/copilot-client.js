@@ -29,7 +29,7 @@ import {isExplanationQuestion,explicitPlaybackRequest,proposalExplanationAnswer}
 
 import { getAIConfig, callChatCompletions } from '../ai/openai-config.js';
 import { COMPACT_COPILOT_SYSTEM_PROMPT, compactMovementsReference } from './copilot-compact-prompt.js';
-import { groqBudgetRetry } from '../ai/groq-token-budget.js';
+import { fitGroqRequest, groqBudgetRetry } from '../ai/groq-token-budget.js';
 import { classifyProviderFailure, embeddedProviderError, classifyTransportError, repairRejectedParameter } from '../ai/provider-errors.js';
 import { composeConversationRecall, pendingOperation, isResumeRequest, numberedChoice, CONSULT_CONVERSATION_TOOL, runConsultConversation } from './conversation-recall.js';
 import { REMEMBER_TOOL, REMEMBER_GUIDANCE, proposeAutoMemory, saveAutoMemory } from './auto-memory.js';
@@ -1972,6 +1972,7 @@ const retryAfterOf = (response) => { try { return response?.headers?.get?.('retr
 
 async function callChatCompletionOnce(config, body) {
   if (activeTurn.cancelled) return { ok: false, error: 'AI_CANCELLED' };
+  body = fitGroqRequest(config.baseUrl, body);
   // Un parcours lourd (harmonisation) peut demander plus que le délai d'un échange ordinaire.
   const cap = config.callTimeoutMs || copilotTimeoutMs;
   const timeoutMs = Math.min(cap, config.copilotDeadline ? config.copilotDeadline - Date.now() : cap);
