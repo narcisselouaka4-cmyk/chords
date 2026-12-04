@@ -7,9 +7,13 @@
 // contexte ; le Copilote le lit au moment d'en avoir besoin. Module pur.
 
 import { attachmentKey } from './conversation-attachments.js';
-import { createTutorialMemory } from './tutorial-memory.js';
+import { consultantExercise, compactAttachmentContext } from './copilot-attachment-context.js';
+import { findAnalyzedTutorial, getTutorialMemory } from './tutorial-jobs.js';
+import { keyboardReading } from './tutorial-reading.js';
 import { chordsWhilePlaying, teacherActivity } from './teacher-activity.js';
 import { compactTimeline } from './teacher-notes.js';
+import { analysisGridContext, readAnalysisGrids, readPlayingSession, readStudioTrack } from './copilot-attachment-sources.js';
+import { sessionFingerprint } from './conversation-continuity.js';
 
 const providers = new Map();
 
@@ -41,45 +45,78 @@ export function readCopilotContext(kind) {
   }
 }
 
-/** Reprend un relevé existant sans ouvrir ni analyser la vidéo. */
-async function savedTutorialContext(path, title) {
-  const files = globalThis.window?.electronAPI?.files;
-  if (!files?.stat || !files?.homeDir) return null;
-  const [stat, home] = await Promise.all([files.stat(path), files.homeDir()]);
-  if (!stat || !home) return null;
-  const saved = await createTutorialMemory(files, home).loadAnalysis(path, stat);
-  if (saved?.path !== path) return null;
-  const { analysis, narration, key, notesUnavailable } = saved;
+/** Reprend un relevé existant par contenu, sans analyser ni ouvrir la vidéo. */
+async function savedTutorialContext(ref, title) {
+  const key = attachmentKey({ ref });
+  const path = ref?.path || (/^(?:\/|[A-Za-z]:[\\/])/.test(key || '') ? key : null);
+  const memory = await getTutorialMemory();
+  if (!memory) return null;
+  let saved = await memory.loadAnalysisByKey(key);
+  if (!saved && path) {
+    const found = await findAnalyzedTutorial(path);
+    if (found) saved = await memory.loadAnalysisByKey(found.key);
+  }
+  if (!saved) return null;
+  const { analysis, narration, notesUnavailable } = saved;
   const source = analysis.notesSource || (analysis.source === 'audio' ? 'son' : 'image');
   const view = teacherActivity({ notes: analysis.noteEvents, speech: narration, source });
   const allChords = analysis.segments.filter((segment) => segment.chord?.resolved)
     .map((segment) => ({ start: segment.start, end: segment.end, label: segment.chord.label }));
   const chords = view.cleaned.length ? chordsWhilePlaying(allChords, view.spans) : allChords;
+  const keyboard = saved.keyboard || keyboardReading({ implemented: analysis.source === 'video', reason: analysis.reason });
+  const sourceLabel = keyboard.kind === 'no-lit-keyboard'
+    ? 'Relevé de Pédagogie IA. Pas de clavier lumineux à l’écran. Le relevé s’appuie sur le son.'
+    : 'Relevé gardé dans Pédagogie IA.';
   return {
-    type: 'tutorial', path, name: title, key, chords, transcript: narration, notesUnavailable,
-    sourceLabel: 'relevé gardé dans Pédagogie IA', notesTimeline: compactTimeline(view.played, chords),
+    path: path || saved.path, name: title, duration: saved.duration, key: saved.key, chords, transcript: narration,
+    notesUnavailable: notesUnavailable || (keyboard.kind === 'no-lit-keyboard' ? 'Pas de clavier lumineux à l’écran.' : null), keyboard,
+    sourceLabel,
+    notesTimeline: compactTimeline(view.played, chords, { maxLines: 17 }),
+    noteEvents: view.played, pedals: analysis.pedals,
   };
 }
 
-/** Un écran peut fournir un relevé sérialisable dans ref.context avant de marquer la pièce prête. */
-export async function resolveAttachmentContext(attachment, liveContext = null) {
-  if (attachment.status !== 'ready') return null;
-  const { kind, title, ref } = attachment;
-  if (ref?.context && typeof ref.context === 'object') {
-    const type = kind === 'youtube' ? 'tutorial' : kind;
-    return { name: title, ...ref.context, type };
-  }
+async function sourceContext(kind, ref, title, liveContext) {
+  if (ref?.context && typeof ref.context === 'object') return ref.context;
   if (liveContext) return liveContext;
-  if (kind === 'tutorial') {
-    const key = attachmentKey(attachment);
-    const tutorial = readCopilotContext('tutorial');
-    if (tutorial?.path === key) return tutorial;
-    return savedTutorialContext(key, title).catch(() => null);
+  const key = attachmentKey({ ref });
+  switch (kind) {
+    case 'youtube':
+    case 'tutorial': {
+      const current = readCopilotContext('tutorial');
+      if (current?.path === key && current.chords) return current;
+      return savedTutorialContext(ref, title);
+    }
+    case 'session': {
+      const session = await readPlayingSession(key);
+      return !ref?.fingerprint || ref.fingerprint === sessionFingerprint(session) ? session : null;
+    }
+    case 'take':
+      return Array.isArray(ref?.take?.events) ? ref.take : null;
+    case 'studio':
+      return readStudioTrack(key, ref?.stem, readCopilotContext('analysis'));
+    case 'analysis': {
+      const grid = (await readAnalysisGrids(readCopilotContext('analysis'))).find(({ id }) => id === key);
+      return grid ? analysisGridContext(grid) : null;
+    }
+    case 'exercise': {
+      const exercise = readCopilotContext('exercise');
+      if (exercise && (exercise.id === key || ('exercice:' + exercise.title) === key)) return exercise;
+      return consultantExercise(key, title);
+    }
+    default:
+      return null;
   }
-  if (kind === 'exercise') {
-    const exercise = readCopilotContext('exercise');
-    const key = attachmentKey(attachment);
-    if (exercise && (exercise.id === key || `exercice:${exercise.title}` === key)) return exercise;
+}
+
+/** La source reste disponible pour le rejeu ; le texte du relevé est borné pour le modèle. */
+export async function resolveAttachmentContext(attachment, liveContext = null) {
+  if (attachment?.status !== 'ready') return null;
+  const { kind, title, ref } = attachment;
+  try {
+    const context = await sourceContext(kind, ref, title, liveContext);
+    return context ? compactAttachmentContext(kind, title, context) : null;
+  } catch {
+    return null;
   }
-  return null;
 }

@@ -2,6 +2,7 @@ import { createModulationFeedback } from './components/modulation-feedback.js';
 import { formatMusicChord, formatMusicNote, notationOptions } from './music-notation.js';
 import { normalizeGridSettings, effectiveGridTempo } from '../analyzer/musical-grid.js';
 import { readGridView } from '../analyzer/grid-project.js';
+import { registerCopilotContext } from '../pedagogie/copilot-context.js';
 import { createAnalysisMusicView as createMusicalGridView } from './components/analysis-music-view.js';
 import { selectMediaFile, selectAnalysisFile, createAudioPlayer, isSupportedMediaFile, isAudioFile, isVideoFile } from '../audio/media-engine.js';
 import { createRegionPlayer } from './components/analyzer-region-player.js';
@@ -262,6 +263,10 @@ let audioIdentity = null;
 let currentProjectOrphanedOverrides = {};
 
 export function initAnalyzerTab() {
+  registerCopilotContext('analysis', () => currentAudioPath && currentAnalysis?.chords?.length ? {
+    id: buildProjectPath(currentAudioPath), title: currentFileName, path: currentAudioPath,
+    analysis: currentAnalysis, grid: { settings: gridSettings, rhythm: gridRhythm },
+  } : null);
   analyzer = createAudioAnalyzer();
   bindImportButton();
   bindPlayerControls();
