@@ -38,7 +38,6 @@ global.window = {
 const {
   AUTONOMOUS_HISTORY_KEY,
   nextModeOnSelectionChange,
-  toggleButtonState,
   reviewButtonState,
   copilotErrorText,
   splitAnswerNotes,
@@ -89,51 +88,6 @@ function testNextModeOnSelectionChange() {
   check(
     'Nouvelle session en mode session → reste session',
     nextModeOnSelectionChange('session', null, 'sess-123') === 'session'
-  );
-}
-
-function testToggleButtonState() {
-  const autonomousNoPath = toggleButtonState('autonomous', null);
-  check(
-    'Bouton caché en mode autonome sans tutoriel',
-    autonomousNoPath.visible === false
-  );
-
-  const autonomousWithPath = toggleButtonState('autonomous', '/x.mp4');
-  check(
-    'Bouton visible en mode autonome avec tutoriel',
-    autonomousWithPath.visible === true
-  );
-  check(
-    'Libellé "Mode tutoriel" en mode autonome',
-    autonomousWithPath.label === 'Mode tutoriel'
-  );
-
-  const tutorialWithPath = toggleButtonState('tutorial', '/x.mp4');
-  check(
-    'Bouton visible en mode tutoriel',
-    tutorialWithPath.visible === true
-  );
-  check(
-    'Libellé "Revenir au mode autonome" en mode tutoriel',
-    tutorialWithPath.label === 'Revenir au mode autonome'
-  );
-
-  const session = toggleButtonState('session', null);
-  check(
-    'Bouton visible en mode session',
-    session.visible === true
-  );
-  check(
-    'Libellé "Revenir au mode autonome" en mode session',
-    session.label === 'Revenir au mode autonome'
-  );
-
-  // [Claude] — 2026-09-25 — Mode exercice (« Demander au Copilote » dans Exercices).
-  const exercise = toggleButtonState('exercise', null);
-  check(
-    'Mode exercice : bouton « Revenir au mode autonome » visible',
-    exercise.visible === true && exercise.label === 'Revenir au mode autonome'
   );
 }
 
@@ -224,7 +178,6 @@ function testExampleSubtitle() {
 
 async function runTests() {
   testNextModeOnSelectionChange();
-  testToggleButtonState();
   testReviewButtonState();
   testCopilotErrorText();
   testSplitAnswerNotes();

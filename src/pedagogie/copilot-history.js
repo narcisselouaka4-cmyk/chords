@@ -13,10 +13,11 @@
 
 import { getUserDataDir } from './tutorial-library.js';
 import {buildConversationMemory,MEMORY_FILE} from './copilot-memory.js';
+import { attachmentsOf, AUTONOMOUS_KEY } from './conversation-attachments.js';
 
 export const STORAGE_VERSION = 2;
 export const COPILOT_DIR_NAME = 'PedagogieCopilot';
-export const AUTONOMOUS_HISTORY_KEY = '__copilot_autonomous__';
+export const AUTONOMOUS_HISTORY_KEY = AUTONOMOUS_KEY;
 
 function generateConversationId() {
   return `conv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -91,7 +92,10 @@ export async function loadHistory(conversationId) {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed.messages)) return null;
     // Réindexation des anciens échanges aussi : aucune migration destructive.
-    return { conversationId, tutorialPath: parsed.tutorialPath || '', source: parsed.source?.key ? parsed.source : null, messages: parsed.messages, memory:buildConversationMemory(parsed.messages,{conversationId}) };
+    return {
+      conversationId, tutorialPath: parsed.tutorialPath || '', source: parsed.source?.key ? parsed.source : null,
+      attachments: attachmentsOf(parsed), messages: parsed.messages, memory: buildConversationMemory(parsed.messages, { conversationId }),
+    };
   } catch (err) {
     if (err?.code === 'ENOENT' || err?.message?.includes('ENOENT')) return null;
     console.warn('[CopilotHistory] Chargement impossible :', err);
@@ -105,15 +109,15 @@ export async function loadHistory(conversationId) {
  * @param {string} conversationId
  * @param {string} tutorialPath
  * @param {object[]} messages
- * @param {{source?: {kind: string, key: string, label?: string, fingerprint?: string}}} [extra]
+ * @param {{source?: {kind: string, key: string, label?: string, fingerprint?: string}, attachments?: object[]}} [extra]
  *   [Claude] — 2026-11-10 — La source de la conversation (tutoriel, session, exercice), gardée
  *   avec elle : la rouvrir depuis l'historique ne la transforme plus en conversation libre.
  * @returns {Promise<boolean>}
  */
 export async function saveHistory(conversationId, tutorialPath, messages, extra = {}) {
   if (!conversationId || !Array.isArray(messages)) return false;
-  // Une conversation sans message ne s'écrit pas : c'est ce qui peuplait l'historique de vides.
-  if (messages.length === 0) return false;
+  // Une liste explicite peut garder une pièce jointe avant le premier message, ou acter son retrait.
+  if (messages.length === 0 && !Array.isArray(extra.attachments)) return false;
   if (!(await ensureDir())) return false;
   const api = typeof window !== 'undefined' ? window.electronAPI?.files : null;
   if (!api?.writeFile) return false;
@@ -124,6 +128,7 @@ export async function saveHistory(conversationId, tutorialPath, messages, extra 
     tutorialPath: tutorialPath || '',
     updatedAt: new Date().toISOString(),
     ...(extra?.source?.key ? { source: extra.source } : {}),
+    attachments: attachmentsOf({ ...extra, tutorialPath, messages }),
     messages,
     memory: buildConversationMemory(messages,{conversationId}),
   };
@@ -227,6 +232,7 @@ export async function listAllConversations() {
       let updatedAt = null;
       let preview = '';
       let tutorialPath = '';
+      let attachments = [];
       // [Claude] — 2026-10-16 — La PREMIÈRE QUESTION du pianiste titre la conversation : c'est elle
       // qu'il reconnaît, bien mieux que le début de la réponse. Le nombre d'échanges dit d'un coup
       // d'œil si la conversation a duré. L'aperçu (la réponse) reste, en seconde ligne.
@@ -242,9 +248,10 @@ export async function listAllConversations() {
           // Un fichier JSON du dossier qui n'est pas une conversation (ni messages ni origine) est ignoré.
           if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.messages) && !('tutorialPath' in parsed))) continue;
           if (!Array.isArray(parsed.messages)) unreadable = true;
-          else empty = parsed.messages.length === 0;
+          else empty = parsed.messages.length === 0 && !(Array.isArray(parsed.attachments) && parsed.attachments.length);
           updatedAt = parsed.updatedAt || null;
           tutorialPath = parsed.tutorialPath || '';
+          attachments = attachmentsOf(parsed);
           const messages = Array.isArray(parsed.messages) ? parsed.messages.filter((m) => !m.isTyping) : [];
           messageCount = messages.filter((m) => m.role === 'user' || m.role === 'assistant').length;
           title = cleanPreview(messages.find((m) => m.role === 'user')?.content, 90);
@@ -257,6 +264,7 @@ export async function listAllConversations() {
       conversations.push({
         conversationId: entry.name.replace(/\.json$/, ''),
         tutorialPath,
+        attachments,
         updatedAt,
         preview,
         title,

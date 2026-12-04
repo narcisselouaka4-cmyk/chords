@@ -1503,7 +1503,10 @@ function formatContext(context, options = {}) {
       lines.push('## Notes jouées par le pianiste (moment accord : main gauche | main droite · puis la ligne jouée)');
       if (context.notesTimeline?.length) lines.push(...context.notesTimeline);
       else lines.push(`${context.noteEvents.length} événements de notes sont disponibles pour le lecteur du passage. N'invente pas de répartition des mains ni de notes absentes du relevé.`);
-      lines.push("Pour faire entendre un passage, un lick ou un voicing du pianiste : play_tutorial_passage (start, end en secondes ; hand ; transposeTo pour l'appliquer dans une autre tonalité).");
+      if (!options.attachment) {
+        lines.push("Pour faire entendre un passage, un lick ou un voicing du pianiste : play_tutorial_passage "
+          + "(start, end en secondes ; hand ; transposeTo pour l'appliquer dans une autre tonalité).");
+      }
       lines.push('Les adaptations de voicing, mouvement ou ligne à une autre progression sont vérifiées par le moteur local. Ne choisis pas une autre source, une autre cible ou des notes de remplacement si cette vérification manque.');
     } else if (context?.activitySummary && !context?.notesUnavailable) {
       // [Claude] — 2026-10-03 — Des notes ont été relevées, mais là où il parlait : ce n'est
@@ -1515,7 +1518,18 @@ function formatContext(context, options = {}) {
   } else if (type === 'exercise') {
     // [Claude] — 2026-09-25 — L'exercice affiché (onglet Exercices) : voicings exacts, étape, essais.
     lines.push(...exerciseContextLines(context));
-    lines.push("Pour faire entendre les accords de la carte tels quels : play_exercise (chords : « current », « all » ou leurs noms).");
+    if (!options.attachment) {
+      lines.push("Pour faire entendre les accords de la carte tels quels : play_exercise (chords : « current », « all » ou leurs noms).");
+    }
+  } else if (options.attachment) {
+    if (context.key) lines.push(`Tonalité : ${context.key}`);
+    if (context.tempo) lines.push(`Tempo : ${context.tempo} BPM`);
+    if (typeof context.summary === 'string') lines.push(context.summary);
+    if (Array.isArray(context.lines)) lines.push(...context.lines);
+    for (const chord of Array.isArray(context.chords) ? context.chords : []) {
+      const label = typeof chord === 'string' ? chord : chord?.label;
+      if (label) lines.push(Number.isFinite(chord.start) ? `- ${formatTime(chord.start)} : ${label}` : `- ${label}`);
+    }
   }
 
   if (type === 'tutorial') lines.push(...evidenceLines(tutorialEvidence(context)));
@@ -1529,6 +1543,24 @@ function formatContext(context, options = {}) {
   }
 
   lines.push(...playingHarmonyFacts(context?.playing?.passage||context?.playing?.session));
+
+  if (options.attachment) return lines.join('\n');
+
+  if (context?.sources?.length) {
+    lines.push('', '## Pièces jointes de la conversation',
+      'Distingue les faits de chaque source par son titre. '
+      + 'Les outils de jeu du tutoriel, de la session et de l’exercice visent uniquement le contexte principal.');
+    for (const source of context.sources) {
+      lines.push(`### ${source.title} (${source.kind})`);
+      if (source.status === 'processing') {
+        const progress = Number.isFinite(source.progress) ? ` (${Math.round(source.progress * 100)} %)` : '';
+        lines.push(`En cours d’analyse${progress}. Réponds avec les pièces prêtes et signale que celle-ci est en cours d’analyse.`);
+      } else {
+        const text = source.context ? formatContext(source.context, { attachment: true }) : '';
+        lines.push(text || 'Le contenu de cette pièce n’est pas disponible pour ce tour.');
+      }
+    }
+  }
 
   lines.push(`Clavier MIDI virtuel : ${isVirtualKeyboardCollapsed() ? 'masqué' : 'visible'}`);
   if (options.copilotStyleId) {

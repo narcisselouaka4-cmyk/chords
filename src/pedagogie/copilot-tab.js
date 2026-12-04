@@ -31,15 +31,17 @@ import {
 } from './copilot-history.js';
 import {
   createConversationKeeper, decideContextEvent, sourceFromKey, sameSource,
-  sessionFingerprint, conversationMatchesSession,
+  sessionFingerprint, conversationMatchesSession, autonomousSource,
 } from './conversation-continuity.js';
+import { addAttachment, attachmentKey, contextSourcesOf, matchesAttachmentSource, removeAttachment, updateAttachment } from './conversation-attachments.js';
+import { editUserMessage, regenerateLastResponse, selectVersion } from './message-versions.js';
 import { sendCopilotMessage, extractTextToolCalls, wantsToHear, cancelCopilotRequest } from './copilot-client.js';
 import { copilotErrorText } from './copilot-errors.js';
 import { undoAutoMemory, memoryNoticeText } from './auto-memory.js';
 import { hasAIKey } from '../ai/openai-config.js';
 import { liveTake } from '../recorder/live-take.js';
 import { reviewTake } from '../recorder/take-review.js';
-import { readCopilotContext } from './copilot-context.js';
+import { readCopilotContext, resolveAttachmentContext } from './copilot-context.js';
 import { transferTargets } from './copilot-client.js';
 import { applyTutorialPassage } from './tutorial-transfer.js';
 import { transposeChordLabel } from './teacher-notes.js';
@@ -150,14 +152,6 @@ export function nextModeOnSelectionChange(currentMode, newTutorialPath, newSessi
   return currentMode;
 }
 
-/** État du bouton de bascule (visibilité + libellé) selon mode + sélection. */
-export function toggleButtonState(mode, tutorialPath) {
-  if (mode === 'tutorial' || mode === 'session' || mode === 'exercise') {
-    return { visible: true, label: 'Revenir au mode autonome' };
-  }
-  return { visible: Boolean(tutorialPath), label: 'Mode tutoriel' };
-}
-
 function el(tag, props = {}, children = []) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
@@ -208,7 +202,8 @@ function getSessionContext() {
 /** Exercice affiché (relu à chaque question : étape, tonalité et essais à jour). */
 function getExerciseContext() {
   if (currentMode !== 'exercise') return null;
-  return readCopilotContext('exercise');
+  const context = readCopilotContext('exercise');
+  return context?.title === currentExerciseTitle ? context : null;
 }
 
 /** Clé de l'historique de la conversation selon le mode (tutoriel, session, exercice, autonome). */
@@ -1322,6 +1317,60 @@ function stashDraft() {
   keeper.setDraftTake(draftTake);
 }
 
+function publishAttachments(entry) {
+  document.dispatchEvent(new CustomEvent('copilot-attachments-change', {
+    detail: { conversationId: entry.id, attachments: structuredClone(entry.attachments) },
+  }));
+}
+
+export function getConversationAttachments() {
+  return structuredClone(keeper.current()?.attachments || []);
+}
+
+function changeAttachments(change, conversationId) {
+  return inOrder(async () => {
+    const entry = conversationId ? await keeper.find(conversationId) : keeper.current();
+    if (!entry || entry.deleted) return false;
+    const attachments = change(entry);
+    if (attachments === entry.attachments) return false;
+    entry.attachments = structuredClone(attachments);
+    entry.touched = true;
+    entry.pinned = true;
+    if (entry === keeper.current()) {
+      syncConversationSource(entry);
+      refreshConversationView();
+    }
+    const saving = keeper.save(entry);
+    publishAttachments(entry);
+    return saving;
+  });
+}
+
+export function addConversationAttachment(attachment, conversationId) {
+  if (!attachment) return Promise.resolve(false);
+  const item = { id: crypto.randomUUID(), addedAt: new Date().toISOString(), ...attachment };
+  return changeAttachments((entry) => addAttachment(entry, item), conversationId);
+}
+
+export function updateConversationAttachment(id, patch, conversationId) {
+  return changeAttachments((entry) => updateAttachment(entry, id, patch), conversationId);
+}
+
+export function removeConversationAttachment(id, conversationId) {
+  return changeAttachments((entry) => removeAttachment(entry, id), conversationId);
+}
+
+function syncConversationSource(entry) {
+  const source = entry.attachments.some((attachment) => matchesAttachmentSource(attachment, entry.source)) ? entry.source : autonomousSource();
+  currentMode = source.kind;
+  currentTutorialPath = source.kind === 'tutorial' ? source.key : null;
+  currentSessionId = source.kind === 'session' ? source.key : null;
+  adoptLiveContext();
+  currentExerciseTitle = source.kind === 'exercise' ? source.key.slice('exercice:'.length) : null;
+  if (source.kind !== 'exercise') currentExerciseId = null;
+  if (offeredSource && sameSource(offeredSource, source)) offeredSource = null;
+}
+
 /** La source d'une nouvelle conversation, avec ce qu'on sait d'elle (nom et empreinte d'une session). */
 function sourceWithDetails(key) {
   const source = sourceFromKey(key);
@@ -1340,27 +1389,19 @@ function adoptConversation(entry) {
   messages = entry.messages;
   currentConversationId = entry.id;
   lastTake = entry.lastTake || null;
-  const source = entry.source;
-  currentMode = source.kind;
-  currentTutorialPath = source.kind === 'tutorial' ? source.key : null;
-  currentSessionId = source.kind === 'session' ? source.key : null;
-  // Les notes de la session ne reviennent que si c'est bien CET enregistrement qui est confié.
-  currentSessionContext = source.kind === 'session' && liveSession?.sessionId === source.key
-    && (!source.fingerprint || source.fingerprint === sessionFingerprint(liveSession)) ? liveSession : null;
-  currentExerciseTitle = source.kind === 'exercise' ? source.key.slice('exercice:'.length) : null;
-  if (source.kind !== 'exercise') currentExerciseId = null;
-  if (offeredSource && sameSource(offeredSource, source)) offeredSource = null;
+  syncConversationSource(entry);
   resetComposer();
   if (els.input) { els.input.value = keeper.draft(entry); autoGrowInput(); }
   draftTake = keeper.draftTake(entry);
   renderDraftTake();
   renderReviewButton();
+  publishAttachments(entry);
 }
 
 /** Redessine ce qui dépend de la conversation ouverte. Faux si aucune clé d'IA n'est configurée. */
 function refreshConversationView() {
   updateHeaderForMode();
-  updateModeToggle();
+  refreshComposerForMode();
   renderContextOffer();
   if (!hasAIKey()) { showNoKeyState(); return false; }
   showChatArea();
@@ -1746,10 +1787,10 @@ async function renderHistoryList() {
     }
     const isActive = item.conversationId === currentConversationId;
     // Un fichier qu'on ne sait pas lire est dit illisible (et gardé), pas « vide ».
-    const title = item.title || item.preview || (item.unreadable ? 'Conversation illisible' : 'Conversation vide');
+    const title = item.title || item.preview || item.attachments?.[0]?.title || (item.unreadable ? 'Conversation illisible' : 'Conversation vide');
     const origin = labelForConversationPath(item.tutorialPath);
     const card = el('article', {
-      className: `copilot-history-card${isActive ? ' is-current' : ''}${item.messageCount ? '' : ' is-empty'}`,
+      className: `copilot-history-card${isActive ? ' is-current' : ''}${item.empty ? ' is-empty' : ''}`,
       style: `--i:${index}`,
     }, [
       el('button', {
@@ -1771,7 +1812,7 @@ async function renderHistoryList() {
           el('span', { className: 'copilot-history-origin', text: origin }),
           item.messageCount
             ? el('span', { className: 'copilot-history-count-chip', text: `${item.messageCount} message${item.messageCount > 1 ? 's' : ''}` })
-            : el('span', { className: 'copilot-history-count-chip is-empty', text: item.unreadable ? 'illisible' : 'vide' }),
+            : el('span', { className: 'copilot-history-count-chip is-empty', text: item.unreadable ? 'illisible' : item.empty ? 'vide' : '0 message' }),
           isActive ? el('span', { className: 'copilot-history-badge', text: 'Ouverte' }) : null,
         ]),
       ]),
@@ -1906,10 +1947,12 @@ async function onDeleteEmptyConversations() {
  * elle redevenait une conversation « autonome » et son tutoriel ou sa session étaient oubliés,
  * puis réécrits à l'enregistrement suivant). Une lecture en échec ne touche à rien.
  */
-function loadHistoryItem(conversationId) {
+function loadHistoryItem(conversationId, { previous = false } = {}) {
   return inOrder(async () => {
+    const id = previous ? keeper.previousId() : conversationId;
+    if (!id || (previous && id === keeper.current()?.id)) return false;
     stashDraft();
-    const result = await keeper.open(conversationId);
+    const result = await keeper.open(id);
     if (!result.ok) {
       if (result.reason !== 'superseded') {
         notify({ id: 'copilot-open', tone: 'error', title: 'Cette conversation n\'a pas pu être ouverte', message: 'Son fichier est illisible ou introuvable. Rien n\'a été modifié.' });
@@ -1921,6 +1964,10 @@ function loadHistoryItem(conversationId) {
     await renderHistoryList();
     return true;
   });
+}
+
+export function openPreviousConversation() {
+  return loadHistoryItem(null, { previous: true });
 }
 
 // [Claude] — 2026-10-09 — Narcisse : la mention « Copilot IA » en haut à gauche « ne sert à rien »
@@ -1972,26 +2019,13 @@ function updateHeaderForMode() {
   }
 }
 
-function updateModeToggle() {
+function refreshComposerForMode() {
   renderQuickActionsForMode();
   // [Claude] — 2026-10-03 — En mode tutoriel, la case parle du passage de la vidéo.
   if (els.input) {
     if (els.defaultPlaceholder == null) els.defaultPlaceholder = els.input.getAttribute('placeholder') || '';
     els.input.setAttribute('placeholder', currentMode === 'tutorial' ? 'Pose ta question sur ce passage…' : els.defaultPlaceholder);
   }
-  if (!els.modeToggleBtn) return;
-  const state = toggleButtonState(currentMode, availableTutorialPath);
-  els.modeToggleBtn.style.display = state.visible ? '' : 'none';
-  els.modeToggleBtn.textContent = state.label;
-}
-
-/** « Revenir au mode autonome » : une conversation libre, neuve. L'ancienne reste dans l'historique. */
-function switchToAutonomousMode() {
-  return inOrder(async () => {
-    await startNewConversation(AUTONOMOUS_HISTORY_KEY);
-    refreshConversationView();
-    await renderHistoryList();
-  });
 }
 
 /**
@@ -2044,11 +2078,9 @@ export function switchToSessionMode(sessionContext) {
 /** L'échange affiché retrouve le contexte vivant de sa source, sans toucher à la case. */
 function adoptLiveContext() {
   const source = keeper.current()?.source;
-  if (!source) return;
-  if (source.kind === 'session') {
-    currentSessionContext = liveSession?.sessionId === source.key
-      && (!source.fingerprint || source.fingerprint === sessionFingerprint(liveSession)) ? liveSession : null;
-  }
+  // Les notes de la session ne reviennent que si c'est bien CET enregistrement qui est confié.
+  currentSessionContext = currentSessionId && source && liveSession?.sessionId === currentSessionId
+    && (!source.fingerprint || source.fingerprint === sessionFingerprint(liveSession)) ? liveSession : null;
 }
 
 /**
@@ -2068,14 +2100,6 @@ export function switchToExerciseMode() {
   });
 }
 
-async function onModeToggleClick() {
-  if (currentMode === 'tutorial' || currentMode === 'session' || currentMode === 'exercise') {
-    await switchToAutonomousMode();
-  } else if (availableTutorialPath) {
-    await switchToTutorialMode(availableTutorialPath);
-  }
-}
-
 /**
  * [Claude] — 2026-11-10 — Une source PROPOSÉE, pas imposée. Quand on passe par Pédagogie IA pendant
  * qu'un autre échange est en cours, la conversation reste ouverte et ce bandeau, au-dessus de la
@@ -2085,7 +2109,7 @@ function renderContextOffer() {
   const area = els.chatArea?.querySelector('.tr-composer-area');
   if (!area) return;
   let bar = area.querySelector('.copilot-context-offer');
-  const source = offeredSource && !sameSource(offeredSource, keeper.current()?.source) ? offeredSource : null;
+  const source = offeredSource && !sameSource(offeredSource, keeper.stateFor().source) ? offeredSource : null;
   if (!source) { bar?.remove(); return; }
   if (!bar) {
     bar = el('div', { className: 'copilot-context-offer', role: 'status' });
@@ -2122,7 +2146,7 @@ function onContextEvent(type, source) {
       await openSourceConversation(source);
     } else if (decision.action === 'offer') {
       offeredSource = source;
-      updateModeToggle();
+      refreshComposerForMode();
       renderContextOffer();
     } else if (decision.action === 'reset') {
       await startNewConversation(AUTONOMOUS_HISTORY_KEY);
@@ -2131,7 +2155,7 @@ function onContextEvent(type, source) {
       // 'attach', 'detach', 'ignore' : la conversation ne bouge pas ; l'en-tête dit ce qu'elle sait.
       if (offeredSource && (type === 'closed' ? sameSource(offeredSource, source) : decision.action === 'attach')) offeredSource = null;
       updateHeaderForMode();
-      updateModeToggle();
+      refreshComposerForMode();
       renderContextOffer();
     }
     return decision.action;
@@ -2191,23 +2215,54 @@ export { copilotErrorText };
  * transposition du clavier, comme sa relecture) et le dernier passage de
  * « Qu'en penses-tu ? » (notes entendues).
  */
-function playingSources() {
+function playingSources(session, take) {
   const out = {};
-  const session = getSessionContext();
   if (session?.events?.length) {
     out.session = { events: session.events, key: session.key || session.heardKey || null, offset: Number(readCopilotContext('keyboard')?.transpose) || 0 };
   }
-  if (lastTake?.events?.length) out.passage = { ...lastTake, key: lastTake.key || null };
+  if (take?.events?.length) out.passage = { ...take, key: take.key || null };
   return out.session || out.passage ? out : null;
+}
+
+async function conversationTurnContext(entry) {
+  const sources = contextSourcesOf(entry);
+  const origin = sources.find((attachment) => attachment.status === 'ready' && matchesAttachmentSource(attachment, entry.source));
+  const legacyOnly = sources.length === 1 && sources[0] === origin && origin.id.startsWith('legacy:');
+  let base = origin ? getTutorialContext() || getSessionContext() || getExerciseContext() : null;
+  if (!legacyOnly && base?.type === 'tutorial' && !base.chords) base = null;
+  const take = entry.lastTake;
+  const session = liveSession;
+  const attached = legacyOnly ? [] : await Promise.all(
+    sources.filter((attachment) => attachment !== origin || !base).map(async (attachment) => {
+      const fingerprint = attachment.ref?.fingerprint;
+      const matchingSession = attachment.kind === 'session' && attachmentKey(attachment) === session?.sessionId
+        && fingerprint && fingerprint === sessionFingerprint(session);
+      const resolved = await resolveAttachmentContext(attachment, matchingSession ? session : null);
+      return { kind: attachment.kind, title: attachment.title, status: attachment.status, progress: attachment.progress, context: resolved };
+    }),
+  );
+  const single = sources.length === 1 ? attached[0]?.context : null;
+  if (single && ['tutorial', 'session', 'exercise'].includes(single.type)) {
+    base = single;
+    attached.pop();
+  }
+  const playing = playingSources(base?.type === 'session' ? base : null, take);
+  if (!base && !take && !playing && !attached.length) return null;
+  return {
+    ...(base || { type: 'autonomous' }),
+    ...(take?.lines?.length ? { take: take.lines } : {}),
+    ...(playing ? { playing } : {}),
+    ...(attached.length ? { sources: attached } : {}),
+  };
 }
 
 /**
  * Un tour de conversation : la question (et, pour « Qu'en penses-tu ? », le
  * passage joué), l'appel au modèle, la réponse.
  * @param {string} text
- * @param {{review?: boolean, take?: {lines: string[], events: object[], key: string|null}}} [options]
+ * @param {{review?: boolean, take?: object|null, revisedEntry?: object|null}} [options]
  */
-async function runCopilotTurn(text, { review = false, take = null } = {}) {
+async function runCopilotTurn(text, { review = false, take = null, revisedEntry = null } = {}) {
   if (turnBusy) return;
   // [Claude] — 2026-09-26 — Narcisse : « on ne peut plus converser avec l'IA, la case
   // ne réagit plus, même en rechargeant ». La case était désactivée pendant chaque
@@ -2224,34 +2279,38 @@ async function runCopilotTurn(text, { review = false, take = null } = {}) {
   let entry = null;
   try {
     // L'historique (fichiers) ne doit jamais empêcher de répondre.
-    await ensureCurrentConversation().catch((err) => console.warn('[Copilot] Conversation non enregistrée :', err));
-    entry = keeper.current();
+    if (revisedEntry) entry = revisedEntry;
+    else {
+      await ensureCurrentConversation().catch((err) => console.warn('[Copilot] Conversation non enregistrée :', err));
+      entry = keeper.current();
+    }
     busyEntry = entry;
     // Après la création éventuelle de la conversation (qui oublie l'ancien passage).
     if (take) { entry.lastTake = take; lastTake = take; }
     const turnMessages = entry.messages;
-    const userMessage={ role: 'user', content: text, ...(take ? { take } : {}), timestamp: new Date().toISOString() };
-    turnMessages.push(userMessage);
+    const userMessage = revisedEntry ? turnMessages.at(-1) : {
+      role: 'user', content: text, ...(take ? { take } : {}), ...(review ? { review } : {}), timestamp: new Date().toISOString(),
+    };
+    if (!revisedEntry) turnMessages.push(userMessage);
     keeper.beginTurn(entry);
     // Ce qui vient de partir n'est plus un brouillon.
     keeper.setDraft(els.input ? els.input.value : '', entry);
-    keeper.setDraftTake(null, entry);
+    if (!revisedEntry) keeper.setDraftTake(null, entry);
     addTypingIndicator(turnMessages);
 
-    const base = getTutorialContext() || getSessionContext() || getExerciseContext();
-    // Le dernier passage joué reste connu pour les questions de suivi ; le jeu
-    // (session, passage) reste rejouable.
-    const playing = playingSources();
-    let context = base;
-    if (lastTake || playing) context = { ...(base || { type: 'autonomous' }) };
-    if (lastTake?.lines?.length) context.take = lastTake.lines;
-    if (playing) context.playing = playing;
-    if(!userMessage.take){
-      const source=conversationSourceForTurn(context,turnMessages);
-      if(source){userMessage.take=source;entry.lastTake=source;lastTake=source;}
-    }
     // La question est écrite tout de suite : fermer l'application pendant l'attente ne la perd pas.
-    keeper.save(entry).catch((err) => console.warn('[Copilot] Question non enregistrée :', err));
+    const contextPromise = conversationTurnContext(entry);
+    void keeper.save(entry);
+    const context = await contextPromise;
+    if (!revisedEntry && !userMessage.take) {
+      const source = conversationSourceForTurn(context, turnMessages);
+      if (source) {
+        userMessage.take = source;
+        entry.lastTake = source;
+        if (keeper.current() === entry) lastTake = source;
+        void keeper.save(entry);
+      }
+    }
     const copilotStyleId = 'auto';
     const res = await sendCopilotMessage({ message: text, messages: turnMessages, context, conversationId: entry.id, copilotStyleId, review });
 
@@ -2319,10 +2378,56 @@ async function runCopilotTurn(text, { review = false, take = null } = {}) {
   }
 }
 
+export function getConversationMessages() {
+  return structuredClone(messages.filter((message) => !message.isTyping));
+}
+
+function displayBranch(entry, branch) {
+  document.dispatchEvent(new CustomEvent('copilot-stop-example'));
+  closeChooser({ restore: false });
+  entry.messages = branch;
+  messages = branch;
+  entry.lastTake = lastPlayingTake(branch);
+  lastTake = entry.lastTake;
+  renderMessages();
+  renderReviewButton();
+}
+
+async function resendVersion(change) {
+  await transition;
+  const entry = keeper.current();
+  if (!entry || turnBusy || liveTake.isCapturing() || !hasAIKey()) return false;
+  const branch = change(entry.messages);
+  if (branch === entry.messages) return false;
+  displayBranch(entry, branch);
+  const question = branch.at(-1);
+  await runCopilotTurn(question.content, { review: question.review, revisedEntry: entry });
+  return true;
+}
+
+export function editAndResend(index, newText) {
+  return resendVersion((list) => editUserMessage(list, index, newText));
+}
+
+export function regenerateLastAnswer() {
+  return resendVersion(regenerateLastResponse);
+}
+
+export function showVersion(index, versionIndex) {
+  return inOrder(async () => {
+    const entry = keeper.current();
+    if (!entry || entry.busy) return false;
+    const branch = selectVersion(entry.messages, index, versionIndex);
+    if (branch === entry.messages) return false;
+    displayBranch(entry, branch);
+    return keeper.save(entry);
+  });
+}
+
 /** Reset de la conversation. */
 function onNewConversation() {
   return inOrder(async () => {
-    await startNewConversation(historyKeyForMode());
+    await startNewConversation(AUTONOMOUS_HISTORY_KEY);
     refreshConversationView();
     await renderHistoryList();
   });
@@ -2338,7 +2443,6 @@ export async function initCopilotTab() {
   els.input = document.getElementById('copilot-input');
   els.sendBtn = document.getElementById('copilot-send-btn');
   els.newConvBtn = document.getElementById('copilot-new-conv-btn');
-  els.modeToggleBtn = document.getElementById('copilot-mode-toggle-btn');
   els.selectedName = document.getElementById('copilot-selected-name');
   els.historyList = document.getElementById('copilot-history-list');
   els.newConvSidebarBtn = document.getElementById('copilot-new-conv-sidebar-btn');
@@ -2423,7 +2527,31 @@ export async function initCopilotTab() {
   els.newConvBtn?.addEventListener('click', onNewConversation);
   els.newConvSidebarBtn?.addEventListener('click', onNewConversation);
   els.deleteEmptyBtn?.addEventListener('click', onDeleteEmptyConversations);
-  els.modeToggleBtn?.addEventListener('click', onModeToggleClick);
+  document.addEventListener('copilot-edit-message', (event) => {
+    void editAndResend(event.detail?.index, event.detail?.newText);
+  });
+  document.addEventListener('copilot-show-version', (event) => {
+    void showVersion(event.detail?.index, event.detail?.versionIndex);
+  });
+  document.addEventListener('copilot-regenerate-answer', () => { void regenerateLastAnswer(); });
+  document.addEventListener('copilot-add-attachment', (event) => {
+    void addConversationAttachment(event.detail?.attachment, event.detail?.conversationId);
+  });
+  document.addEventListener('copilot-update-attachment', (event) => {
+    void updateConversationAttachment(event.detail?.id, event.detail?.patch, event.detail?.conversationId);
+  });
+  document.addEventListener('copilot-remove-attachment', (event) => {
+    void removeConversationAttachment(event.detail?.id, event.detail?.conversationId);
+  });
+  document.addEventListener('copilot-open-previous', () => { void openPreviousConversation(); });
+  // Le compositeur peut être déplacé dans Pédagogie IA. Le raccourci suit la zone de chat.
+  const previousShortcut = (event) => {
+    if (event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey || event.key !== 'Tab' || !keeper.previousId()) return;
+    event.preventDefault();
+    if (!event.repeat) void openPreviousConversation();
+  };
+  els.root.addEventListener('keydown', previousShortcut);
+  els.chatArea?.addEventListener('keydown', previousShortcut);
 
   // [Claude] — 2026-10-03 — Un moment cité dans une réponse (« à 1:31 ») place la
   // vidéo de Pédagogie IA (pedagogie-tab.js écoute « pedagogie-seek »).
@@ -2441,7 +2569,7 @@ export async function initCopilotTab() {
     availableTutorialPath = path;
     if (path) { onContextEvent('announce', sourceFromKey(path)); return; }
     if (previous) onContextEvent('closed', sourceFromKey(previous));
-    else updateModeToggle();
+    else refreshComposerForMode();
   });
 
   // [Claude] — 2026-09-25 — « Copilote IA » depuis Pédagogie : mode tutoriel, avec son contexte.

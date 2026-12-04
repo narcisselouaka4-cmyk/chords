@@ -13,29 +13,13 @@
 // Sans DOM ni IPC : l'historique (fichiers) et le stockage local sont fournis par l'appelant.
 // Testé en Node par test-conversation-continuity.js.
 
-export const AUTONOMOUS_KEY = '__copilot_autonomous__';
+import { attachmentsOf, autonomousSource, matchesAttachmentSource, sourceFromKey } from './conversation-attachments.js';
+
+export { AUTONOMOUS_KEY, autonomousSource, sourceFromKey } from './conversation-attachments.js';
 const STATE_KEY = 'pjc.copilot.conversations';
 const MAX_DRAFTS = 30;
 const MAX_DRAFT_CHARS = 4000;
 const MAX_DRAFT_TAKES = 6;
-
-/** Source d'une conversation qui ne parle de rien de précis. */
-export const autonomousSource = () => ({ kind: 'autonomous', key: AUTONOMOUS_KEY });
-
-/**
- * La source d'une conversation à partir de la clé enregistrée dans son fichier (`tutorialPath`,
- * nom historique) : chemin d'un tutoriel, identifiant d'une session MIDI, « exercice:<titre> »
- * ou clé du mode autonome. Les anciens fichiers n'ont que cette clé.
- * @param {string} key
- * @param {object} [extra] détails connus par ailleurs (nom affiché, empreinte de la session)
- */
-export function sourceFromKey(key, extra = {}) {
-  const value = String(key || '');
-  if (!value || value === AUTONOMOUS_KEY) return autonomousSource();
-  if (value.startsWith('exercice:')) return { ...extra, kind: 'exercise', key: value };
-  if (/^(?:\/|[A-Za-z]:[\\/])/.test(value)) return { ...extra, kind: 'tutorial', key: value };
-  return { ...extra, kind: 'session', key: value };
-}
 
 export function sameSource(a, b) {
   return Boolean(a && b && a.kind === b.kind && a.key === b.key);
@@ -128,6 +112,7 @@ function readState(storage) {
     const drafts = parsed?.drafts && typeof parsed.drafts === 'object' && !Array.isArray(parsed.drafts) ? parsed.drafts : {};
     return {
       lastId: typeof parsed?.lastId === 'string' ? parsed.lastId : null,
+      previousId: typeof parsed?.previousId === 'string' ? parsed.previousId : null,
       lastSource: parsed?.lastSource?.key ? sourceFromKey(parsed.lastSource.key, parsed.lastSource) : null,
       drafts,
     };
@@ -151,9 +136,12 @@ function localId() {
  */
 export function createConversationKeeper({ history, storage = null, lastTakeOf = () => null }) {
   const live = new Map();
+  const writing = new Map();
+  const forgotten = new Set();
   const draftTakes = new Map();
   const persisted = readState(storage);
   let current = null;
+  let previous = null;
   // Chaque ouverture prend un numéro : une lecture lente, doublée par un choix plus récent, est ignorée.
   let token = 0;
 
@@ -166,6 +154,7 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
     try {
       storage?.setItem?.(STATE_KEY, JSON.stringify({
         lastId: current?.id || persisted.lastId || null,
+        previousId: previous?.id || persisted.previousId || null,
         lastSource: current ? storedSource(current.source) : persisted.lastSource,
         drafts: persisted.drafts,
       }));
@@ -173,6 +162,10 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
   }
 
   function show(entry) {
+    if (current && current !== entry) {
+      previous = current;
+      persisted.previousId = current.id;
+    }
     current = entry;
     live.set(entry.id, entry);
     for (const [id, other] of live) if (other !== current && !other.busy && !other.unsettled) live.delete(id);
@@ -182,9 +175,30 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
     return entry;
   }
 
-  function makeEntry(id, { messages = [], source = autonomousSource(), pinned = false, persistedOnDisk = false } = {}) {
+  function makeEntry(id, { messages = [], source = autonomousSource(), attachments, pinned = false, persistedOnDisk = false } = {}) {
     // pinned : rouverte exprès depuis l'historique. touched : on y a fait quelque chose depuis le lancement.
-    return { id, messages, source, lastTake: lastTakeOf(messages) || null, busy: false, pinned, touched: pinned, persisted: persistedOnDisk, deleted: false, saving: null };
+    return {
+      id, messages, source, attachments: attachmentsOf({ source, messages, attachments }),
+      lastTake: lastTakeOf(messages) || null, busy: false, pinned, touched: pinned, persisted: persistedOnDisk, deleted: false, saving: null,
+    };
+  }
+
+  function fromHistory(id, loaded, pinned) {
+    const source = loaded.source?.key ? sourceFromKey(loaded.source.key, loaded.source) : sourceFromKey(loaded.tutorialPath);
+    return makeEntry(id, { ...loaded, source, pinned, persistedOnDisk: true });
+  }
+
+  function knownEntry(id) {
+    return live.get(id) || writing.get(id) || (previous?.id === id ? previous : null);
+  }
+
+  async function find(id) {
+    const known = knownEntry(id);
+    if (known) return known.deleted ? null : known;
+    if (!id || forgotten.has(id)) return null;
+    let loaded = null;
+    try { loaded = await history.loadHistory(id); } catch (_) { loaded = null; }
+    return !forgotten.has(id) && Array.isArray(loaded?.messages) ? fromHistory(id, loaded, false) : null;
   }
 
   async function newId(source) {
@@ -208,9 +222,9 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
    * @returns {Promise<{ok: boolean, entry?: object, reason?: 'missing'|'unreadable'|'superseded'}>}
    */
   async function open(id) {
-    if (!id) return { ok: false, reason: 'missing' };
+    if (!id || forgotten.has(id)) return { ok: false, reason: 'missing' };
     if (current?.id === id) { current.pinned = true; current.touched = true; return { ok: true, entry: current }; }
-    const alive = live.get(id);
+    const alive = knownEntry(id);
     if (alive && !alive.deleted) {
       // Une réponse y est attendue : on retrouve l'échange vivant, pas une copie du disque.
       token += 1;
@@ -222,9 +236,8 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
     let loaded = null;
     try { loaded = await history.loadHistory(id); } catch (_) { loaded = null; }
     if (mine !== token) return { ok: false, reason: 'superseded' };
-    if (!loaded || !Array.isArray(loaded.messages)) return { ok: false, reason: 'unreadable' };
-    const source = loaded.source?.key ? sourceFromKey(loaded.source.key, loaded.source) : sourceFromKey(loaded.tutorialPath);
-    return { ok: true, entry: show(makeEntry(id, { messages: loaded.messages, source, pinned: true, persistedOnDisk: true })) };
+    if (forgotten.has(id) || !loaded || !Array.isArray(loaded.messages)) return { ok: false, reason: 'unreadable' };
+    return { ok: true, entry: show(fromHistory(id, loaded, true)) };
   }
 
   /**
@@ -233,7 +246,9 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
    * @returns {Promise<{ok: boolean, entry?: object, resumed?: boolean, reason?: string}>}
    */
   async function openForSource(source, { accept = () => true } = {}) {
-    if (current && !current.deleted && sameSource(current.source, source)) {
+    const keepsOrigin = (record) => source.kind === 'autonomous'
+      || attachmentsOf(record).some((item) => matchesAttachmentSource(item, source));
+    if (current && !current.deleted && sameSource(current.source, source) && keepsOrigin(current)) {
       current.source = { ...current.source, ...source };
       persist();
       return { ok: true, entry: current, resumed: true };
@@ -242,18 +257,18 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
     let found = null;
     try {
       for (const item of await history.listAllConversations()) {
-        if (item.tutorialPath !== source.key || !item.messageCount || item.unreadable) continue;
-        const alive = live.get(item.conversationId);
+        if (item.tutorialPath !== source.key || item.empty || item.unreadable || forgotten.has(item.conversationId)) continue;
+        const alive = knownEntry(item.conversationId);
         if (alive?.deleted) continue;
-        const loaded = alive ? { messages: alive.messages, source: alive.source } : await history.loadHistory(item.conversationId);
-        if (!loaded?.messages?.length || !accept(loaded)) continue;
+        const loaded = alive || await history.loadHistory(item.conversationId);
+        if (!(loaded?.messages?.length || loaded?.attachments?.length) || !keepsOrigin(loaded) || !accept(loaded)) continue;
         found = { id: item.conversationId, loaded, alive };
         break;
       }
     } catch (_) { found = null; }
     if (mine !== token) return { ok: false, reason: 'superseded' };
     if (found) {
-      const entry = found.alive || makeEntry(found.id, { messages: found.loaded.messages, persistedOnDisk: true });
+      const entry = found.alive || fromHistory(found.id, found.loaded, false);
       entry.source = { ...sourceFromKey(source.key, found.loaded.source || {}), ...source };
       entry.pinned = false;
       return { ok: true, entry: show(entry), resumed: true };
@@ -274,10 +289,9 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
     let loaded = null;
     try { loaded = await history.loadHistory(id); } catch (_) { loaded = null; }
     if (mine !== token) return current;
-    if (loaded && Array.isArray(loaded.messages) && loaded.messages.length) {
-      const source = loaded.source?.key ? sourceFromKey(loaded.source.key, loaded.source) : sourceFromKey(loaded.tutorialPath);
+    if (loaded && Array.isArray(loaded.messages) && (loaded.messages.length || loaded.attachments?.length)) {
       // Réaffiché, pas rouvert exprès : il ne retient pas l'écran tant qu'on n'y fait rien.
-      return show(makeEntry(id, { messages: loaded.messages, source, pinned: false, persistedOnDisk: true }));
+      return show(fromHistory(id, loaded, false));
     }
     // Jamais écrite (rien n'avait été envoyé) ou illisible : nouvel identifiant, même brouillon.
     const draftText = persisted.drafts[id]?.text || '';
@@ -295,15 +309,21 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
     const run = async () => {
       if (entry.deleted) return false;
       const messages = entry.messages.filter((m) => !m.isTyping);
-      if (!messages.length) return false;
+      if (!messages.length && !entry.attachments.length && !entry.persisted) return false;
       let ok = false;
-      try { ok = await history.saveHistory(entry.id, entry.source.key, messages, { source: storedSource(entry.source) }); } catch (_) { ok = false; }
+      try {
+        ok = await history.saveHistory(entry.id, entry.source.key, messages, { source: storedSource(entry.source), attachments: entry.attachments });
+      } catch (_) { ok = false; }
       if (ok) entry.persisted = true;
       return ok;
     };
     // Une écriture à la fois par conversation : la question puis la réponse, dans l'ordre.
-    entry.saving = (entry.saving || Promise.resolve()).then(run, run);
-    return entry.saving;
+    writing.set(entry.id, entry);
+    const pending = (entry.saving || Promise.resolve()).then(run, run).finally(() => {
+      if (writing.get(entry.id) === entry && entry.saving === pending) writing.delete(entry.id);
+    });
+    entry.saving = pending;
+    return pending;
   }
 
   function setDraft(text, entry = current) {
@@ -325,24 +345,29 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
 
   /** L'écriture en cours de cette conversation (à attendre avant de supprimer son fichier). */
   function pendingWrite(id) {
-    const entry = live.get(id) || (current?.id === id ? current : null);
+    const entry = knownEntry(id);
     return (entry?.saving || Promise.resolve()).catch(() => {});
   }
 
   /** La conversation a été supprimée : son brouillon aussi ; une réponse tardive ne la recrée pas. */
   function forget(id) {
-    const entry = live.get(id);
+    const entry = knownEntry(id);
+    forgotten.add(id);
     if (entry) entry.deleted = true;
     live.delete(id);
     draftTakes.delete(id);
     delete persisted.drafts[id];
     if (persisted.lastId === id) persisted.lastId = null;
+    if (persisted.previousId === id) persisted.previousId = null;
+    if (previous?.id === id) previous = null;
     if (current?.id === id) current = null;
     persist();
   }
 
   return {
     current: () => current,
+    previousId: () => previous?.id || persisted.previousId,
+    find,
     isLive: (id) => live.has(id),
     startNew,
     open,
@@ -365,9 +390,10 @@ export function createConversationKeeper({ history, storage = null, lastTakeOf =
       if (entry !== current && !entry.busy) live.delete(entry.id);
     },
     stateFor(entry = current) {
+      const source = entry?.attachments.some((attachment) => matchesAttachmentSource(attachment, entry.source)) ? entry.source : autonomousSource();
       return {
-        source: entry?.source || null,
-        hasMessages: Boolean(entry?.messages.some((m) => !m.isTyping)),
+        source: entry ? source : null,
+        hasMessages: Boolean(entry?.messages.some((m) => !m.isTyping) || entry?.touched && entry.attachments.length),
         hasDraft: Boolean(entry && (persisted.drafts[entry.id]?.text?.trim() || draftTakes.get(entry.id))),
         busy: Boolean(entry?.busy),
         pinned: Boolean(entry?.pinned),
