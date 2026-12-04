@@ -34,7 +34,7 @@ import {
   sessionFingerprint, conversationMatchesSession, autonomousSource,
 } from './conversation-continuity.js';
 import { addAttachment, attachmentKey, contextSourcesOf, matchesAttachmentSource, removeAttachment, updateAttachment } from './conversation-attachments.js';
-import { editUserMessage, regenerateLastResponse, selectVersion } from './message-versions.js';
+import { editUserMessage, regenerateLastResponse, selectVersion, versionInfo } from './message-versions.js';
 import { sendCopilotMessage, extractTextToolCalls, wantsToHear, cancelCopilotRequest } from './copilot-client.js';
 import { copilotErrorText } from './copilot-errors.js';
 import { undoAutoMemory, memoryNoticeText } from './auto-memory.js';
@@ -1606,6 +1606,10 @@ function renderOneMessage(msg, { last = false } = {}) {
     ? 'Cette réponse enregistrée est vide. Repose ta question pour obtenir une nouvelle réponse.' : text;
   renderMessageText(content, visibleText);
   if (isUser && msg.take?.events?.length) content.append(createTakePlayer(msg.take, { id: msg.take.id || `take-${msg.timestamp}` }));
+  if (isUser) {
+    const tools = renderQuestionTools(msg, content);
+    if (tools) content.appendChild(tools);
+  }
   if (notes) content.appendChild(renderNotesDetails(notes));
 
   // [Claude] — 2026-09-24 — L'exemple à écouter vient APRÈS l'explication
@@ -1649,6 +1653,72 @@ function renderOneMessage(msg, { last = false } = {}) {
 
   row.appendChild(content);
   els.messages.appendChild(row);
+}
+
+// [Claude] — 2026-12-04 — Retravailler une question déjà posée, comme dans ChatGPT ou Claude : le crayon l'ouvre sur
+// place, « Envoyer » refait la suite ; l'ancienne reste consultable avec ‹ 1 / 2 ›. Discret, sous la bulle.
+const ICON_EDIT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+const ICON_PREV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+const ICON_NEXT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>';
+
+function renderQuestionTools(msg, content) {
+  const index = messages.indexOf(msg);
+  if (index < 0 || msg.take?.events?.length) return null;
+  const busy = Boolean(keeper.current()?.busy);
+  const tools = el('div', { className: 'copilot-question-tools' });
+  const { current, count } = versionInfo(messages, index);
+  if (count > 1) {
+    const nav = el('div', { className: 'copilot-version-nav', role: 'group', 'aria-label': 'Versions de la question' });
+    const prev = el('button', { type: 'button', className: 'copilot-question-btn', 'aria-label': 'Version précédente', innerHTML: ICON_PREV,
+      onClick: () => showVersion(index, current - 1) });
+    const next = el('button', { type: 'button', className: 'copilot-question-btn', 'aria-label': 'Version suivante', innerHTML: ICON_NEXT,
+      onClick: () => showVersion(index, current + 1) });
+    prev.disabled = busy || current === 0;
+    next.disabled = busy || current === count - 1;
+    nav.append(prev, el('span', { text: `${current + 1} / ${count}` }), next);
+    tools.appendChild(nav);
+  }
+  const edit = el('button', { type: 'button', className: 'copilot-question-btn', 'aria-label': 'Modifier la question', title: 'Modifier la question',
+    innerHTML: ICON_EDIT, onClick: () => openQuestionEditor(msg, index, content) });
+  edit.disabled = busy;
+  tools.appendChild(edit);
+  return tools;
+}
+
+function openQuestionEditor(msg, index, content) {
+  const editor = el('form', { className: 'copilot-question-editor' });
+  const field = el('textarea', { className: 'copilot-question-field', 'aria-label': 'Modifier ta question' });
+  field.value = msg.content;
+  field.rows = Math.min(8, Math.max(2, String(msg.content).split('\n').length + 1));
+  const cancel = el('button', { type: 'button', className: 'tr-button', text: 'Annuler' });
+  const send = el('button', { type: 'submit', className: 'tr-button tr-primary', text: 'Envoyer' });
+  const foot = el('div', { className: 'copilot-question-editor-foot' }, [
+    el('span', { text: 'La suite est refaite ; l’ancienne reste en version précédente.' }), cancel, send,
+  ]);
+  editor.append(field, foot);
+  const hidden = [...content.children];
+  for (const child of hidden) child.hidden = true;
+  content.appendChild(editor);
+  content.closest('.copilot-message')?.classList.add('is-editing');
+  const close = () => {
+    editor.remove();
+    for (const child of hidden) child.hidden = false;
+    content.closest('.copilot-message')?.classList.remove('is-editing');
+  };
+  cancel.onclick = close;
+  field.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); close(); }
+    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); editor.requestSubmit(); }
+  });
+  editor.onsubmit = (event) => {
+    event.preventDefault();
+    const text = field.value.trim();
+    if (!text || text === String(msg.content).trim()) { close(); return; }
+    send.disabled = true;
+    void editAndResend(index, text);
+  };
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
 }
 
 function renderMemoryNotice(msg, notice) {

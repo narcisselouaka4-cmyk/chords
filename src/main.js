@@ -1401,6 +1401,10 @@ function writeViewPreference(key, value) {
   catch (_) { /* Le stockage est facultatif. */ }
 }
 
+// Dernières vues de chaque côté, pour revenir là où l'on était en changeant d'onglet principal.
+let lastPracticeView = 'realtime';
+let lastCopilotView = 'copilot';
+
 function initPracticeSubnavViews() {
   const practiceTab = els.practiceLayout;
   const workspace = document.querySelector('#practice-tab .training-workspace');
@@ -1422,6 +1426,16 @@ function initPracticeSubnavViews() {
   function applyView(view) {
     if (view !== 'realtime' && !dedicatedViews[view]) view = 'realtime';
     writeViewPreference('training', view);
+    // [Claude] — 2026-12-04 — Copilote IA est un onglet principal (Narcisse, maquettes du 04/12). Ses vues
+    // (conversation, et « Vue tuto » = Pédagogie IA) restent dans le DOM d'Entraînement : on marque seulement
+    // l'onglet affiché, que la barre du haut et astra-bridge.css lisent.
+    const copilotSide = view === 'copilot' || view === 'pedagogie';
+    document.documentElement.dataset.appTab = copilotSide ? 'copilot' : 'practice';
+    if (copilotSide) lastCopilotView = view;
+    else lastPracticeView = view;
+    if (practiceTab && practiceTab.style.display !== 'none') {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === (copilotSide ? 'copilot' : 'practice')));
+    }
     const dedicated = dedicatedViews[view] || null;
     if (practiceTab) practiceTab.dataset.trainingView = view;
     if (workspace) workspace.style.display = dedicated ? 'none' : '';
@@ -4307,6 +4321,8 @@ async function init() {
   safeInit('initPedagogieTab', initPedagogieTab);
   // [Claude 2026-09-06] — Copilot IA : assistant conversationnel pour le tutoriel.
   safeInit('initCopilotTab', () => initCopilotTab());
+  // [Claude] — 2026-12-04 — « + », pièces jointes et Vue tuto du Copilote (après lui : il fournit la conversation).
+  safeInit('mountCopilotAttachUi', () => import('./pedagogie/copilot-attach-ui.js').then((m) => m.mountCopilotAttachUi()));
   // [Claude 2026-09-08] — Le Copilot IA démontre des notes sur le clavier virtuel
   // sans passer par handleNoteOn (qui alimenterait state.activeNotes, le
   // regroupeur d'accords et l'enregistreur). On écoute ses événements dédiés pour
@@ -4535,6 +4551,10 @@ function initTabNavigation() {
   const studioTab = document.getElementById('studio-tab');
 
   function switchToTab(tab) {
+    // Copilote IA vit dans le même cadre qu'Entraînement : même visibilité, autres vues.
+    const copilot = tab === 'copilot';
+    const wasCopilot = document.documentElement.dataset.appTab === 'copilot';
+    if (copilot) tab = 'practice';
     if (!['practice', 'analysis', 'studio'].includes(tab)) tab = 'practice';
     writeViewPreference('tab', tab);
     // [Claude] — 2026-10-19 — Bug signalé par Narcisse : cliquer un bouton de navigation
@@ -4554,6 +4574,10 @@ function initTabNavigation() {
     document.querySelectorAll('.tab-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
+    if (copilot) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: lastCopilotView } }));
+    else if (tab === 'practice' && wasCopilot) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: lastPracticeView } }));
+    else if (tab === 'practice') document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: document.querySelector('#practice-tab')?.dataset.trainingView || 'realtime' } }));
+    else document.documentElement.dataset.appTab = tab;
 
     // Le chapitre Studio n'a de sens qu'une fois le Studio à l'écran : ses
     // étapes visent des éléments qui n'existent nulle part ailleurs.

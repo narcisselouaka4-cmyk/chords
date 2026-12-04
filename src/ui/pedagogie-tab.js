@@ -1609,10 +1609,14 @@ function showReadyToast(path) {
   toastTimer = setTimeout(() => { toast.hidden = true; }, 15000);
 }
 
-/** Ouvre un tuto depuis n'importe quel onglet (Entraînement › Pédagogie IA). */
-function openTutorialAnywhere(path) {
-  const practiceTab = document.querySelector('.tab-btn[data-tab="practice"]');
-  if (practiceTab && !practiceTab.classList.contains('active')) practiceTab.click();
+/**
+ * Ouvre un tuto depuis n'importe quel onglet. [Claude] — 2026-12-04 — Pédagogie IA est la « Vue tuto » de l'onglet
+ * Copilote IA : on y passe, puis on ouvre la vue et le tuto.
+ */
+export function openTutorialAnywhere(path) {
+  if (document.documentElement.dataset.appTab !== 'copilot') {
+    document.dispatchEvent(new CustomEvent('app-switch-tab', { detail: { tab: 'copilot' } }));
+  }
   if (!viewActive) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'pedagogie' } }));
   if (selectedPath !== path) selectTrack(path);
 }

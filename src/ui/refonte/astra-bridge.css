@@ -2452,7 +2452,7 @@
   border-radius: 14px;
   background: var(--tr-surface);
   color: var(--tr-text);
-  font: 13px/1.55 var(--tr-sans, sans-serif);
+  font: 13px/1.55 "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   overflow: hidden;
 }
 #practice-view-copilot .copilot-memory-dialog[open] { display: flex; flex-direction: column; }
@@ -2469,7 +2469,7 @@
 #practice-view-copilot .copilot-memory-prefs { flex: 1 1 340px; padding-left: 28px; border-left: 1px solid var(--tr-border); }
 #practice-view-copilot .copilot-memory-label { color: var(--tr-text); font-size: 13px; font-weight: 600; }
 #practice-view-copilot .copilot-memory-hint { margin: 0; color: var(--tr-muted); font-size: 12.5px; line-height: 1.5; }
-#practice-view-copilot .copilot-memory-text { box-sizing: border-box; width: 100%; min-height: 170px; padding: 11px 13px; border: 1px solid var(--tr-border); border-radius: 10px; background: var(--tr-inset); color: var(--tr-text); font: 13.5px/1.6 var(--tr-sans, sans-serif); resize: vertical; }
+#practice-view-copilot .copilot-memory-text { box-sizing: border-box; width: 100%; min-height: 170px; padding: 11px 13px; border: 1px solid var(--tr-border); border-radius: 10px; background: var(--tr-inset); color: var(--tr-text); font: 13.5px/1.6 "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; resize: vertical; }
 #practice-view-copilot .copilot-memory-text:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 1px; }
 #practice-view-copilot .copilot-memory-count { align-self: flex-end; color: var(--tr-muted); font: 11px var(--tr-mono, monospace); }
 #practice-view-copilot .copilot-memory-dialog h3 { margin: 0; font-size: 13px; }
@@ -2483,10 +2483,10 @@
 #practice-view-copilot .copilot-memory-overline { color: var(--tr-muted); font: 600 10.5px var(--tr-mono, monospace) !important; letter-spacing: .08em; text-transform: uppercase; }
 #practice-view-copilot .copilot-memory-row { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
 #practice-view-copilot .copilot-memory-segment { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--tr-border); border-radius: 9px; background: var(--tr-inset); }
-#practice-view-copilot .copilot-memory-choice { flex: 1 1 0; min-height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--tr-secondary); font: 500 12.5px var(--tr-sans, sans-serif); cursor: pointer; }
+#practice-view-copilot .copilot-memory-choice { flex: 1 1 0; min-height: 32px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--tr-secondary); font: 500 12.5px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; cursor: pointer; }
 #practice-view-copilot .copilot-memory-choice[aria-pressed="true"] { border-color: var(--tr-border); background: var(--tr-raised); color: var(--tr-text); box-shadow: inset 0 -2px 0 var(--tr-accent); }
 #practice-view-copilot .copilot-memory-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-#practice-view-copilot .copilot-memory-tag { min-height: 30px; padding: 0 11px; border: 1px solid var(--tr-border); border-radius: 999px; background: var(--tr-inset); color: var(--tr-secondary); font: 500 12.5px var(--tr-sans, sans-serif); cursor: pointer; }
+#practice-view-copilot .copilot-memory-tag { min-height: 30px; padding: 0 11px; border: 1px solid var(--tr-border); border-radius: 999px; background: var(--tr-inset); color: var(--tr-secondary); font: 500 12.5px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; cursor: pointer; }
 #practice-view-copilot .copilot-memory-tag[aria-pressed="true"] { border-color: var(--tr-accent); background: var(--tr-accent-soft); color: var(--tr-text); }
 #practice-view-copilot :is(.copilot-memory-choice, .copilot-memory-tag):focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 1px; }
 #practice-view-copilot :is(.copilot-memory-choice, .copilot-memory-tag):disabled { opacity: .6; cursor: progress; }
@@ -2810,3 +2810,107 @@
   color: inherit;
   font-weight: 700;
 }
+
+/* ============================================================================
+   [Claude] — 2026-12-04 — Copilote IA, onglet principal (maquettes validées par Narcisse le 04/12)
+   Ses vues (conversation, « Vue tuto » = Pédagogie IA) restent dans Entraînement ; :root[data-app-tab] dit quel
+   onglet du haut est affiché. Les pilules Copilot et Pédagogie d'Entraînement sont masquées (code intact).
+   ============================================================================ */
+#practice-subnav .practice-mode-btn:is([data-view="copilot"], [data-view="pedagogie"]) { display: none !important; }
+:root[data-app-tab="copilot"] #practice-subnav .practice-mode-tabs { display: none !important; }
+:root[data-app-tab="copilot"] #practice-tab[data-training-view="copilot"] #practice-subnav { display: none !important; }
+/* Vue tuto : le « + » et « Mes tutos » du Copilote remplacent Importer et Tutoriels (aucune répétition). */
+:root[data-app-tab="copilot"] #pedagogie-subnav-actions :is(#pedagogie-import-btn, #pedagogie-library-btn) { display: none; }
+.copilot-tuto-bar { display: none; }
+:root[data-app-tab="copilot"] #practice-tab[data-training-view="pedagogie"] .copilot-tuto-bar { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.copilot-tuto-back { display: inline-flex; align-items: center; gap: 6px; }
+.copilot-tuto-tabs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.copilot-tuto-tab { flex: 0 0 auto; max-width: 220px; min-height: 30px; padding: 0 12px; overflow: hidden; border: 1px solid transparent; border-radius: 7px; background: none;
+  color: var(--tr-secondary); font: 500 12px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.copilot-tuto-tab:hover { color: var(--tr-text); background: var(--tr-raised); }
+.copilot-tuto-tab[aria-selected="true"] { border-color: var(--tr-border); background: var(--tr-raised); color: var(--tr-text); box-shadow: inset 0 -2px 0 var(--tr-accent); }
+.copilot-tuto-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--tr-accent) 45%, transparent);
+  border-radius: 7px; background: var(--tr-accent-soft); color: var(--tr-text); font: 600 11.5px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; white-space: nowrap; }
+
+/* « Vue tuto » dans l'en-tête de la conversation (une liste quand la conversation a plusieurs tutos). */
+.copilot-tuto-open { position: relative; }
+.copilot-tuto-open[hidden] { display: none; }
+.copilot-tuto-btn { display: inline-flex; align-items: center; gap: 7px; }
+.copilot-tuto-btn .tr-count { margin-left: 2px; }
+.copilot-tuto-menu { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; gap: 2px; min-width: 240px; padding: 5px;
+  border: 1px solid var(--tr-border); border-radius: 10px; background: var(--tr-surface); box-shadow: var(--tr-shadow); }
+.copilot-tuto-menu[hidden] { display: none; }
+.copilot-tuto-item { padding: 9px 11px; border: 0; border-radius: 7px; background: none; color: var(--tr-text); font: 500 12.5px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-align: left; cursor: pointer; }
+.copilot-tuto-item:hover, .copilot-tuto-item:focus-visible { background: var(--tr-raised); outline: none; }
+
+/* « + » : une liste qui s'ouvre dans le champ de saisie, comme dans Claude Code. */
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .tr-composer-tools > .copilot-plus-btn {
+  display: inline-grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; padding: 0; border: 1px solid var(--tr-border); border-radius: 7px;
+  background: var(--tr-surface); color: var(--tr-secondary); cursor: pointer; transition: color .15s, border-color .15s, background .15s, transform .2s; }
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .tr-composer-tools > .copilot-plus-btn:hover { background: var(--tr-raised); color: var(--tr-text); }
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .tr-composer-tools > .copilot-plus-btn[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--tr-accent) 55%, transparent); background: var(--tr-accent-soft); color: var(--tr-text); }
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .tr-composer-tools > .copilot-plus-btn[aria-expanded="true"] svg { transform: rotate(45deg); }
+.copilot-plus-btn svg { transition: transform .2s ease; }
+.copilot-plus-menu { display: flex; flex-direction: column; gap: 1px; max-height: min(340px, 45vh); margin: -4px -4px 10px; padding: 0 0 8px; overflow-y: auto;
+  border-bottom: 1px solid var(--tr-border); }
+.copilot-plus-menu[hidden] { display: none; }
+.copilot-plus-item { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 38px; padding: 7px 10px; border: 0; border-radius: 7px; background: none;
+  color: var(--tr-text); font: 500 12.5px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-align: left; cursor: pointer; }
+.copilot-plus-item > svg { flex: 0 0 auto; color: var(--tr-muted); }
+.copilot-plus-item:hover, .copilot-plus-item:focus-visible { background: var(--tr-raised); outline: none; }
+.copilot-plus-item:hover > svg, .copilot-plus-item:focus-visible > svg { color: var(--tr-accent); }
+.copilot-plus-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-plus-hint { flex: 1 0 auto; margin-left: auto; padding-left: 12px; color: var(--tr-muted); font-weight: 400; font-size: 12px; text-align: right; white-space: nowrap; }
+.copilot-plus-item.is-nested { padding-left: 26px; }
+.copilot-plus-item.is-nested .copilot-plus-label { color: var(--tr-secondary); }
+.copilot-plus-head { display: flex; align-items: center; gap: 6px; padding: 0 4px 6px; color: var(--tr-text); font: 600 12.5px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.copilot-plus-back { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--tr-secondary); cursor: pointer; }
+.copilot-plus-back:hover, .copilot-plus-back:focus-visible { background: var(--tr-raised); color: var(--tr-text); outline: none; }
+.copilot-plus-list { display: flex; flex-direction: column; gap: 1px; }
+.copilot-plus-note { margin: 4px 10px; color: var(--tr-muted); font-size: 12px; line-height: 1.5; }
+.copilot-plus-youtube { display: flex; gap: 8px; padding: 2px 6px; }
+.copilot-plus-youtube input { flex: 1 1 auto; min-width: 0; min-height: 32px; padding: 0 10px; border: 1px solid var(--tr-border); border-radius: 7px; background: var(--tr-inset);
+  color: var(--tr-text); font: 12.5px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.copilot-plus-youtube input:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 1px; }
+
+/* Pièces jointes de la conversation, au-dessus du texte. */
+.copilot-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin: -2px 0 10px; }
+.copilot-attachments[hidden] { display: none; }
+.copilot-attachment { position: relative; display: flex; flex: 0 0 auto; align-items: center; gap: 9px; max-width: 360px; padding: 6px 6px 6px 8px; overflow: hidden;
+  border: 1px solid var(--tr-border); border-radius: 9px; background: var(--tr-inset); }
+.copilot-attachment-icon { display: grid; place-items: center; flex: 0 0 28px; height: 28px; border-radius: 7px; background: var(--tr-raised); color: var(--tr-accent); }
+.copilot-attachment-text { display: flex; flex: none; flex-direction: column; line-height: 1.3; }
+.copilot-attachment-title { max-width: 260px; overflow: hidden; color: var(--tr-text); font: 600 12px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-attachment-status { max-width: 260px; overflow: hidden; color: var(--tr-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-attachment.is-ready .copilot-attachment-status { color: var(--tr-green, var(--tr-muted)); }
+.copilot-attachment.is-failed .copilot-attachment-status { color: var(--tr-red, var(--tr-muted)); }
+.copilot-attachment-remove { display: grid; place-items: center; flex: 0 0 24px; height: 24px; margin-left: 2px; padding: 0; border: 0; border-radius: 6px; background: none;
+  color: var(--tr-muted); cursor: pointer; }
+.copilot-attachment-remove:hover, .copilot-attachment-remove:focus-visible { background: var(--tr-raised); color: var(--tr-text); outline: none; }
+.copilot-attachment-progress { position: absolute; left: 0; bottom: 0; width: var(--progress, 0%); height: 2px; background: var(--tr-accent); transition: width .4s ease; }
+.copilot-attachment-routes { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.copilot-attachment-route { min-height: 28px; padding: 0 10px; border: 1px solid var(--tr-border); border-radius: 7px; background: var(--tr-surface); color: var(--tr-text);
+  font: 500 12px "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; cursor: pointer; }
+.copilot-attachment-route:hover { background: var(--tr-raised); }
+
+/* Modifier une question : crayon et versions sous la bulle, discrets ; l'éditeur prend la place de la bulle. */
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .tr-chat-message.is-user .copilot-question-tools {
+  position: absolute; right: 0; bottom: -30px; display: flex; align-items: center; gap: 4px; opacity: 0; transition: opacity .15s; }
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .tr-chat-message.is-user .tr-message-content { position: relative; }
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .tr-chat-message.is-user:is(:hover, :focus-within) .copilot-question-tools,
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .copilot-question-tools:has(.copilot-version-nav) { opacity: 1; }
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .tr-chat-message.is-user:has(.copilot-question-tools) { margin-bottom: 26px; }
+.copilot-version-nav { display: inline-flex; align-items: center; gap: 2px; color: var(--tr-muted); font: 500 11px var(--tr-mono, monospace); font-variant-numeric: tabular-nums; }
+.copilot-question-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--tr-muted); cursor: pointer; }
+.copilot-question-btn:hover:not(:disabled), .copilot-question-btn:focus-visible { background: var(--tr-raised); color: var(--tr-text); outline: none; }
+.copilot-question-btn:disabled { opacity: .35; cursor: default; }
+:is(#practice-view-copilot, #pedagogie-copilot-panel) .tr-chat-message.is-user.is-editing .tr-message-content { flex: 1 1 auto; max-width: 640px; background: var(--tr-surface);
+  border: 1px solid color-mix(in srgb, var(--tr-accent) 45%, var(--tr-border)); }
+.copilot-question-editor { display: flex; flex-direction: column; gap: 8px; }
+.copilot-question-field { box-sizing: border-box; width: 100%; min-width: 320px; padding: 4px 2px; border: 0; background: none; color: var(--tr-text); font: 12.5px/1.6 "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; resize: vertical; }
+.copilot-question-field:focus-visible { outline: none; }
+.copilot-question-editor-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.copilot-question-editor-foot > span { flex: 1 1 200px; color: var(--tr-muted); font-size: 11px; }
+.copilot-attachment-routes { align-items: center; }
+.copilot-attachment-routes-title { color: var(--tr-muted); font-size: 12px; }
