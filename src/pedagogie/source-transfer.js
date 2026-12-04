@@ -59,6 +59,9 @@ export function sourceTransferRequest(message, context = {}, options = {}) {
     if (teacher) return refused('Ouvre le tutoriel ou la cover et sélectionne le passage à reprendre. Je ne remplace pas ce passage par ton propre jeu.');
     const wantsSession = options.resume?.playingSource === 'session' || /\bsession\b/i.test(message);
     const data = wantsSession ? context.playing?.session : context.playing?.passage || context.playing?.session;
+    // [Claude] — 2026-12-04 — Sans tuto ouvert ni jeu joint, une question qui ne nomme pas SON jeu (« quels accords pour
+    // une progression 1-4-5 en worship ? ») est une question générale : le modèle y répond (banc du Copilote).
+    if ((!Array.isArray(data?.events) || !data.events.length) && !mine && !options.resume) return null;
     if (!Array.isArray(data?.events) || !data.events.length) return refused('Je n’ai pas ton jeu à adapter. Enregistre un passage avec « Qu’en penses-tu ? », ou ouvre ta session MIDI et confie-la au Copilote.');
     const end = data.events.reduce((max, e) => Math.max(max, Number(e.time) || 0), 0);
     const start = data.events.reduce((min, e) => e.type === 'note_on' && e.velocity > 0 ? Math.min(min, e.time) : min, Infinity);

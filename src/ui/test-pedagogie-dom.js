@@ -575,7 +575,9 @@ check('Un choix écrit la phrase dans la case, sans l\'envoyer ; « Envoyer » (
 // survol puis dans la case (un clic la prépare, il peut la modifier avant d'envoyer).
 check('Suggestions sous les réponses : libellé court, la demande complète au survol puis dans la case, sans « Demander »',
   /btn\.appendChild\(el\('span', \{ text: action\.label \|\| message \}\)\);/.test(copilotTabCode)
-  && /title: message,\s*onClick: \(event\) => action\.chooser \? toggleChooser\(action\.chooser,\s*event\.currentTarget\) : prepareAction\(message\),/.test(copilotTabCode)
+  // 04/12 : un bouton « Ouvrir … dans Exercices » ouvre l'exercice au lieu de préparer un message.
+  && /title: message,[\s\S]{0,260}?action\.chooser \? toggleChooser\(action\.chooser,\s*event\.currentTarget\) : prepareAction\(message\),/.test(copilotTabCode)
+  && copilotTabCode.includes("'copilot-open-exercise-request'")
   && !copilotTabCode.includes("el('small', { text: 'Demander' })")
   && readText('src/pedagogie/copilot-client.js').includes('avec label = message'));
 

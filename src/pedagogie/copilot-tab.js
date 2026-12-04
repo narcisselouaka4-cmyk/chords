@@ -510,7 +510,10 @@ function renderActionChips(actions) {
       className: 'copilot-chip',
       type: 'button',
       title: message,
-      onClick: (event) => action.chooser ? toggleChooser(action.chooser,event.currentTarget) : prepareAction(message),
+      // Connecteur Exercices : ouvre l'exercice existant, sans envoyer de message.
+      onClick: (event) => action.openExercise
+        ? document.dispatchEvent(new CustomEvent('copilot-open-exercise-request', { detail: { id: action.openExercise } }))
+        : action.chooser ? toggleChooser(action.chooser,event.currentTarget) : prepareAction(message),
     });
     if (action.chooser) {
       btn.dataset.chooser = action.chooser;

@@ -2808,6 +2808,14 @@ function initPracticeExercise() {
   // [Claude] — 2026-11-05 — Un seul écouteur pour toute la page : les actions ont
   // quitté les cartes pour le panneau de droite, et deux écouteurs auraient
   // dupliqué la même logique de part et d'autre.
+  // [Claude] — 2026-12-04 — Le Copilote propose d'ouvrir un exercice existant de la bibliothèque.
+  document.addEventListener('copilot-open-exercise-request', (event) => {
+    const item = getLibraryItems().find((i) => i.id === event.detail?.id);
+    if (!item) return;
+    document.dispatchEvent(new CustomEvent('app-switch-tab', { detail: { tab: 'practice' } }));
+    document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'exercise' } }));
+    void selectLibraryCard(item);
+  });
   els.exerciseLibrary?.addEventListener('click', (e) => {
     const play = e.target.closest('[data-preview]');
     if (play) {

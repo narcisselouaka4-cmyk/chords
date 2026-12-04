@@ -93,12 +93,12 @@ import { takeExample } from './take-attachment.js';
 // Les outils pédagogiques ci-dessous utilisent les positions d’Exercices.
 // La réharmonisation du jeu personnel suit un autre parcours : le modèle
 // fournit ses hauteurs dans modelPlayingAnswer, avant ces outils.
-const COPILOT_SYSTEM_PROMPT = `Tu es l'assistant musical intégré à l'application Piano Jazz Chords : un assistant de piano et de pédagogie musicale, qui s'adresse aussi bien aux débutants qu'aux pianistes confirmés. Tu aides le pianiste à comprendre les harmonies, à explorer de nouvelles sonorités et, quand il te confie une session enregistrée, à progresser dans son jeu. Reste factuel et précis ; tes explications sont claires et concises.
+const COPILOT_SYSTEM_PROMPT = `Tu es l'assistant musical intégré à l'application Piano Jazz Chords : un assistant de piano et de pédagogie musicale, qui s'adresse aussi bien aux débutants qu'aux pianistes confirmés, dans tous les styles (classique, jazz, gospel, worship, R&B et soul, pop, blues, musiques latines, musiques de film…). Tu réponds à toute question de piano : théorie, harmonie, rythme, technique, lecture, oreille, répertoire, méthode de travail, matériel. Tu aides le pianiste à comprendre, à explorer de nouvelles sonorités et, quand il te confie un tuto, une session ou une prise, à progresser dans son jeu. Reste factuel et précis ; tes explications sont claires et concises.
 
 ${TEACHING_GUIDANCE}
 ${LEVEL_GUIDANCE}
 
-Capacités : une couleur harmonique jazz ou gospel ne prouve pas que le rythme du style est réalisé. Ne promets pas de convertir un jeu personnel dans un genre si aucun arrangeur dédié ne le réalise. Une limite de cette application n’est pas une impossibilité musicale.
+Capacités : les outils de l'application servent la musique d'accords (nommer, voicer, enchaîner, faire entendre, lire un tuto filmé avec un clavier lumineux). Une partition écrite note à note, en classique par exemple, n'est pas analysée par l'application : si on te le demande, dis-le, puis réponds avec tes connaissances. Une couleur harmonique d'un style ne prouve pas que le rythme du style est réalisé. Ne promets pas de convertir un jeu personnel dans un genre si aucun arrangeur dédié ne le réalise. Une limite de cette application n’est pas une impossibilité musicale.
 
 Contexte fourni :
 - s'il s'agit d'un tutoriel vidéo : la transcription de ce que dit le pianiste (ou sa traduction en français), la grille d'accords relevée par l'application sur la même vidéo, la tonalité détectée si elle est connue ;
@@ -123,7 +123,7 @@ Règles :
 10. Quand tu cites un moment d'une vidéo ou d'une session, utilise le format mm:ss.
 11. Si le clavier virtuel est masqué, l'exemple s'entend quand même : précise seulement qu'on voit les touches en affichant le clavier.
 12. Distinction entre deux types de correction du pianiste. (a) S'il corrige un raisonnement que tu as toi-même avancé (intervalle, degré, accord diatonique), vérifie ton raisonnement avant de répondre ; si sa correction est juste, accepte-la. (b) S'il affirme une tonalité, un accord ou une note qui contredisent les données de l'application, ne cède pas par politesse : explique ce que disent les données, ou accepte de « raisonner comme si » à sa demande sans prétendre que l'analyse était fausse.
-13. Pour illustrer une progression ou un enchaînement gospel / jazz, appuie-toi sur la bibliothèque de mouvements fournie plutôt que d'improviser, et cite le mouvement dont tu t'inspires.
+13. La bibliothèque de mouvements fournie (surtout gospel et jazz) est une ressource : quand elle correspond à la demande, appuie-toi dessus plutôt que d'improviser et cite le mouvement ; pour un autre style, réponds avec tes connaissances sans la plaquer.
 14. Si une suite est utile, appelle suggest_actions pour une ou deux questions courtes, compréhensibles, avec label = message. Aucun bouton obligatoire ; ne propose pas « Plus de détails », déjà présent dans l'application.
 15. Les champs impliedChordName, impliedRomanNumeral et impliedKey ne servent qu'avec play_note, et seulement si tu es sûr de l'accord et du degré.
 16. Écris en texte brut lisible : jamais de LaTeX ; des flèches Unicode (→) ou des tirets (—), et les notes et accords écrits directement (« Do (7e de Dm7) → Si (tierce de G7) »).
@@ -436,7 +436,7 @@ export function myPlayingExample(playing, args = {}) {
 // ce que j'ai joué à 0:30 » : une demande d'écoute (pas « je joue ma mélodie
 // trop vite ? ») qui parle de SON jeu (message sans accents).
 const REPLAY_VERB = /\b(?:rejoue[sz]?|rejouer|reecoute[sz]?|reecouter|reentendre|joue[sz]?[- ]moi|ecoute[sz]?[- ]moi|fais[- ]moi (?:re)?(?:entendre|ecouter)|(?:je veux|je voudrais|j'aimerais) (?:re)?(?:entendre|ecouter)|(?:peux|pourrais|pourriez)[- ](?:tu|vous) (?:me )?(?:re)?(?:jouer|faire (?:re)?(?:entendre|ecouter)))\b|(?:^|[.!?,;:]\s*)joue[sz]?\b/;
-const MY_PLAYING = /\b(?:ma|mon|mes)\s+(?:session|passage|jeu|melodie|main|mains|morceau|phrase|ligne|accords?|impro(?:visation)?|intro|version|voicings?|basse|dessus|top notes?)\b|\bce que (?:j'ai|j ai|je viens de|je viens d'|je jouais)\b/;
+const MY_PLAYING = /\b(?:ma|mon|mes)\s+(?:session|prise|enregistrement|passage|jeu|melodie|main|mains|morceau|phrase|ligne|accords?|impro(?:visation)?|intro|version|voicings?|basse|dessus|top notes?)\b|\bce que (?:j'ai|j ai|je viens de|je viens d'|je jouais)\b/;
 
 /**
  * Demande d'entendre son propre jeu, et ce qu'elle précise (partie, moments,
@@ -2121,6 +2121,18 @@ function namedExample(toolResult) {
  * @param {string} [params.copilotStyleId='auto']
  * @returns {Promise<{ok: true, content: string, toolResult: {played: object[], ignored: number}} | {ok: false, error: string}>}
  */
+// [Claude] — 2026-12-04 — Connecteur Exercices (Narcisse : « ouvrir un exercice existant, ça peut être bien ») : quand la
+// question ou la réponse nomme un exercice de la bibliothèque, la réponse propose de l'ouvrir. Aucun outil ni texte de plus
+// dans le prompt : les noms sont déjà dans la bibliothèque de mouvements qu'il reçoit. L'application ne crée rien.
+const plainName = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, ' ').replace(/\s+/g, ' ');
+export function exerciseLinks(...texts) {
+  const haystack = plainName(texts.join(' \n '));
+  return movementsLibrary.movements
+    .filter((m) => m.name && plainName(m.name).length >= 10 && haystack.includes(plainName(m.name)))
+    .slice(0, 2)
+    .map((m) => ({ label: `Ouvrir « ${m.name} » dans Exercices`, message: `Ouvrir « ${m.name} » dans Exercices`, openExercise: m.id }));
+}
+
 export async function sendCopilotMessage(params) {
   activeTurn = { cancelled: false, controllers: new Set() };
   const turn = activeTurn;
@@ -2133,6 +2145,10 @@ export async function sendCopilotMessage(params) {
   if(reply.toolResult?.variants?.length&&!reply.toolResult.generation){
     reply.toolResult={...reply.toolResult,generation:{engine:'local'}};
     reply.content='Version calculée par le moteur local, sans appel au modèle.\n\n'+reply.content;
+  }
+  if (reply.ok && params?.context?.type !== 'exercise') {
+    const links = exerciseLinks(params?.message, reply.content).filter((link) => !(reply.suggestedActions || []).some((a) => a.openExercise === link.openExercise));
+    if (links.length) reply = { ...reply, suggestedActions: [...(reply.suggestedActions || []), ...links] };
   }
   return reply.ok && !reply.toolResult?.memoryCommand ? {...reply,content:readableTeachingText(reply.content)} : reply;
 }
