@@ -69,8 +69,9 @@ import { createPassageTimeline } from './components/passage-timeline.js';
 import { DEFAULT_SHARE, shareAt, isWide, toggledShare, shareForKey, storedShare, clampShare } from '../pedagogie/copilot-width.js';
 import { cardDuration } from '../pedagogie/tutorial-memory.js';
 import { activeJob, cancel, confirmTutorial, enqueueTutorial, getTutorialMemory, pendingJobForPath, resumePendingTutorials, subscribe } from '../pedagogie/tutorial-jobs.js';
-import { MAX_TUTORIAL_SECONDS, TUTORIAL_LIMIT_MESSAGE } from '../pedagogie/tutorial-duration.js';
-import { coverageText, remainingRanges } from '../pedagogie/tutorial-chunks.js';
+import { MAX_TUTORIAL_SECONDS, TUTORIAL_LIMIT_MESSAGE, tutorialEstimate } from '../pedagogie/tutorial-duration.js';
+import { coverageText, remainingRanges, selectedTutorialSeconds } from '../pedagogie/tutorial-chunks.js';
+import { formatTutorialRangeTime, parseTutorialRange } from '../pedagogie/tutorial-clock.js';
 import { isLongTutorialContext } from '../pedagogie/tutorial-prompt-evidence.js';
 import { getV2nCorners, saveV2nCorners } from '../pedagogie/tutorial-reading.js';
 import { teacherActivity, chordsWhilePlaying, activitySummary, isPlaying, ACTIVITY, withoutReadingArtifacts } from '../pedagogie/teacher-activity.js';
@@ -119,6 +120,9 @@ let copilotRail = null;
 let videoBlobUrl = null;
 let videoPlaybackId = null;
 let choosingAnalysisRegion = false;
+let manualDraft = null;
+const manualRanges = [];
+const chosenChapters = new Set();
 const NO_CHAPTERS = Object.freeze([]);
 let videoZoom = null;
 // Chemin dont l'URL blob courante est issue : suivre la sélection, pas seulement
@@ -366,7 +370,7 @@ async function importLegacy() {
 
 /** Remet l'écran à zéro pour un tuto (ou aucun). Un relevé en cours n'est pas touché. */
 function resetTutorialView() {
-  choosingAnalysisRegion = false;
+  resetAnalysisSelection();
   currentReading = null;
   playbackStarted = false;
   analysis = null;
@@ -960,40 +964,122 @@ function hideTimelineTip(remember) {
  * [Claude] — 2026-10-14 — La barre du passage : les étapes du tuto, la région du Copilote, la tête
  * de lecture ; dessous, ce que regarde le Copilote (en clair), « Boucler » et « Effacer ».
  */
+function setManualDraft(range) {
+  manualDraft = range;
+  if (els.analysisStart) els.analysisStart.value = range ? formatTutorialRangeTime(range.start) : '';
+  if (els.analysisEnd) els.analysisEnd.value = range ? formatTutorialRangeTime(range.end) : '';
+}
+
+function resetAnalysisSelection() {
+  choosingAnalysisRegion = false;
+  chosenChapters.clear();
+  manualRanges.length = 0;
+  setManualDraft(null);
+  renderManualRanges();
+}
+
+function renderManualRanges() {
+  const list = els.analysisRanges;
+  if (!list) return;
+  list.hidden = !manualRanges.length;
+  list.replaceChildren(...manualRanges.map(({ start, end }, index) => {
+    const label = `${formatTutorialRangeTime(start)}–${formatTutorialRangeTime(end)}`;
+    return el('li', {}, [el('span', { text: label }), el('button', {
+      type: 'button', text: '×', 'aria-label': `Retirer la plage ${label}`, onClick: () => {
+        manualRanges.splice(index, 1);
+        renderManualRanges();
+        renderPassageBar();
+        (list.children[Math.min(index, list.children.length - 1)]?.lastElementChild ?? els.analysisStart)?.focus();
+      },
+    })]);
+  }));
+}
+
+function analysisChapters(job) {
+  return job?.chapters?.length ? job.chapters : analysis?.chapters || NO_CHAPTERS;
+}
+
+function chosenAnalysisRanges(job) {
+  const chapters = job?.chapters;
+  return chapters?.length
+    ? [...chosenChapters].flatMap((index) => chapters[index] ? [chapters[index]] : [])
+    : [...manualRanges, ...(manualDraft ? [manualDraft] : [])];
+}
+
 function renderPassageBar() {
   const bar = els.passage;
   if (!bar) return;
   const job = selectedPath && pendingJobForPath(selectedPath);
   const awaitingChoice = job?.state === 'choice';
   const ready = Boolean(selectedPath && analysis);
-  bar.hidden = !ready && !awaitingChoice;
+  const chapters = awaitingChoice ? job.chapters || NO_CHAPTERS : analysisChapters(job);
+  const pickingChapters = awaitingChoice && chapters.length > 0;
+  const manual = awaitingChoice && !pickingChapters && choosingAnalysisRegion;
+  bar.hidden = !ready && !awaitingChoice && !(job?.analysisChunk && chapters.length);
   if (bar.hidden) return;
+  const videoDuration = Number(els.videoPlayer?.duration);
+  const duration = job?.duration || (Number.isFinite(videoDuration) ? videoDuration : Number(analysis?.stats?.duration) || 0);
+  const coverage = analysis?.coverage || (ready ? [{ start: 0, end: duration }] : []);
   const choice = document.getElementById('pedagogie-analysis-choice');
   if (choice) choice.hidden = !awaitingChoice;
   const regionButton = document.getElementById('pedagogie-analyze-region');
-  if (regionButton) {
-    regionButton.textContent = choosingAnalysisRegion ? 'Analyser ce passage' : 'Choisir une partie';
-    regionButton.disabled = choosingAnalysisRegion && !passage;
-  }
+  if (regionButton) regionButton.hidden = pickingChapters || manual;
   const estimate = document.getElementById('pedagogie-analysis-estimate');
-  if (estimate) estimate.textContent = awaitingChoice ? job.step : '';
-  const hint = document.getElementById('pedagogie-analysis-region-hint');
-  if (hint) hint.hidden = !awaitingChoice || !choosingAnalysisRegion;
-  if (els.timelineMount) els.timelineMount.hidden = awaitingChoice && !choosingAnalysisRegion;
-  const duration = Number(els.videoPlayer?.duration);
-  timeline?.update({
-    // La vidéo pas encore chargée : la durée relevée à l'analyse.
-    duration: job?.duration || (Number.isFinite(duration) && duration > 0 ? duration : Number(analysis?.stats?.duration) || 0),
-    now: Number(els.videoPlayer?.currentTime) || 0,
-    range: passage,
-    chapters: analysis?.chapters || job?.chapters || NO_CHAPTERS,
+  if (estimate) {
+    estimate.hidden = !awaitingChoice;
+    estimate.textContent = awaitingChoice ? job.step : '';
+  }
+  const ranges = awaitingChoice ? chosenAnalysisRanges(job) : [];
+  const remaining = selectedTutorialSeconds(ranges, coverage);
+  const draftIncomplete = manual && !manualDraft && Boolean(els.analysisStart?.value || els.analysisEnd?.value);
+  if (els.analysisManual) els.analysisManual.hidden = !manual;
+  if (els.analysisAdd) els.analysisAdd.disabled = !manualDraft;
+  if (els.analysisError) els.analysisError.hidden = !(draftIncomplete && els.analysisStart.value && els.analysisEnd.value);
+  if (els.analysisSubmit) {
+    els.analysisSubmit.hidden = !pickingChapters && !manual;
+    els.analysisSubmit.disabled = !remaining || draftIncomplete;
+    // [Claude] — 2026-12-05 — Une sélection faite : c'est elle l'action principale, « Tout analyser » passe en second.
+    const selectionReady = !els.analysisSubmit.hidden && !els.analysisSubmit.disabled;
+    els.analysisSubmit.classList.toggle('tr-primary', selectionReady);
+    document.getElementById('pedagogie-analyze-all')?.classList.toggle('tr-primary', !selectionReady);
+  }
+  if (els.analysisSummary) {
+    const count = ranges.length;
+    const unit = pickingChapters ? 'chapitre' : 'plage';
+    const length = selectedTutorialSeconds(ranges);
+    const minutes = length >= 60 ? `${Math.round(length / 60)} min` : `${Math.round(length)} s`;
+    els.analysisSummary.hidden = !pickingChapters && !manual;
+    els.analysisSummary.textContent = count
+      ? `${count} ${unit}${count > 1 ? 's' : ''} · ${minutes} · environ ${remaining ? tutorialEstimate(remaining) : 0} min d’analyse`
+      : `0 ${unit} sélectionné${pickingChapters ? '' : 'e'}`;
+  }
+  if (els.timelineMount) els.timelineMount.hidden = awaitingChoice && !pickingChapters && !manual;
+  const activeChapters = new Set();
+  const fills = chapters.map((chapter, index) => {
+    const { start, end } = chapter;
+    let remaining = selectedTutorialSeconds([chapter], coverage);
+    const chunk = job?.analysisChunk;
+    if (chunk && start < chunk.end && end > chunk.start) {
+      activeChapters.add(index);
+      remaining -= (Math.min(end, chunk.end) - Math.max(start, chunk.start)) * chunk.progress;
+    }
+    return 1 - remaining / (end - start);
   });
-  if (els.timelineTip) els.timelineTip.hidden = awaitingChoice || timelineTipSeen();
-  const chipKey = awaitingChoice ? 'choice' : passage ? `${passage.start}|${passage.end}` : 'suit';
+  timeline?.update({
+    duration,
+    now: Number(els.videoPlayer?.currentTime) || 0,
+    range: manual ? manualDraft : passage,
+    manual,
+    editable: manual || (ready && !awaitingChoice),
+    savedRanges: manual ? manualRanges : [],
+    chapters, choosing: pickingChapters, selected: chosenChapters, fills, analysisBusy: Boolean(job), activeChapters,
+  });
+  if (els.timelineTip) els.timelineTip.hidden = !ready || awaitingChoice || timelineTipSeen();
+  const chipKey = !ready || awaitingChoice ? 'choice' : passage ? `${passage.start}|${passage.end}` : 'suit';
   if (els.regionChip && els.regionChip.dataset.key !== chipKey) {
     els.regionChip.dataset.key = chipKey;
     els.regionChip.textContent = '';
-    if (passage || awaitingChoice) {
+    if (passage || awaitingChoice || !ready) {
       els.regionChip.hidden = true;
       els.regionChip.classList.remove('is-new');
       void els.regionChip.offsetWidth;
@@ -1353,7 +1439,7 @@ function pauseVideo() {
 // ---------------------------------------------------------------------------
 
 /** La vue rejoint le même travail que le Copilote, même s'il tourne déjà. */
-function analyzeSelected(force = true) {
+function analyzeSelected(force = true, ranges = null) {
   const path = selectedPath;
   if (!path || pendingJobForPath(path)) return;
   const startAt = els.videoPlayer?.currentTime || 0;
@@ -1361,7 +1447,7 @@ function analyzeSelected(force = true) {
   if (!incompleteReading()) resetTutorialView();
   lastFailure = null;
   try {
-    enqueueTutorial({ path, force, startAt });
+    enqueueTutorial({ path, force, startAt, ranges });
   } catch (err) {
     lastFailure = { path, status: { message: err.message, tone: 'error', details: '' } };
     render();
@@ -1388,7 +1474,10 @@ function onTutorialJob(job) {
     }
     if (finished) announcedPath = null;
     if (finished || freshPart || state === 'queued' || state === 'choice') render();
-    else renderReading();
+    else {
+      renderReading();
+      if (job.chapters?.length || analysis?.chapters?.length) renderPassageBar();
+    }
   }
   refreshCard(path);
   clearInterval(readingTicker);
@@ -1448,8 +1537,10 @@ function render() {
   renderReading();
   // Refaire l'analyse (elle est gardée sinon).
   if (els.redoBtn) {
-    els.redoBtn.hidden = !ready || isReadingHere();
     const partial = incompleteReading();
+    const gapsOutsideChapters = partial
+      && remainingRanges({ start: 0, end: analysis.stats.duration }, [...analysis.coverage, ...analysisChapters()]).length;
+    els.redoBtn.hidden = !ready || isReadingHere() || (partial && !gapsOutsideChapters);
     els.redoBtn.textContent = partial ? 'Poursuivre l’analyse' : "Refaire l'analyse";
     els.redoBtn.title = partial ? 'Choisir les passages qui restent à analyser' : 'Relire toute la vidéo';
   }
@@ -1600,6 +1691,8 @@ function renderReading() {
   if (stop && cancelActions && stop.parentElement !== cancelActions) cancelActions.append(stop);
   if (stop) stop.hidden = !job || job.state === 'choice';
   const show = Boolean(path) && !analysis && status !== 'ready' && status !== 'choice';
+  const overlayParent = job?.chapters?.length ? els.main : els.split;
+  if (overlayParent && box.parentElement !== overlayParent) overlayParent.append(box);
   box.hidden = !show;
   if (!show) return;
   const name = tutorialTitle(path);
@@ -1681,7 +1774,7 @@ export function openTutorialAnywhere(path, { chooseRegion = false } = {}) {
   }
   if (!viewActive) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'pedagogie' } }));
   if (selectedPath !== path) selectTrack(path);
-  if (chooseRegion) {
+  if (chooseRegion && !pendingJobForPath(path)?.chapters?.length) {
     choosingAnalysisRegion = true;
     renderPassageBar();
   }
@@ -1917,6 +2010,15 @@ export function initPedagogieTab() {
   els.timelineMount = document.getElementById('pedagogie-timeline');
   els.timelineTip = document.getElementById('pedagogie-timeline-tip');
   els.regionChip = document.getElementById('pedagogie-region-chip');
+  els.analysisManual = document.getElementById('pedagogie-analysis-manual');
+  els.analysisStart = document.getElementById('pedagogie-analysis-start');
+  els.analysisEnd = document.getElementById('pedagogie-analysis-end');
+  els.analysisAdd = document.getElementById('pedagogie-analysis-add');
+  els.analysisRanges = document.getElementById('pedagogie-analysis-ranges');
+  els.analysisError = document.getElementById('pedagogie-analysis-range-error');
+  els.analysisSummary = document.getElementById('pedagogie-analysis-summary');
+  els.analysisSubmit = document.getElementById('pedagogie-analyze-selection');
+  if (els.analysisError) els.analysisError.textContent = 'Saisis un début et une fin en m:ss, dans la durée de la vidéo.';
   els.passageLoop = document.getElementById('pedagogie-passage-loop');
   els.passageFollow = document.getElementById('pedagogie-passage-follow');
   els.videoActions = document.getElementById('pedagogie-video-actions');
@@ -2019,12 +2121,12 @@ export function initPedagogieTab() {
   els.videoPlayer?.addEventListener('loadedmetadata', applySpeed);
   // La durée de la vidéo donne les listes Début / Fin.
   els.videoPlayer?.addEventListener('loadedmetadata', renderPassageBar);
-  const confirmAnalysis = (region) => {
+  const confirmAnalysis = (ranges) => {
     const job = selectedPath && pendingJobForPath(selectedPath);
     if (!job) return;
     pauseVideo();
-    if (confirmTutorial(job.id, { region, startAt: els.videoPlayer?.currentTime })) {
-      choosingAnalysisRegion = false;
+    if (confirmTutorial(job.id, { ranges, startAt: els.videoPlayer?.currentTime })) {
+      resetAnalysisSelection();
       renderPassageBar();
     }
   };
@@ -2035,19 +2137,56 @@ export function initPedagogieTab() {
   document.getElementById('pedagogie-stop-analysis')?.addEventListener('click', stopAnalysis);
   document.getElementById('pedagogie-analyze-all')?.addEventListener('click', () => confirmAnalysis(null));
   document.getElementById('pedagogie-analyze-region')?.addEventListener('click', () => {
-    if (choosingAnalysisRegion && passage) confirmAnalysis(passage);
-    else {
-      choosingAnalysisRegion = true;
+    choosingAnalysisRegion = true;
+    renderPassageBar();
+    els.analysisStart?.focus();
+  });
+  els.analysisSubmit?.addEventListener('click', () => {
+    confirmAnalysis(chosenAnalysisRanges(pendingJobForPath(selectedPath)));
+  });
+  for (const input of [els.analysisStart, els.analysisEnd]) {
+    input?.addEventListener('input', () => {
+      const duration = pendingJobForPath(selectedPath)?.duration;
+      manualDraft = parseTutorialRange(els.analysisStart.value, els.analysisEnd.value, duration);
       renderPassageBar();
-    }
+    });
+  }
+  els.analysisAdd?.addEventListener('click', () => {
+    if (!manualDraft) return;
+    manualRanges.push(manualDraft);
+    setManualDraft(null);
+    renderManualRanges();
+    renderPassageBar();
+    els.analysisStart.focus();
   });
   els.passageLoop?.addEventListener('click', () => { toggleLooping(); });
   els.passageFollow?.addEventListener('click', () => { followVideo(); });
   // La barre du passage, sous la vidéo.
   if (els.timelineMount) {
     timeline = createPassageTimeline({
-      onSeek: (t) => seekVideo(t),
-      onRegion: (range) => { if (range) setPassage(range, { flash: false }); else followVideo(); },
+      onSeek: (t, { chapter } = {}) => {
+        if (chapter && looping && passage && (t < passage.start || t >= passage.end)) {
+          looping = false;
+          lastLoopTime = null;
+          renderPassageBar();
+        }
+        seekVideo(t);
+      },
+      onRegion: (range) => {
+        const job = pendingJobForPath(selectedPath);
+        if (job?.state === 'choice') {
+          if (job.chapters?.length) return;
+          const end = range && Math.min(range.end, job.duration);
+          setManualDraft(range && range.start < end ? { start: range.start, end } : null);
+          renderPassageBar();
+        } else if (range) setPassage(range, { flash: false });
+        else followVideo();
+      },
+      onChapter: (index) => {
+        if (!chosenChapters.delete(index)) chosenChapters.add(index);
+        renderPassageBar();
+      },
+      onAnalyzeChapter: (chapter) => analyzeSelected(false, [chapter]),
       maxSeconds: MAX_PASSAGE_SECONDS,
       followSeconds: FOLLOW_SECONDS,
     });

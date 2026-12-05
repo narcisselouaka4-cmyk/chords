@@ -395,7 +395,7 @@ check('Le relevé est gardé après une lecture réussie, et rouvert sans relire
   && /await loadReading[\s\S]*?ready\(entry, resultFromMemory\(saved\), saved.savedAt, true\);/.test(jobsCode));
 check('Un tuto déjà analysé s\'ouvre sans nouvelle analyse ; « Refaire l\'analyse » relit tout',
   /if \(!isTooLong\(path\)\) analyzeSelected\(false\);/.test(tabCode)
-  && /function analyzeSelected\(force = true\)[\s\S]*?enqueueTutorial\(\{ path, force, startAt \}\)/.test(tabCode)
+  && /function analyzeSelected\(force = true, ranges = null\)[\s\S]*?enqueueTutorial\(\{ path, force, startAt, ranges \}\)/.test(tabCode)
   && /entry.force \? null : await loadReading\(/.test(jobsCode)
   && /id="pedagogie-redo-btn"[^>]*hidden[^>]*>Refaire l'analyse</.test(html) && /redoBtn\?\.addEventListener\('click', \(\) => \{ analyzeSelected\(\); \}\)/.test(tabCode));
 check('Accueil en cartes : vignette, durée, « Déjà lu »',
@@ -788,9 +788,12 @@ check('Le Copilote ne rejoue plus un « résultat final » reconstitué par l\'a
   && !readText('src/pedagogie/tutorial-questions.js').includes("kind: 'final'"));
 // [Claude] — 2026-10-16 — Narcisse, sur les bandes dessinées dans la barre : « les enlever et ne
 // laisser qu'une barre vide pour tracer la région. je prefere ».
-check('La barre garde le tracé de région et ajoute des repères de chapitre cliquables',
+check('La barre garde le tracé de région et les chapitres servent au choix puis à la navigation',
   !tabCode.includes('chordSteps') && !tabCode.includes('chapterSteps') && !/steps:/.test(tabCode)
-  && !timelineCode.includes('passage-timeline-step') && timelineCode.includes("mark.onclick = () => onSeek(start);"));
+  && timelineCode.includes('state.choosing ? onChapter(index) : onSeek(start, { chapter: true })')
+  && timelineCode.includes("button.setAttribute('aria-pressed'")
+  && html.includes('id="pedagogie-analyze-selection"')
+  && html.includes('id="pedagogie-analysis-ranges"'));
 // [Claude] — 2026-10-16 — En retirant les onglets, j'ai emporté la règle qui donnait sa hauteur au
 // conteneur du Copilote : la case de conversation sortait de l'écran (Narcisse : « y'a plus de chat
 // pour discuter »). Sans `flex: 1` + `min-height: 0` sur le parent, le `flex: 1` du slot ne vaut rien.

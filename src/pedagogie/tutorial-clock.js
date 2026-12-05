@@ -9,3 +9,20 @@ export function mentionedTutorialTimes(text) {
   return [...String(text || '').matchAll(TUTORIAL_TIME_PATTERN)]
     .map(([, , , hours, minutes, seconds, fraction]) => tutorialTimeSeconds(hours, minutes, seconds, fraction));
 }
+
+export function parseTutorialRange(startText, endText, duration) {
+  const parse = (input) => {
+    const match = input.trim().match(/^(\d{1,3}):([0-5]\d)(?:[,.](\d{1,3}))?$/);
+    return match ? tutorialTimeSeconds(0, ...match.slice(1)) : NaN;
+  };
+  const start = parse(startText);
+  const end = parse(endText);
+  return start >= 0 && end > start && end <= duration ? { start, end } : null;
+}
+
+export function formatTutorialRangeTime(seconds) {
+  const ms = Math.round(seconds * 1000);
+  const minutes = Math.floor(ms / 60000);
+  const rest = ms % 60000 / 1000;
+  return `${minutes}:${rest < 10 ? '0' : ''}${String(rest).replace('.', ',')}`;
+}

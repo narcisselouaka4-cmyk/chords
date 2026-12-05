@@ -207,7 +207,7 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
         const all = el('button', 'copilot-attachment-route', 'Tout analyser');
         all.type = 'button';
         all.onclick = () => confirmTutorial(job.id);
-        const part = el('button', 'copilot-attachment-route', 'Choisir une partie');
+        const part = el('button', 'copilot-attachment-route', job.chapters?.length ? 'Choisir les chapitres' : 'Choisir une partie');
         part.type = 'button';
         part.onclick = () => { void openTuto(a, { chooseRegion: true }); };
         choice.append(all, part);

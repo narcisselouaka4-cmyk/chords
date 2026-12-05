@@ -6,7 +6,7 @@
 // un peu comme dans Studio. L'utilisateur choisit son passage avec une petite animation pour que
 // ce soit évident ».
 //
-// Une barre de la durée de la vidéo, avec des repères de chapitre lorsque disponibles :
+// Une barre de la durée de la vidéo, avec une bande de chapitres lorsque disponibles :
 //   - glisser sur la barre trace une RÉGION, comme dans le Studio ; ses poignées la règlent, on
 //     la déplace en la tirant ;
 //   - un simple clic place la vidéo ; la tête de lecture avance avec elle ;
@@ -50,10 +50,13 @@ function durationText(seconds) {
  * @param {number} [options.maxSeconds] - longueur maximale d'une région (600 s par défaut)
  * @param {number} [options.followSeconds] - longueur du reflet qui suit la vidéo (30 s)
  */
-export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, maxSeconds = 600, followSeconds = 30 } = {}) {
+export function createPassageTimeline({
+  onSeek = () => {}, onRegion = () => {}, onChapter = () => {}, onAnalyzeChapter = () => {}, maxSeconds = 600, followSeconds = 30,
+} = {}) {
   const root = node('div', 'passage-timeline', { role: 'group', 'aria-label': 'Le passage du Copilote' });
   const track = node('div', 'passage-timeline-track');
   const follow = node('div', 'passage-timeline-follow', { 'aria-hidden': 'true' });
+  const savedRanges = node('div', 'passage-timeline-saved', { 'aria-hidden': 'true' });
   const region = node('div', 'passage-timeline-region');
   const regionLabel = node('span', 'passage-timeline-region-label', { 'aria-hidden': 'true' });
   const handleStart = node('button', 'passage-timeline-handle is-start', { type: 'button', 'aria-label': 'Début du passage (flèches : une seconde, Maj : cinq)' });
@@ -61,16 +64,17 @@ export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, 
   const playhead = node('div', 'passage-timeline-playhead', { 'aria-hidden': 'true' });
   const ghost = node('div', 'passage-timeline-ghost', { 'aria-hidden': 'true' });
   region.append(regionLabel, handleStart, handleEnd);
-  track.append(follow, region, ghost, playhead);
+  track.append(follow, savedRanges, region, ghost, playhead);
   const scale = node('div', 'passage-timeline-scale', { 'aria-hidden': 'true' });
   const chapters = node('div', 'passage-timeline-chapters', { role: 'group', 'aria-label': 'Chapitres du tutoriel' });
   chapters.hidden = true;
   const scaleStart = node('span', '', { text: '0:00' });
   const scaleEnd = node('span', '', { text: '0:00' });
   scale.append(scaleStart, scaleEnd);
-  root.append(track, chapters, scale);
+  root.append(track, scale, chapters);
 
-  const state = { duration: 0, now: 0, range: null, chapters: [] };
+  const state = { duration: 0, now: 0, range: null, chapters: [], editable: true, choosing: false, manual: false };
+  let chapterCells = [];
   const pct = (t) => (state.duration > 0 ? Math.max(0, Math.min(100, (t / state.duration) * 100)) : 0);
   const timeAt = (clientX) => {
     const r = track.getBoundingClientRect();
@@ -85,15 +89,16 @@ export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, 
       if (fixed === 'start') e = Math.min(state.duration, s + MIN_SECONDS);
       else s = Math.max(0, e - MIN_SECONDS);
     }
-    if (e - s > maxSeconds) {
-      if (fixed === 'start') e = s + maxSeconds;
-      else s = e - maxSeconds;
+    const limit = state.manual ? state.duration : maxSeconds;
+    if (e - s > limit) {
+      if (fixed === 'start') e = s + limit;
+      else s = e - limit;
     }
     return { start: Math.round(s * 10) / 10, end: Math.round(e * 10) / 10 };
   };
 
   function paintRegion() {
-    const r = state.range;
+    const r = state.editable ? state.range : null;
     region.hidden = !r;
     root.classList.toggle('has-region', Boolean(r));
     if (r) {
@@ -108,8 +113,8 @@ export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, 
       handleEnd.setAttribute('aria-valuetext', clock(r.end));
     }
     // Sans région : le reflet des 30 dernières secondes suit la tête de lecture.
-    follow.hidden = Boolean(r) || !(state.duration > 0);
-    if (!r && state.duration > 0) {
+    follow.hidden = Boolean(r) || state.manual || !state.editable || !(state.duration > 0);
+    if (!follow.hidden) {
       const end = Math.max(state.now, Math.min(followSeconds, state.duration));
       const start = Math.max(0, end - followSeconds);
       follow.style.left = `${pct(start)}%`;
@@ -132,6 +137,10 @@ export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, 
   let drag = null;
   track.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !(state.duration > 0)) return;
+    if (!state.editable) {
+      onSeek(timeAt(e.clientX));
+      return;
+    }
     const onHandle = e.target === handleStart ? 'start' : e.target === handleEnd ? 'end' : null;
     const inside = !onHandle && state.range && region.contains(e.target);
     const t = timeAt(e.clientX);
@@ -202,6 +211,43 @@ export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, 
     });
   }
 
+  function renderChapters() {
+    chapters.hidden = !state.chapters.length;
+    const strip = node('div', 'passage-timeline-chapter-strip');
+    strip.style.gridTemplateColumns = state.chapters.map(({ start, end }) => `minmax(24px, ${Math.max(0.001, end - start)}fr)`).join(' ');
+    chapterCells = state.chapters.map(({ start, title }, index) => {
+      const name = `${index + 1} · ${title}`;
+      const cell = node('div', 'passage-timeline-chapter-cell');
+      const button = node('button', 'passage-timeline-chapter', { type: 'button', title, 'aria-label': name });
+      button.append(node('span', 'passage-timeline-chapter-number', { text: index + 1, 'aria-hidden': 'true' }),
+        node('span', 'passage-timeline-chapter-title', { text: `· ${title}`, 'aria-hidden': 'true' }));
+      button.onclick = () => state.choosing ? onChapter(index) : onSeek(start, { chapter: true });
+      const analyze = node('button', 'passage-timeline-chapter-analyze', {
+        type: 'button', title: 'Analyser ce chapitre', 'aria-label': `Analyser ce chapitre — ${title}`,
+      });
+      analyze.append(node('span', 'passage-timeline-chapter-analyze-icon', { text: '+', 'aria-hidden': 'true' }),
+        node('span', 'passage-timeline-chapter-analyze-label', { text: 'Analyser ce chapitre', 'aria-hidden': 'true' }));
+      analyze.onclick = () => onAnalyzeChapter(state.chapters[index]);
+      cell.append(button, analyze);
+      strip.append(cell);
+      return { cell, button, analyze };
+    });
+    chapters.replaceChildren(strip);
+  }
+
+  function paintChapters() {
+    for (const [index, { cell, button, analyze }] of chapterCells.entries()) {
+      if (state.choosing) button.setAttribute('aria-pressed', String(state.selected?.has(index) ?? false));
+      else button.removeAttribute('aria-pressed');
+      const fill = state.fills?.[index] ?? 1;
+      cell.classList.toggle('is-unread', !state.choosing && fill < 0.99999);
+      cell.classList.toggle('is-covered', !state.choosing && fill >= 0.99999);
+      cell.classList.toggle('is-reading', state.activeChapters?.has(index) ?? false);
+      cell.style.setProperty('--chapter-fill', `${Math.min(1, fill) * 100}%`);
+      analyze.hidden = state.choosing || state.analysisBusy || fill >= 0.99999;
+    }
+  }
+
   /**
    * @param {{duration?: number, now?: number, range?: {start: number, end: number}|null}} next
    */
@@ -211,14 +257,29 @@ export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, 
       state.duration = next.duration;
       scaleEnd.textContent = clock(next.duration);
     }
-    if (durationChanged || ('chapters' in next && next.chapters !== state.chapters)) {
-      state.chapters = next.chapters ?? state.chapters;
-      chapters.hidden = !state.chapters.length;
-      chapters.replaceChildren(...state.chapters.map(({ start, title }) => {
-        const label = `${clock(start)} · ${title}`;
-        const mark = node('button', 'passage-timeline-chapter', { type: 'button', title: label, 'aria-label': label });
+    if ('chapters' in next && next.chapters !== state.chapters) {
+      state.chapters = next.chapters;
+      renderChapters();
+    }
+    if ('manual' in next && state.manual !== next.manual) {
+      state.manual = next.manual;
+      root.classList.toggle('is-analysis-selection', state.manual);
+      root.setAttribute('aria-label', state.manual ? 'Plage à analyser' : 'Le passage du Copilote');
+    }
+    if ('editable' in next) {
+      state.editable = next.editable;
+      track.classList.toggle('is-seek-only', !state.editable);
+    }
+    if ('chapters' in next) {
+      const { choosing, selected, fills, analysisBusy, activeChapters } = next;
+      Object.assign(state, { choosing, selected, fills, analysisBusy, activeChapters });
+      paintChapters();
+    }
+    if ('savedRanges' in next) {
+      savedRanges.replaceChildren(...next.savedRanges.map(({ start, end }) => {
+        const mark = node('span', 'passage-timeline-saved-range');
         mark.style.left = `${pct(start)}%`;
-        mark.onclick = () => onSeek(start);
+        mark.style.width = `${pct(end) - pct(start)}%`;
         return mark;
       }));
     }

@@ -3,7 +3,7 @@ import { isMp4Name, libraryFolder, listTutorialFiles, tutorialDisplayName } from
 import { keyboardReading, readTutorial } from './tutorial-reading.js';
 import { youtubeVideoId } from './youtube-url.js';
 import { LONG_TUTORIAL_SECONDS, MAX_TUTORIAL_SECONDS, TUTORIAL_CHUNK_SECONDS, TUTORIAL_LIMIT_MESSAGE, tutorialEstimateText } from './tutorial-duration.js';
-import { coverageText, mergeTutorialParts, remainingRanges, tutorialChunks, tutorialPart } from './tutorial-chunks.js';
+import { coverageText, mergeTutorialParts, remainingRanges, selectedTutorialSeconds, tutorialChunks, tutorialPart, tutorialRanges } from './tutorial-chunks.js';
 import { chaptersOfReading } from './tutorial-chapters.js';
 
 const terminal = ({ state }) => state === 'ready' || state === 'failed';
@@ -39,7 +39,7 @@ async function identifyPath(api, memory, path, source = {}) {
     youtubeId: link?.youtubeId,
     duration: stat.duration || Number(link?.duration) || Number(card?.duration) || null,
     title: card?.name || link?.title || basename(path),
-    chapters: link?.chapters || [],
+    chapters: link?.chapters || (card?.fingerprint === stat.key ? card.chapters : null) || [],
   };
 }
 
@@ -111,13 +111,14 @@ export function createTutorialJobs({
   }
 
   function fail(entry, status) {
-    update(entry, { state: 'failed', step: status.message, status, error: status.message });
+    update(entry, { state: 'failed', analysisChunk: null, step: status.message, status, error: status.message });
   }
 
   function ready(entry, result, savedAt = null, cached = false) {
     const coverage = result.analysis.coverage;
     update(entry, {
-      state: 'ready', progress: 1, step: coverage ? coverageText(coverage, entry.job.duration) : cached ? 'Analyse retrouvée' : 'Guide prêt',
+      state: 'ready', progress: 1, analysisChunk: null,
+      step: coverage ? coverageText(coverage, entry.job.duration) : cached ? 'Analyse retrouvée' : 'Guide prêt',
       result, cached, analyzedAt: savedAt, keyboard: result.keyboard, status: result.status,
     });
   }
@@ -150,7 +151,7 @@ export function createTutorialJobs({
       const saved = entry.force ? null : await loadReading(api, memory, entry.media);
       const request = saved && (await memory.readIndex())[entry.media.path]?.readingRequest;
       signal.throwIfAborted();
-      if (saved && !request) {
+      if (saved && !request && !entry.confirmed) {
         ready(entry, resultFromMemory(saved), saved.savedAt, true);
       }
     }
@@ -186,10 +187,10 @@ export function createTutorialJobs({
     if (!api.pedagogie.openClip) throw new Error('Redémarre l’application pour activer l’analyse par morceaux.');
     const { path, duration } = media;
     const { signal } = entry.controller;
-    const target = entry.selection || { start: 0, end: duration };
+    const { ranges } = entry;
     const parts = [...(saved?.parts || [])];
-    const chunks = tutorialChunks(duration, { target, startAt: entry.resuming ? 0 : entry.startAt, completed: parts });
-    const request = { target, fingerprint: media.fingerprint, revision: READING_REVISION, startedAt: Date.now() };
+    const chunks = tutorialChunks(duration, { ranges, startAt: entry.resuming ? 0 : entry.startAt, completed: parts });
+    const request = { ranges, fingerprint: media.fingerprint, revision: READING_REVISION, startedAt: Date.now() };
     if (memory) await memory.updateCard(path, { ...mediaCard(media), readingRequest: request });
     signal.throwIfAborted();
     let result = parts.length ? mergeTutorialParts(parts, duration, media.chapters) : null;
@@ -201,7 +202,8 @@ export function createTutorialJobs({
       const id = entry.job.id;
       const abort = () => api.pedagogie.cancelClip?.(id).catch(() => {});
       const fraction = (progress = 0) => (index + progress) / chunks.length;
-      update(entry, { state: 'reading', progress: fraction(), step: 'Préparation du morceau…' });
+      const { start, end } = chunk;
+      update(entry, { state: 'reading', progress: fraction(), analysisChunk: { start, end, progress: 0 }, step: 'Préparation du morceau…' });
       signal.throwIfAborted();
       signal.addEventListener('abort', abort, { once: true });
       let part;
@@ -211,7 +213,9 @@ export function createTutorialJobs({
         const reading = await read({
           api, path: clip, originalPath: path, duration: chunk.readEnd - chunk.readStart, signal,
           report: ({ status, keyboard, ...patch }) => update(entry, {
-            ...patch, ...(patch.progress != null ? { progress: fraction(patch.progress) } : {}),
+            ...patch, ...(patch.progress != null ? {
+              progress: fraction(patch.progress), analysisChunk: { start, end, progress: patch.progress },
+            } : {}),
           }),
         });
         signal.throwIfAborted();
@@ -232,7 +236,7 @@ export function createTutorialJobs({
       });
       signal.throwIfAborted();
       update(entry, {
-        result, keyboard: result.keyboard, progress: fraction(1),
+        result, keyboard: result.keyboard, progress: fraction(1), analysisChunk: null,
         step: coverageText(result.analysis.coverage, duration),
       });
     }
@@ -268,31 +272,35 @@ export function createTutorialJobs({
     const resumed = request?.revision === READING_REVISION && request.fingerprint === media.fingerprint;
     signal.throwIfAborted();
     const completedRequest = resumed && !saved?.parts && saved?.analysis.coverage && Date.parse(saved.savedAt) >= request.startedAt;
-    if (!entry.force && saved && (!resumed || completedRequest) && !entry.selection) {
+    if (!entry.force && saved && (!resumed || completedRequest) && !entry.confirmed) {
       if (completedRequest) await clearReadingRequest(entry);
       ready(entry, resultFromMemory(saved), saved.savedAt, true);
       return;
     }
-    if (resumed && !entry.selection) {
-      entry.selection = request.target;
+    if (resumed && !entry.confirmed) {
+      // Les demandes antérieures contenaient une seule cible dans `target`.
+      const legacy = request.target;
+      const ranges = request.ranges ?? (legacy && (legacy.start !== 0 || legacy.end < media.duration) ? [legacy] : null);
+      entry.ranges = ranges ? tutorialRanges(ranges, media.duration) : null;
+      entry.confirmed = !ranges || Boolean(entry.ranges);
       entry.resuming = true;
     }
-    if (media.duration > LONG_TUTORIAL_SECONDS && !entry.selection) {
-      const remaining = saved?.parts ? remainingRanges({ start: 0, end: media.duration }, saved.analysis.coverage)
-        .reduce((seconds, range) => seconds + range.end - range.start, 0) : media.duration;
+    if (entry.ranges && !tutorialRanges(entry.ranges, media.duration)) throw new Error('Les plages doivent être comprises dans la vidéo.');
+    if (media.duration > LONG_TUTORIAL_SECONDS && !entry.confirmed) {
+      const remaining = selectedTutorialSeconds([{ start: 0, end: media.duration }], saved?.parts ? saved.analysis.coverage : []);
       update(entry, { state: 'choice', step: tutorialEstimateText(remaining) + (saved?.parts ? ' restantes' : ''), progress: 0 });
       return;
     }
     if (!api?.pedagogie?.analyzeVideo) throw new Error('L’analyse vidéo est indisponible dans cet environnement.');
     const report = (patch) => update(entry, patch);
     update(entry, { startedAt: entry.job.startedAt || Date.now() });
-    if (media.duration > TUTORIAL_CHUNK_SECONDS) {
+    if (entry.ranges || media.duration > TUTORIAL_CHUNK_SECONDS) {
       await runChunks(entry, api, memory, media, saved?.parts ? saved : null);
       return;
     }
     let result;
     try {
-      result = await read({ api, path: media.path, duration: media.duration, signal, report, selection: entry.selection });
+      result = await read({ api, path: media.path, duration: media.duration, signal, report });
     } catch (err) {
       signal.throwIfAborted();
       fail(entry, { message: 'L’analyse n’a pas abouti.', tone: 'error', details: messageOf(err) });
@@ -346,7 +354,7 @@ export function createTutorialJobs({
     }
   }
 
-  function enqueueTutorial({ path, youtubeUrl, force = false, startAt = 0 } = {}) {
+  function enqueueTutorial({ path, youtubeUrl, force = false, startAt = 0, ranges = null } = {}) {
     if (Boolean(path) === Boolean(youtubeUrl)) throw new Error('Choisis un fichier MP4 ou un lien YouTube.');
     if (path && !isMp4Name(path)) throw new Error('Seuls les fichiers .mp4 peuvent être analysés.');
     const youtubeId = youtubeUrl ? youtubeVideoId(youtubeUrl) : undefined;
@@ -355,7 +363,7 @@ export function createTutorialJobs({
       if (!terminal(job) && (path ? job.path === path : job.youtubeId === youtubeId)) return job.id;
     }
     const id = globalThis.crypto.randomUUID();
-    const entry = { controller: new AbortController(), force, startAt, job: { id, path, youtubeUrl, youtubeId } };
+    const entry = { controller: new AbortController(), force, startAt, ranges, confirmed: ranges !== null, job: { id, path, youtubeUrl, youtubeId } };
     jobs.set(id, entry);
     pending.push(entry);
     entry.prepared = Promise.resolve().then(() => prepare(entry)).catch((err) => {
@@ -366,13 +374,14 @@ export function createTutorialJobs({
     return id;
   }
 
-  function confirmTutorial(id, { region = null, startAt } = {}) {
+  function confirmTutorial(id, { region = null, ranges = region ? [region] : null, startAt } = {}) {
     const entry = jobs.get(id);
     if (entry?.job.state !== 'choice') return false;
     const { duration } = entry.job;
-    if (region && !(Number.isFinite(region.start) && Number.isFinite(region.end)
-      && region.start >= 0 && region.start < duration && region.end <= duration + 0.1 && region.end > region.start)) return false;
-    entry.selection = region ? { start: region.start, end: Math.min(region.end, duration) } : { start: 0, end: duration };
+    const selected = ranges === null ? null : tutorialRanges(ranges, duration);
+    if (ranges !== null && !selected) return false;
+    entry.ranges = selected;
+    entry.confirmed = true;
     if (Number.isFinite(startAt)) entry.startAt = startAt;
     pending.push(entry);
     update(entry, { state: 'queued', step: 'En attente' });

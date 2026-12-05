@@ -47,6 +47,14 @@ export function tutorialCoverageGap(context, start, end) {
 }
 
 export function requestedTutorialWindow(question, context) {
+  const chapters = context.chapters || [];
+  if (chapters.length && !mentionedTutorialTimes(question).length) {
+    const number = question.match(/\b(?:chapitre|chapter)\s+(?:n[°º]\s*)?(\d+)\b/i);
+    if (number && chapters[Number(number[1]) - 1]) return chapters[Number(number[1]) - 1];
+    const text = fold(question);
+    const byTitle = chapters.filter(({ title }) => title.length >= 5 && text.includes(fold(title)));
+    if (byTitle.length === 1) return byTitle[0];
+  }
   return questionWindow(question, context.moment);
 }
 
@@ -105,7 +113,7 @@ export function longTutorialPromptEvidence(context, question = '') {
   const plan = excerptLines(chapters.map((item, index) => ({
     start: item.start, local: near(item), score: (near(item) ? 20 : 2) + searchWords(item.title).filter((word) => terms.has(word)).length * 15
       + (index === 0 || index === chapters.length - 1 ? 2 : 0),
-    text: `${datedRange(item.start, item.end)} ${item.title}`,
+    text: `${index + 1} · ${item.title} ${datedRange(item.start, item.end)}`,
   })), 16, 950);
   const lines = [];
   if (plan.length) {

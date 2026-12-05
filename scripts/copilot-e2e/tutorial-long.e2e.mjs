@@ -124,8 +124,8 @@ try {
       await page.mouse.down();
       await page.mouse.move(box.x + box.width * 307 / duration, y, { steps: 8 });
       await page.mouse.up();
-      assert.equal(await page.$eval('#pedagogie-analyze-region', (button) => button.disabled), false);
-      await page.click('#pedagogie-analyze-region');
+      assert.equal(await page.$eval('#pedagogie-analyze-selection', (button) => button.disabled), false);
+      await page.click('#pedagogie-analyze-selection');
     } else await page.click('#pedagogie-analyze-all');
     let printed = '';
     const last = await waitFor(async () => {
@@ -136,8 +136,8 @@ try {
     assert.equal(last.state, 'ready', JSON.stringify(last));
     const states = await page.evaluate(() => window.tutorialEvents);
     const first = states.find((event) => event.coverage).coverage;
-    assert.equal(first[0].start, 300);
     if (regional) {
+      assert.deepEqual(first, last.coverage);
       assert.ok(Math.abs(last.coverage[0].start - 293) < 3 && Math.abs(last.coverage[0].end - 307) < 3);
     } else {
       assert.deepEqual(first, [{ start: 300, end: 600 }]);

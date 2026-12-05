@@ -245,6 +245,7 @@
   max-width: 560px;
   text-align: center;
 }
+#practice-view-pedagogie #pedagogie-main:has(> .pedago-reading:not([hidden])) { position: relative; }
 #practice-view-pedagogie .pedago-reading.is-still [data-chroma-stage] { display: none; }
 #practice-view-pedagogie .pedago-reading-title { margin: 6px 0 0; color: var(--tr-text); font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
 #practice-view-pedagogie .pedago-reading-name { margin: 0; color: var(--tr-accent); font-size: 13px; font-weight: 600; }
@@ -259,7 +260,26 @@
 #practice-view-pedagogie .copilot-tutorial-choice,
 #practice-view-pedagogie .copilot-attachment-status.is-coverage { display: none; }
 #practice-view-pedagogie #pedagogie-analysis-choice { flex-wrap: wrap; align-items: center; }
-#pedagogie-analysis-region-hint { flex-basis: 100%; }
+#pedagogie-analysis-estimate,
+#pedagogie-analysis-summary { color: var(--tr-secondary); font-size: 13px; }
+#pedagogie-analysis-choice button:disabled,
+#pedagogie-analysis-add:disabled { opacity: .5; cursor: default; }
+.pedago-analysis-range-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.pedago-analysis-range-fields label { display: grid; gap: 4px; color: var(--tr-secondary); font-size: 12px; }
+.pedago-analysis-range-fields input {
+  width: 7em;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--tr-border);
+  border-radius: 6px;
+  color: var(--tr-text);
+  background: var(--tr-inset);
+  font: 12px var(--tr-mono);
+}
+#pedagogie-analysis-ranges:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 8px 0 0; }
+#pedagogie-analysis-ranges li { display: flex; align-items: center; gap: 4px; padding-left: 8px; border: 1px solid var(--tr-border); border-radius: 6px; font: 12px var(--tr-mono); }
+#pedagogie-analysis-ranges button { border: 0; background: transparent; color: var(--tr-text); cursor: pointer; min-width: 24px; min-height: 24px; }
+#pedagogie-analysis-range-error { margin: 6px 0 0; color: var(--tr-secondary); font-size: 12px; }
 
 /* Le message de l'accueil (import : lecture, copie, trop long). */
 #practice-view-pedagogie .pedago-home-notice {
@@ -930,7 +950,7 @@
 }
 
 /* Un seul étage de commandes, qui revient à la ligne sur les fenêtres étroites. */
-#practice-view-pedagogie .pedago-passage-row:has(#pedagogie-region-chip[hidden]) { display: none; }
+#practice-view-pedagogie .pedago-passage-row:not(:has(> :not([hidden]))) { display: none; }
 #practice-view-pedagogie .pedago-tools .pedago-passage-actions { margin-left: 0; }
 #pedagogie-copilot-panel [data-tutorial-replay="true"] .copilot-example-hands { display: none !important; }
 

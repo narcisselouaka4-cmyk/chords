@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compactAttachmentContext } from './copilot-attachment-context.js';
-import { longTutorialPromptEvidence, tutorialCoverageGap } from './tutorial-prompt-evidence.js';
+import { longTutorialPromptEvidence, requestedTutorialWindow, tutorialCoverageGap } from './tutorial-prompt-evidence.js';
 
 const duration = 7200;
 const selected = 2780;
@@ -34,6 +34,9 @@ const partial = { ...raw, coverage: [{ start: 0, end: 300 }, { start: 5100, end:
 assert.match(longTutorialPromptEvidence(partial, 'Que dit-il à 1:00:12 ?').join('\n'), /Ce passage n’est pas encore entièrement analysé/);
 assert.equal(tutorialCoverageGap(partial, remote, remote + 2), null);
 assert.match(tutorialCoverageGap(partial, 299, 320), /5:00,0–5:20,0/);
+assert.deepEqual(requestedTutorialWindow('Peux-tu expliquer le chapitre 3 ?', partial), chapters[2]);
+assert.deepEqual(requestedTutorialWindow('Que signifie Démonstration en cours ?', partial), chapters[11]);
+assert.match(longTutorialPromptEvidence(partial, 'Explique le chapitre 3').join('\n'), /3 · Chapitre 3 \[8:00,0–12:00,0\]/);
 
 // Le fournisseur n’est qu’une capture locale du véritable payload.
 global.window = { AudioContext: class { constructor() { this.state = 'suspended'; } } };
@@ -68,4 +71,7 @@ for (const context of contexts) {
 payload = null;
 const unavailable = await sendCopilotMessage({ context: partial, message: 'Que fait le prof à 1:00:12 ?' });
 assert.match(unavailable.content, /pas encore entièrement analysé/);
+assert.equal(payload, null);
+const missingChapter = await sendCopilotMessage({ context: partial, message: 'Que fait le prof au chapitre 3 ?' });
+assert.match(missingChapter.content, /pas encore entièrement analysé/);
 assert.equal(payload, null);

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createTutorialJobs } from './tutorial-jobs.js';
 import { createTutorialMemory, READING_REVISION, unpackAnalysis } from './tutorial-memory.js';
-import { coverageText, mergeTutorialParts, tutorialChunks, tutorialPart } from './tutorial-chunks.js';
+import { coverageText, mergeTutorialParts, selectedTutorialSeconds, tutorialChunks, tutorialPart, tutorialRanges } from './tutorial-chunks.js';
 import { inferredTutorialChapters } from './tutorial-chapters.js';
+import { formatTutorialRangeTime, parseTutorialRange } from './tutorial-clock.js';
+import { tutorialEstimate } from './tutorial-duration.js';
 import { tutorialClipArgs } from '../../electron/tutorial-clip.js';
 
 const chunks = tutorialChunks(7200, { startAt: 600 });
@@ -15,9 +17,27 @@ assert.throws(() => tutorialClipArgs('test.mp4', 'morceau.mp4', 0, 900));
 assert.equal(tutorialClipArgs('test.mp4', 'morceau.mp4', 597, 903).includes('306'), true);
 
 assert.deepEqual(tutorialChunks(720, { target: { start: 278, end: 421 }, completed: [{ start: 300, end: 395 }] }), [
-  { start: 278, end: 300, readStart: 275, readEnd: 303 },
-  { start: 395, end: 421, readStart: 392, readEnd: 424 },
+  { start: 278, end: 300, readStart: 278, readEnd: 303 },
+  { start: 395, end: 421, readStart: 392, readEnd: 421 },
 ]);
+const manual = [['47:00', '55:00'], ['30:00', '40:00']].map(([start, end]) => parseTutorialRange(start, end, 3710));
+assert.deepEqual(manual, [{ start: 2820, end: 3300 }, { start: 1800, end: 2400 }]);
+assert.deepEqual(tutorialChunks(3710, { ranges: manual, startAt: 1800 }), [
+  { start: 2820, end: 3120, readStart: 2820, readEnd: 3123 },
+  { start: 3120, end: 3300, readStart: 3117, readEnd: 3300 },
+  { start: 1800, end: 2100, readStart: 1800, readEnd: 2103 },
+  { start: 2100, end: 2400, readStart: 2097, readEnd: 2400 },
+]);
+assert.equal(coverageText(manual, 3710), 'Passages analysés : 30:00–40:00, 47:00–55:00');
+assert.equal(tutorialEstimate(selectedTutorialSeconds(manual)), 46);
+assert.equal(selectedTutorialSeconds([...manual, { start: 3050, end: 3150 }], [{ start: 2820, end: 3120 }]), 780);
+assert.deepEqual(parseTutorialRange('0:00', '61:50', 3710), { start: 0, end: 3710 });
+assert.deepEqual(parseTutorialRange('3:00,1', formatTutorialRangeTime(185.555), 720), { start: 180.1, end: 185.555 });
+for (const [start, end] of [['1:60', '5:00'], ['10:00', '1:00'], ['1:00', '12:01'], ['', '2:00']]) {
+  assert.equal(parseTutorialRange(start, end, 720), null);
+}
+assert.equal(tutorialRanges([{ start: -1, end: 20 }], 720), null);
+assert.equal(tutorialRanges([], 720), null);
 const blank = (source = 'video') => ({
   analysis: { source, notesSource: source === 'video' ? 'image' : 'son', imageReaderRevision: 1, readingRevision: READING_REVISION,
     segments: [], noteEvents: [], narration: { available: true, segments: [] } },
@@ -40,6 +60,8 @@ assert.deepEqual(merged.analysis.noteEvents.map(({ start, end, velocity }) => [s
 assert.equal(merged.narrationView.length, 1, 'Une phrase reconnue de part et d’autre de la frontière apparaît une fois.');
 assert.deepEqual(merged.analysis.coverage, [{ start: 0, end: 600 }]);
 assert.equal(coverageText(merged.analysis.coverage, 720), 'Analysé jusqu’à 10:00');
+const separated = mergeTutorialParts([partA, { ...partB, start: 301 }], 720);
+assert.deepEqual(separated.analysis.noteEvents.map(({ start, end }) => [start, end]), [[299.8, 300], [301, 301.4], [301.7, 302.2]]);
 
 const harmonicSegments = Array.from({ length: 60 }, (_, i) => ({
   start: i * 2, end: (i + 1) * 2, chord: { resolved: true, label: (i < 30 ? ['C', 'G'] : ['Ab', 'Eb'])[i % 2] },
@@ -98,7 +120,9 @@ const checkpoint = await memory.loadAnalysis(path, stat, media);
 assert.equal(checkpoint.parts.length, 1);
 assert.equal(unpackAnalysis({ ...checkpoint, analysis: { ...checkpoint.analysis, readingRevision: READING_REVISION - 1 } }), null);
 
-// Nouvelle mémoire en lecture sur le même disque, comme à la réouverture d’Electron.
+// Une demande écrite par l’ancienne version reprend sur le même disque.
+const { ranges: _, ...oldRequest } = (await memory.readIndex())[path].readingRequest;
+await memory.updateCard(path, { readingRequest: { ...oldRequest, target: { start: 0, end: 720 } } });
 memory = createTutorialMemory(files, '/factice');
 const resumed = queueFactory(async () => blank());
 const ready = waitJob(resumed, (job) => job.state === 'ready');
@@ -120,7 +144,7 @@ await waitJob(regional, (job) => job.id === regionId && job.state === 'choice');
 const finishedRegion = waitJob(regional, (job) => job.id === regionId && job.state === 'ready');
 assert.ok(regional.confirmTutorial(regionId, { region: { start: 678, end: 698 } }));
 assert.deepEqual((await finishedRegion).result.analysis.coverage, [{ start: 678, end: 698 }]);
-assert.deepEqual(open.at(-1), [675, 701]);
+assert.deepEqual(open.at(-1), [678, 698]);
 
 const cancelled = queueFactory(async ({ signal }) => new Promise((_, reject) => {
   signal.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -135,6 +159,36 @@ assert.deepEqual(abort, [cancelId]);
 await new Promise((resolve) => setTimeout(resolve, 0));
 assert.equal((await memory.readIndex())[selectedPath].readingRequest, null);
 assert.ok(close.includes(cancelId));
+
+const chapterPath = '/chapitres.mp4';
+const chapterStat = { ...stat, key: `media:${'c'.repeat(64)}` };
+const chapterPlan = Array.from({ length: 6 }, (_, index) => ({
+  start: index * 120, end: (index + 1) * 120, title: `Section ${index + 1}`, source: 'youtube',
+}));
+api.media.fingerprint = async (name) => name === chapterPath ? chapterStat : { ...stat, duration: 7201 };
+await memory.updateCard(chapterPath, { fingerprint: chapterStat.key, chapters: chapterPlan });
+let chapterReads = 0;
+const chapterQueue = queueFactory(async () => ++chapterReads === 1 ? blank() : new Promise(() => {}));
+const chapterId = chapterQueue.enqueueTutorial({ path: chapterPath });
+assert.deepEqual((await waitJob(chapterQueue, (job) => job.state === 'choice')).chapters, chapterPlan);
+assert.equal(chapterQueue.confirmTutorial(chapterId, { ranges: [] }), false);
+assert.ok(chapterQueue.confirmTutorial(chapterId, { ranges: [chapterPlan[5], chapterPlan[2]] }));
+const chapterCheckpoint = await waitJob(chapterQueue, (job) => job.result);
+assert.deepEqual(chapterCheckpoint.result.analysis.coverage, [{ start: 600, end: 720 }]);
+assert.deepEqual((await memory.readIndex())[chapterPath].readingRequest.ranges, [{ start: 600, end: 720 }, { start: 240, end: 360 }]);
+memory = createTutorialMemory(files, '/factice');
+const chapterResume = queueFactory(async () => blank());
+const chaptersReady = waitJob(chapterResume, (job) => job.state === 'ready');
+await chapterResume.resumePendingTutorials();
+const chaptersResult = (await chaptersReady).result.analysis;
+assert.deepEqual(chaptersResult.coverage, [{ start: 240, end: 360 }, { start: 600, end: 720 }]);
+assert.deepEqual(chaptersResult.chapters, chapterPlan);
+assert.deepEqual(open.slice(-3), [[600, 720], [240, 360], [240, 360]]);
+assert.equal((await memory.readIndex())[chapterPath].readingRequest, null);
+const followup = chapterResume.enqueueTutorial({ path: chapterPath, ranges: [chapterPlan[4]] });
+const extended = await waitJob(chapterResume, (job) => job.id === followup && job.state === 'ready');
+assert.deepEqual(extended.result.analysis.coverage, [{ start: 240, end: 360 }, { start: 480, end: 720 }]);
+assert.deepEqual(open.at(-1), [480, 600]);
 
 const overId = resumed.enqueueTutorial({ path: '/trop-long.mp4' });
 assert.match((await waitJob(resumed, (job) => job.id === overId && job.state === 'failed')).error, /2 heures au plus/);

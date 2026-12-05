@@ -1085,17 +1085,27 @@
                      (components/passage-timeline.js). Les « Accords relevés » sont retirés (il ne s'en
                      servait pas). -->
                 <div class="pedago-passage" id="pedagogie-passage" hidden>
-                  <div class="pedago-reading-actions" id="pedagogie-analysis-choice" hidden>
-                    <span id="pedagogie-analysis-estimate" role="status"></span>
-                    <button class="tr-button tr-primary" type="button" id="pedagogie-analyze-all">Tout analyser</button>
-                    <button class="tr-button" type="button" id="pedagogie-analyze-region">Choisir une partie</button>
-                    <p id="pedagogie-analysis-region-hint" hidden>Glisse sur la barre pour tracer le passage à analyser.</p>
-                  </div>
+                  <span id="pedagogie-analysis-estimate" hidden></span>
                   <div class="pedago-timeline-tip" id="pedagogie-timeline-tip" hidden>
                     <span>Glisse sur la barre pour choisir un passage : le Copilote regardera ce que le pianiste y joue, pour te l'expliquer ou te le rejouer.</span>
                     <button type="button" class="pedago-timeline-tip-ok" id="pedagogie-timeline-tip-ok">Compris</button>
                   </div>
                   <div class="pedago-timeline-mount" id="pedagogie-timeline"></div>
+                  <div id="pedagogie-analysis-manual" hidden>
+                    <div class="pedago-analysis-range-fields">
+                      <label>Début <input type="text" inputmode="text" maxlength="10" id="pedagogie-analysis-start" placeholder="m:ss"></label>
+                      <label>Fin <input type="text" inputmode="text" maxlength="10" id="pedagogie-analysis-end" placeholder="m:ss"></label>
+                      <button class="tr-button" type="button" id="pedagogie-analysis-add" disabled>Ajouter une plage</button>
+                    </div>
+                    <ul id="pedagogie-analysis-ranges" aria-label="Plages choisies" hidden></ul>
+                    <p id="pedagogie-analysis-range-error" role="status" hidden></p>
+                  </div>
+                  <span id="pedagogie-analysis-summary" role="status" hidden></span>
+                  <div class="pedago-reading-actions" id="pedagogie-analysis-choice" hidden>
+                    <button class="tr-button tr-primary" type="button" id="pedagogie-analyze-all">Tout analyser</button>
+                    <button class="tr-button" type="button" id="pedagogie-analyze-region">Choisir une partie</button>
+                    <button class="tr-button" type="button" id="pedagogie-analyze-selection" disabled hidden>Analyser la sélection</button>
+                  </div>
                   <div class="pedago-passage-row">
                     <span class="pedago-region-chip" id="pedagogie-region-chip" aria-live="polite"></span>
                     <div class="pedago-reading-actions" id="pedagogie-reading-inline" hidden>
