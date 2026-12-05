@@ -149,7 +149,7 @@ export async function launchIsolatedApp({ root, debugPort = 9357, headless = tru
     const browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${debugPort}`, defaultViewport: null });
     let page = null;
     for (let i = 0; i < 80 && !page; i += 1) {
-      page = (await browser.pages()).find((p) => /index\.html|localhost:5173/.test(p.url())) || null;
+      page = (await browser.pages()).find((p) => /index\.html|localhost:\d+/.test(p.url())) || null;
       if (!page) await sleep(250);
     }
     if (!page) throw new Error('Fenêtre de l\'application introuvable.');

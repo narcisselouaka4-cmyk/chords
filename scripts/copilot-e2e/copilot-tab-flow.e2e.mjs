@@ -13,7 +13,18 @@ import { startMockProvider } from './mock-provider.mjs';
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pjc-e2e-copilot-tab-'));
 const shots = process.argv[2] || null;
-const server = await createServer({ server: { host: 'localhost', port: 5173, strictPort: true, hmr: false } });
+// Faux yt-dlp : la panne vue chez Narcisse le 05/12 (yt-dlp trop ancien pour YouTube).
+const fakeBin = path.join(root, 'bin');
+await fs.mkdir(fakeBin);
+await fs.writeFile(path.join(fakeBin, 'yt-dlp'), '#!' + process.execPath
+  + '\nif (process.argv.includes("--version")) { console.log("2025.04.30"); process.exit(0); }'
+  + '\nconsole.error("ERROR: [youtube] axXjwjwnrVE: The page needs to be reloaded."); process.exit(1);\n', { mode: 0o755 });
+process.env.PATH = fakeBin + path.delimiter + process.env.PATH;
+process.env.PJC_YTDLP_NO_UPDATE = '1';
+// Port distinct de celui de `npm run dev` : l'essai tourne même si l'application de Narcisse est ouverte.
+const port = Number(process.env.PJC_E2E_PORT) || 5174;
+process.env.PJC_DEV_URL = `http://localhost:${port}/`;
+const server = await createServer({ server: { host: 'localhost', port, strictPort: true, hmr: false } });
 const mock = await startMockProvider();
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 let app;
@@ -21,6 +32,8 @@ try {
   await server.listen();
   app = await launchIsolatedApp({ root, devServer: true, debugPort: 9395, width: 1920, height: 1022 });
   const p = app.page;
+  const saveWarnings = [];
+  p.on('console', (m) => { if (/CopilotHistory/.test(m.text())) saveWarnings.push(m.text()); });
   await configureMockProvider(app, { baseUrl: mock.url });
   const dir = path.join(app.home, 'PianoJazzChords');
   const video = path.join(dir, 'Cours de test.mp4');
@@ -66,6 +79,15 @@ try {
   const fromExercise = await p.evaluate(() => ({ appTab: document.documentElement.dataset.appTab, active: document.querySelector('.tab-btn.active')?.dataset.tab }));
   assert.deepEqual(fromExercise, { appTab: 'copilot', active: 'copilot' });
   if (shots) await p.screenshot({ path: `${shots}/flow-3-exercice.png` });
+
+  // Lien YouTube avec un yt-dlp trop ancien : le message le dit (pas « vidéo indisponible »).
+  await p.click('.tab-btn[data-tab="copilot"]');
+  const yt = await p.evaluate(async () => (await import('/pedagogie/copilot-attach.js')).attachYoutube('https://www.youtube.com/shorts/axXjwjwnrVE?feature=share'));
+  await p.waitForFunction((id) => document.querySelector('.copilot-attachment.is-failed'), { timeout: 60000 }, yt.id);
+  const ytStatus = await p.$eval('.copilot-attachment.is-failed .copilot-attachment-status', (n) => n.textContent);
+  assert.match(ytStatus, /trop ancien|mettre à jour|mise à jour/i, `message YouTube : ${ytStatus}`);
+  await pause(800);
+  assert.deepEqual(saveWarnings, [], `sauvegardes de l’historique : ${saveWarnings.join(' | ')}`);
   console.log(`✓ Copilote IA : vidéo jointe et analysée, Vue tuto dans la même conversation sans offre parasite, retour au chat, bouton d’Exercices.`);
 } finally {
   await app?.stop(); await mock.close(); await server.close();

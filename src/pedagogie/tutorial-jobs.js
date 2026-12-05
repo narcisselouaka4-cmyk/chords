@@ -154,7 +154,7 @@ export function createTutorialJobs({
     signal.throwIfAborted();
     const unsubscribe = api.media.onYoutubeProgress?.((progress) => {
       if (progress.id !== id || signal.aborted) return;
-      const step = progress.step === 'merge' ? 'Assemblage de l’image et du son…' : 'Téléchargement de la vidéo YouTube…';
+      const step = progress.step === 'merge' ? 'Assemblage de l’image et du son…' : progress.step === 'update' ? 'Mise à jour de yt-dlp…' : 'Téléchargement de la vidéo YouTube…';
       update(entry, { step, progress: Math.max(entry.job.progress, progress.fraction * 0.4) });
     });
     const abort = () => api.media.cancelYoutube?.(id).catch(() => {});

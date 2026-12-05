@@ -122,7 +122,8 @@ function createWindow() {
   // [OpenCode] — 2026-07-04 — En développement, charge Vite HMR ; en production, charge le build dist.
   const isDev = process.env.NODE_ENV === 'development';
   const indexPath = path.join(__dirname, '../dist/index.html');
-  const devUrl = 'http://localhost:5173/';
+  // Les essais isolés peuvent utiliser un autre port pendant que l'app de Narcisse tourne (PJC_DEV_URL).
+  const devUrl = process.env.PJC_DEV_URL || 'http://localhost:5173/';
   if (isDev) {
     console.log('Loading renderer from Vite dev server:', devUrl);
     mainWindow.loadURL(devUrl).catch((err) => {
@@ -1832,7 +1833,7 @@ function setupStudioIPC() {
     try {
       const folder = await assertAllowedPath(path.join(APP_DATA_ROOT, LIBRARY_SUBDIR));
       return await downloadYoutube({
-        url, folder, signal: controller.signal,
+        url, folder, signal: controller.signal, toolsDir: path.join(APP_DATA_ROOT, '.tools'),
         onProgress: (progress) => {
           if (!sender.isDestroyed()) sender.send('media:youtube-progress', { id, ...progress });
         },

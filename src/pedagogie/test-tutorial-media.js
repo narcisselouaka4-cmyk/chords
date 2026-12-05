@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { downloadYoutube, fingerprintMedia } from '../../electron/tutorial-media.js';
+import { downloadYoutube, fingerprintMedia, installDownloader, managedDownloader } from '../../electron/tutorial-media.js';
 import { youtubeVideoId } from './youtube-url.js';
 
 const id = 'AbCdE_0-123';
@@ -46,6 +46,7 @@ if (!args.includes('--no-cookies') || !args.includes('--ignore-config') || args.
 if (process.env.PJC_FAKE_MODE === 'private') { console.error('ERROR: Private video'); process.exit(1); }
 if (process.env.PJC_FAKE_MODE === 'network') { console.error('ERROR: connection timed out'); process.exit(1); }
 if (process.env.PJC_FAKE_MODE === 'format') { console.error('ERROR: Requested format is not available'); process.exit(1); }
+if (process.env.PJC_FAKE_MODE === 'outdated') { console.error('ERROR: [youtube] ${id}: The page needs to be reloaded.'); process.exit(1); }
 console.error('PJC_DOWNLOAD 20.0%');
 if (process.env.PJC_FAKE_MODE === 'cancel') { setInterval(() => {}, 100); }
 else {
@@ -76,6 +77,27 @@ else {
     onProgress: ({ fraction }) => { if (fraction) controller.abort(new Error('Annulé par le test')); },
   }), /Annulé par le test/);
   assert.deepEqual(await fs.readdir(folder), [path.basename(downloaded.path)]);
+
+  // 05/12 : yt-dlp du système trop ancien (cas réel de Narcisse) → message juste, puis copie de l'app installée et
+  // téléchargement réussi au second essai ; un fichier téléchargé suspect est refusé.
+  const outdatedEnv = { ...env, PJC_FAKE_MODE: 'outdated' };
+  await assert.rejects(downloadYoutube({ url: link, folder, env: outdatedEnv }), /yt-dlp est trop ancien/);
+  const working = (await fs.readFile(path.join(fakeBin, 'yt-dlp'), 'utf8')).replace("process.env.PJC_FAKE_MODE === 'outdated'", 'false');
+  const release = Buffer.from(`${working}\n//${' '.repeat(1_100_000)}\n`);
+  const toolsDir = path.join(root, 'outils');
+  const fetched = [];
+  const fetchImpl = async (url) => { fetched.push(url); return { ok: true, status: 200, arrayBuffer: async () => release }; };
+  const steps = [];
+  const repaired = await downloadYoutube({ url: link, folder, env: outdatedEnv, toolsDir, fetchImpl, onProgress: ({ step }) => steps.push(step) });
+  assert.equal(repaired.youtubeId, id);
+  assert.deepEqual(fetched, ['https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp']);
+  assert.ok(steps.includes('update'), 'la mise à jour est annoncée');
+  assert.equal(await managedDownloader(toolsDir), path.join(toolsDir, 'yt-dlp'), 'la copie de l’app sert ensuite');
+  await downloadYoutube({ url: link, folder, env: outdatedEnv, toolsDir, fetchImpl: async () => { throw new Error('pas de réseau attendu'); } });
+  const badTools = path.join(root, 'outils-refus');
+  await assert.rejects(installDownloader(badTools, { fetchImpl: async () => ({ ok: true, arrayBuffer: async () => Buffer.from('<html>') }) }), /trop ancien/);
+  assert.equal(await managedDownloader(badTools), null, 'un fichier suspect n’est pas gardé');
+  await assert.rejects(downloadYoutube({ url: link, folder, env: { ...outdatedEnv, PJC_YTDLP_NO_UPDATE: '1' }, toolsDir: badTools, fetchImpl }), /trop ancien/);
 } finally {
   await fs.rm(root, { recursive: true, force: true });
 }

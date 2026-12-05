@@ -134,13 +134,36 @@ export async function saveHistory(conversationId, tutorialPath, messages, extra 
     memory: buildConversationMemory(messages,{conversationId}),
   };
   try {
-    await api.writeFile(filePath, payload);
+    await api.writeFile(filePath, cloneablePayload(payload));
     dispatchHistorySaved(tutorialPath);
     return true;
   } catch (err) {
     console.warn('[CopilotHistory] Sauvegarde impossible :', err);
     return false;
   }
+}
+
+/**
+ * [Claude] — 2026-12-05 — Narcisse a vu « Sauvegarde impossible : An object could not be cloned » : l'IPC n'accepte que
+ * des données clonables. Un champ qui ne l'est pas (fonction, nœud, objet natif) est nommé dans la console, puis la
+ * conversation est écrite sans lui (passage par JSON), au lieu de ne pas être écrite du tout.
+ */
+export function uncloneablePath(value, path = 'conversation', seen = new Set()) {
+  if (value === null || typeof value !== 'object') return typeof value === 'function' || typeof value === 'symbol' ? path : null;
+  if (seen.has(value)) return null;
+  seen.add(value);
+  try { structuredClone(value); return null; } catch { /* on cherche plus bas */ }
+  for (const [key, child] of Object.entries(value)) {
+    const found = uncloneablePath(child, `${path}.${key}`, seen);
+    if (found) return found;
+  }
+  return path;
+}
+
+function cloneablePayload(payload) {
+  try { structuredClone(payload); return payload; } catch { /* repli ci-dessous */ }
+  console.warn('[CopilotHistory] Champ non enregistrable retiré :', uncloneablePath(payload));
+  return JSON.parse(JSON.stringify(payload));
 }
 
 /**
