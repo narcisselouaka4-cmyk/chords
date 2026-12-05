@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, session, dialog, desktopCapturer, safeStorage, powerMonitor, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, session, dialog, desktopCapturer, safeStorage, powerMonitor, shell, protocol } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import midi from '@julusian/midi';
@@ -7,6 +7,8 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import { runDisplayGridBeats } from './display-grid-beats.js';
 import { spawn } from 'child_process';
+import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { pathToFileURL } from 'url';
 // [Claude 05/09] — Pédagogie IA : lecture d'un tutoriel à l'image. Les briques
 // sont pures et partagées avec le rendu ; seule l'extraction des images vit ici,
@@ -25,8 +27,16 @@ import { thumbnailTime, thumbnailArgs, IMAGE_READER_REVISION } from '../src/peda
 import { LIBRARY_SUBDIR } from '../src/pedagogie/tutorial-library.js';
 import { downloadYoutube, fingerprintMedia } from './tutorial-media.js';
 import { transcribeTutorialAudio } from './tutorial-transcription.js';
+import { MAX_TUTORIAL_SECONDS, TUTORIAL_LIMIT_MESSAGE } from '../src/pedagogie/tutorial-duration.js';
+import { tutorialClipArgs } from './tutorial-clip.js';
+import { tutorialPlaybackResponse } from './tutorial-playback.js';
 // [Claude] — 2026-10-02 — Suivi des entrées MIDI par NOM (pur, testé : src/midi-ports.test.js).
 import { createInputWatcher, OWN_PORT_NAME } from '../src/midi-ports.js';
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'pjc-tutorial', privileges: { standard: true, secure: true, stream: true } }]);
+const tutorialPlaybackFiles = new Map();
+const tutorialProcess = new AsyncLocalStorage();
+let activeTutorialClip = null;
 
 // [OpenCode] — 2026-07-04 — Charge .env s'il existe (sans dépendance dotenv)
 try {
@@ -189,6 +199,7 @@ function createWindow() {
   });
 
   mainWindow.on('closed', () => {
+    tutorialPlaybackFiles.clear();
     mainWindow = null;
     closeMidiInput();
   });
@@ -895,6 +906,7 @@ function trackChild(proc) {
 
 /** Tue tous les processus Python encore vivants (fermeture de l'application). */
 function killLiveChildren() {
+  activeTutorialClip?.controller.abort();
   for (const { controller } of youtubeDownloads.values()) controller.abort(new Error('Téléchargement YouTube annulé.'));
   for (const proc of liveChildren) {
     try { proc.kill('SIGTERM'); } catch { /* déjà mort */ }
@@ -902,12 +914,59 @@ function killLiveChildren() {
   liveChildren.clear();
 }
 
+function spawnTutorialProcess(command, args) {
+  const context = tutorialProcess.getStore();
+  const signal = context?.controller?.signal;
+  signal?.throwIfAborted();
+  const posix = process.platform !== 'win32';
+  const niced = context && posix && command === getPythonCommand();
+  const isolated = Boolean(signal && posix);
+  const proc = trackChild(spawn(niced ? 'nice' : command, niced ? ['-n', '10', command, ...args] : args,
+    { shell: false, detached: isolated }));
+  let killTimer;
+  const kill = (sig) => {
+    try {
+      if (isolated && proc.pid) process.kill(-proc.pid, sig);
+      else proc.kill(sig);
+    } catch { /* processus terminé */ }
+  };
+  const stop = () => {
+    kill('SIGTERM');
+    killTimer = setTimeout(() => kill('SIGKILL'), 1500);
+    killTimer.unref();
+  };
+  signal?.addEventListener('abort', stop, { once: true });
+  proc.once('close', () => {
+    if (killTimer) {
+      clearTimeout(killTimer);
+      if (isolated) kill('SIGKILL');
+    }
+    signal?.removeEventListener('abort', stop);
+  });
+  return proc;
+}
+
+async function inTutorialContext(clip, task) {
+  if (clip?.closing) throw new Error('Ce morceau de tutoriel est fermé.');
+  const work = tutorialProcess.run(clip || {}, task);
+  if (!clip) return work;
+  clip.pending.add(work);
+  try { return await work; } finally { clip.pending.delete(work); }
+}
+
+function handleTutorial(channel, handler) {
+  ipcMain.handle(channel, (event, file, options) => {
+    const clip = activeTutorialClip?.file === file && activeTutorialClip.sender === event.sender ? activeTutorialClip : null;
+    return inTutorialContext(clip, () => handler(event, file, options));
+  });
+}
+
 function runAudioProcessor(args, onProgress = null) {
   return new Promise((resolve, reject) => {
-    const proc = trackChild(spawn(getPythonCommand(), [
+    const proc = spawnTutorialProcess(getPythonCommand(), [
       path.join(__dirname, 'audio-processor.py'),
       ...args,
-    ], { shell: false }));
+    ]);
 
     let stdout = '';
     let stderr = '';
@@ -1122,7 +1181,7 @@ async function demucsInstalled() {
 /** faster-whisper est-il installé dans l'interpréteur Python utilisé ? */
 async function transcriberInstalled() {
   return new Promise((resolve) => {
-    const proc = spawn(getPythonCommand(), ['-c', 'import faster_whisper'], { shell: false });
+    const proc = spawnTutorialProcess(getPythonCommand(), ['-c', 'import faster_whisper']);
     proc.on('error', () => resolve(false));
     proc.on('exit', (code) => resolve(code === 0));
   });
@@ -1144,7 +1203,7 @@ function missingPythonModules(modules) {
   const script = `import importlib.util, json; print(json.dumps([m for m in ${JSON.stringify(modules)} if importlib.util.find_spec(m) is None]))`;
   return new Promise((resolve) => {
     let out = '';
-    const proc = spawn(getPythonCommand(), ['-c', script], { shell: false });
+    const proc = spawnTutorialProcess(getPythonCommand(), ['-c', script]);
     proc.stdout.on('data', (d) => { out += d.toString(); });
     proc.on('error', () => resolve({ python: false, missing: modules }));
     proc.on('exit', () => {
@@ -1185,7 +1244,7 @@ async function v2nInstalled() {
  */
 function runPythonJson(script, args) {
   return new Promise((resolve, reject) => {
-    const proc = trackChild(spawn(getPythonCommand(), [path.join(__dirname, script), ...args], { shell: false }));
+    const proc = spawnTutorialProcess(getPythonCommand(), [path.join(__dirname, script), ...args]);
     let stdout = '';
     let stderr = '';
     proc.stdout.on('data', (d) => { stdout += d.toString(); });
@@ -1212,10 +1271,7 @@ function runPythonJson(script, args) {
  */
 function runPianoVision(args) {
   return new Promise((resolve, reject) => {
-    const proc = trackChild(spawn(getPythonCommand(), [
-      path.join(__dirname, 'piano-vision.py'),
-      ...args,
-    ], { shell: false }));
+    const proc = spawnTutorialProcess(getPythonCommand(), [path.join(__dirname, 'piano-vision.py'), ...args]);
 
     let stdout = '';
     let stderr = '';
@@ -1245,10 +1301,7 @@ function runPianoVision(args) {
  */
 function runTranscriber(args, { timeoutMs = 0 } = {}) {
   return new Promise((resolve, reject) => {
-    const proc = trackChild(spawn(getPythonCommand(), [
-      path.join(__dirname, 'transcriber.py'),
-      ...args,
-    ], { shell: false }));
+    const proc = spawnTutorialProcess(getPythonCommand(), [path.join(__dirname, 'transcriber.py'), ...args]);
 
     const timeout = timeoutMs ? setTimeout(() => { proc.kill(); reject(new Error('Transcription trop longue.')); }, timeoutMs) : null;
     let stdout = '';
@@ -1827,6 +1880,97 @@ function setupStudioIPC() {
     return fingerprintMedia(safePath, async (file) => (await probeVideoDimensions(file))?.duration);
   });
 
+  ipcMain.handle('pedagogie:playback-open', async ({ sender }, filePath) => {
+    if (sender !== mainWindow?.webContents) throw new Error('Fenêtre non autorisée.');
+    const file = await assertAllowedPath(filePath);
+    if (path.extname(file).toLowerCase() !== '.mp4' || !(await fs.stat(file)).isFile()) throw new Error('Vidéo MP4 introuvable.');
+    const id = randomUUID();
+    tutorialPlaybackFiles.set(id, file);
+    return { id, url: `pjc-tutorial://video/${id}` };
+  });
+
+  ipcMain.handle('pedagogie:playback-close', ({ sender }, id) => {
+    if (sender === mainWindow?.webContents) tutorialPlaybackFiles.delete(id);
+  });
+
+  ipcMain.handle('pedagogie:copy-tutorial', async ({ sender }, source, destination) => {
+    if (sender !== mainWindow?.webContents) throw new Error('Fenêtre non autorisée.');
+    const file = await assertAllowedPath(source);
+    const target = await assertAllowedPath(destination);
+    const library = await assertAllowedPath(path.join(APP_DATA_ROOT, LIBRARY_SUBDIR));
+    if (path.extname(file).toLowerCase() !== '.mp4' || path.extname(target).toLowerCase() !== '.mp4'
+      || path.dirname(target) !== library) throw new Error('La destination doit être dans la bibliothèque de tutoriels.');
+    const temporary = path.join(library, `.import-${randomUUID()}.part`);
+    try {
+      await fs.copyFile(file, temporary);
+      await fs.link(temporary, target);
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  });
+
+  const releaseClip = (clip) => clip.closing ??= (async () => {
+    clip.sender.removeListener('destroyed', clip.close);
+    clip.sender.removeListener('render-process-gone', clip.close);
+    clip.sender.removeListener('did-start-navigation', clip.navigate);
+    await clip.cut?.catch(() => {});
+    await Promise.allSettled([...clip.pending]);
+    await releaseTranscribeDir(clip.dir);
+    if (activeTutorialClip === clip) activeTutorialClip = null;
+  })();
+  ipcMain.handle('pedagogie:clip-open', async ({ sender }, source, { id, start, end } = {}) => {
+    if (sender !== mainWindow?.webContents || typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) {
+      throw new Error('Analyse du tutoriel non autorisée.');
+    }
+    if (activeTutorialClip?.closing) await activeTutorialClip.closing;
+    if (activeTutorialClip) throw new Error('Un morceau de tutoriel est déjà en cours.');
+    const clip = { id, sender, controller: new AbortController(), dir: null, file: null, pending: new Set() };
+    activeTutorialClip = clip;
+    clip.close = () => {
+      clip.controller.abort();
+      void releaseClip(clip);
+    };
+    clip.navigate = (_event, _url, sameDocument, mainFrame) => { if (!sameDocument && mainFrame) clip.close(); };
+    sender.once('destroyed', clip.close);
+    sender.once('render-process-gone', clip.close);
+    sender.on('did-start-navigation', clip.navigate);
+    clip.cut = (async () => {
+      const file = await assertAllowedPath(source);
+      const ffmpeg = await resolveFfmpeg();
+      if (!ffmpeg) throw new Error('FFmpeg est nécessaire pour découper le tutoriel.');
+      clip.controller.signal.throwIfAborted();
+      clip.dir = await createTranscribeDir();
+      const output = path.join(clip.dir, 'morceau.mp4');
+      const args = tutorialClipArgs(file, output, start, end);
+      await tutorialProcess.run(clip, () => new Promise((resolve, reject) => {
+        const proc = spawnTutorialProcess(ffmpeg, args);
+        let stderr = '';
+        proc.stdout.resume();
+        proc.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-2000); });
+        proc.once('error', reject);
+        proc.once('close', (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(stderr || 'Le découpage du tutoriel a été interrompu.'));
+        });
+      }));
+      clip.controller.signal.throwIfAborted();
+      clip.file = output;
+      return output;
+    })();
+    try {
+      return await clip.cut;
+    } catch (err) {
+      await releaseClip(clip);
+      throw err;
+    }
+  });
+  ipcMain.handle('pedagogie:clip-cancel', ({ sender }, id) => {
+    if (activeTutorialClip?.sender === sender && activeTutorialClip.id === id) activeTutorialClip.controller.abort();
+  });
+  ipcMain.handle('pedagogie:clip-close', async ({ sender }, id) => {
+    if (activeTutorialClip?.sender === sender && activeTutorialClip.id === id) await releaseClip(activeTutorialClip);
+  });
+
   ipcMain.handle('media:youtube-download', async ({ sender }, { id, url } = {}) => {
     if (typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) throw new Error('Identifiant de téléchargement invalide.');
     const request = `${sender.id}:${id}`;
@@ -1855,7 +1999,7 @@ function setupStudioIPC() {
     return Boolean(download);
   });
 
-  ipcMain.handle('pedagogie:analyze-video', async (event, filePath, options = {}) => {
+  handleTutorial('pedagogie:analyze-video', async (event, filePath, options = {}) => {
     const sampleFps = Number(options.sampleFps) || 4;
 
     const dims = await probeVideoDimensions(filePath);
@@ -1877,17 +2021,11 @@ function setupStudioIPC() {
     const { width, height, duration } = dims;
     const frameBytes = width * height * 3;
 
-    // Plafond de durée : au-delà de 30 minutes, l'analyse à l'image n'est pas
-    // garantie fiable (espacement des sondages, temps de traitement linéaire,
-    // transcription d'un seul bloc). Voir décision produit / vault EXP-040.
-    const MAX_DURATION_SECONDS = 30 * 60;
-    if (duration > MAX_DURATION_SECONDS) {
+    if (duration > MAX_TUTORIAL_SECONDS) {
       return {
         ok: false,
         reason: 'VideoTooLong',
-        message: 'Cette vidéo dépasse 30 minutes. L\'analyse à l\'image de Pédagogie IA '
-          + 'n\'est pas conçue pour des fichiers aussi longs. Réessayez avec un extrait '
-          + 'plus court.',
+        message: TUTORIAL_LIMIT_MESSAGE,
       };
     }
 
@@ -2011,7 +2149,7 @@ function setupStudioIPC() {
     }
   });
 
-  ipcMain.handle('pedagogie:transcribe-video', async (event, filePath, options = {}) => {
+  handleTutorial('pedagogie:transcribe-video', async (event, filePath, options = {}) => {
     if (!(await transcriberInstalled())) {
       return { available: false, reason: 'dependency-missing' };
     }
@@ -2035,7 +2173,7 @@ function setupStudioIPC() {
   // (l'image ne montre pas le clavier), transcrites depuis le son par
   // electron/piano-transcriber.py (piano-transcription-inference, licence MIT).
   // Même contrat honnête que la parole : si le paquet manque, on le dit.
-  ipcMain.handle('pedagogie:transcribe-piano', async (event, filePath, options = {}) => {
+  handleTutorial('pedagogie:transcribe-piano', async (event, filePath, options = {}) => {
     const { python, missing } = await missingPythonModules(['piano_transcription_inference', 'torch', 'librosa']);
     if (!python || missing.length) {
       return { available: false, reason: 'dependency-missing', detail: python ? missing.join(', ') : getPythonCommand() };
@@ -2072,7 +2210,7 @@ function setupStudioIPC() {
   // vidéo réelle de clavier, à partir d'une calibration 4 coins fournie par le
   // renderer. Même contrat honnête que la transcription vocale : si V2N manque,
   // on le dit, on n'invente pas une grille d'accords.
-  ipcMain.handle('pedagogie:analyze-video-vision', async (event, filePath, options = {}) => {
+  handleTutorial('pedagogie:analyze-video-vision', async (event, filePath, options = {}) => {
     const status = await v2nStatus();
     if (!status.available) {
       return { available: false, reason: status.reason, detail: status.detail || null };
@@ -2141,16 +2279,16 @@ function setupStudioIPC() {
   // un accord plaqué fort monte plus haut qu'un accord effleuré. Niveau RMS en dB toutes les
   // 10 ms, sur un mono 8 kHz (assez pour l'énergie d'une attaque, léger à transférer : 12 min
   // = 72 000 valeurs). src/pedagogie/dynamics.js en tire les vélocités.
-  ipcMain.handle('pedagogie:loudness', async (event, filePath) => {
+  handleTutorial('pedagogie:loudness', async (event, filePath) => {
     const ffmpeg = await resolveFfmpeg();
     if (!ffmpeg) return { ok: false, reason: 'ToolsMissing' };
     const RATE = 8000;
     const HOP = 80; // 10 ms
     try {
       const db = await new Promise((resolve, reject) => {
-        const proc = trackChild(spawn(ffmpeg, [
+        const proc = spawnTutorialProcess(ffmpeg, [
           '-v', 'error', '-i', filePath, '-map', '0:a:0', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-',
-        ], { shell: false }));
+        ]);
         const out = [];
         let pending = Buffer.alloc(0);
         let sum = 0;
@@ -2308,7 +2446,7 @@ function setupStudioIPC() {
       ? ['-ss', String(Math.max(0, range.start)), '-t', String(range.duration)]
       : [];
     return new Promise((resolve, reject) => {
-      const proc = trackChild(spawn(ffmpeg, [
+      const proc = spawnTutorialProcess(ffmpeg, [
         '-v', 'error',
         ...rangeArgs,
         '-i', filePath,
@@ -2318,7 +2456,7 @@ function setupStudioIPC() {
         '-f', 'rawvideo',
         '-pix_fmt', 'rgb24',
         '-',
-      ], { shell: false }));
+      ]);
       // Un seul tampon de taille image, réutilisé pendant toute la passe.
       // L'ancien Buffer.concat() recopiait continuellement les gros blocs
       // rawvideo ; sur un tutoriel long, l'allocateur gardait cette mémoire et
@@ -2398,7 +2536,8 @@ function setupStudioIPC() {
       if (analysisInFlight.key === key) return analysisInFlight.promise;
       throw new Error('Une analyse est déjà en cours. Attendez qu’elle se termine.');
     }
-    const promise = runAnalysisPipeline(filePath, options);
+    const clip = activeTutorialClip?.file === filePath && activeTutorialClip.sender === event.sender ? activeTutorialClip : null;
+    const promise = clip ? inTutorialContext(clip, () => runAnalysisPipeline(filePath, options)) : runAnalysisPipeline(filePath, options);
     analysisInFlight = { key, promise };
     try {
       return await promise;
@@ -2408,7 +2547,8 @@ function setupStudioIPC() {
   });
 
   async function runAnalysisPipeline(filePath, options = {}) {
-    const tmpDir = await createWorkDir('analyze');
+    const clip = tutorialProcess.getStore();
+    const tmpDir = clip?.dir || await createWorkDir('analyze');
     const playbackWav = path.join(tmpDir, 'audio.wav');
     // [Claude] — 2026-10-21 — Région choisie par l'utilisateur (étape avant analyse,
     // fichiers longs). Les temps de tous les accords retournés sont alors relatifs au
@@ -2516,7 +2656,7 @@ function setupStudioIPC() {
       //   `rhythm: null`, et l'onglet recalcule comme avant.
       let rhythm = null;
       try {
-        rhythm = await runDisplayGridBeats(playbackWav, { tempo: result.tempo },
+        if (!clip) rhythm = await runDisplayGridBeats(playbackWav, { tempo: result.tempo },
           { python: getPythonCommand(), trackChild });
       } catch (rhythmErr) {
         console.warn('[Analyzer] calage des pulsations ignoré :', rhythmErr.message);
@@ -2757,6 +2897,11 @@ ipcMain.handle('ai:chat-completion', async (event, { baseUrl, apiKey, body, time
 });
 
 app.whenReady().then(() => {
+  protocol.handle('pjc-tutorial', (request) => {
+    const url = new URL(request.url);
+    const file = url.host === 'video' && tutorialPlaybackFiles.get(url.pathname.slice(1));
+    return tutorialPlaybackResponse(request, file);
+  });
   loadApprovedExternalPaths();
   requestMidiPermission();
   setupFileSystemIPC();

@@ -10,6 +10,7 @@
 // les appelle ; le Copilote reçoit le résultat dans son contexte (copilot-client.js).
 
 import { compactTimeline } from './teacher-notes.js';
+import { TUTORIAL_TIME_PATTERN, tutorialTimeSeconds } from './tutorial-clock.js';
 
 /** Durées de passage proposées au pianiste (secondes). */
 export const PASSAGE_LENGTHS = [10, 20, 30, 60];
@@ -117,10 +118,9 @@ export function momentContext({ now, length = DEFAULT_PASSAGE_SECONDS, fixed = n
  * @returns {string}
  */
 export function linkClockTimes(html, { maxSeconds = Infinity } = {}) {
-  return String(html || '').replace(/(^|[^\d:,.])(\d{1,2}):([0-5]\d)(?:,(\d))?(?![\d:])/g, (match, before, mm, ss, tenth) => {
-    const seconds = Number(mm) * 60 + Number(ss) + (tenth ? Number(tenth) / 10 : 0);
+  return String(html || '').replace(TUTORIAL_TIME_PATTERN, (match, before, text, hours, minutes, value, fraction) => {
+    const seconds = tutorialTimeSeconds(hours, minutes, value, fraction);
     if (seconds > maxSeconds + 1) return match;
-    const text = `${mm}:${ss}${tenth ? `,${tenth}` : ''}`;
     return `${before}<button type="button" class="copilot-time" data-seconds="${seconds}" title="Aller à ${text} dans la vidéo">${text}</button>`;
   });
 }

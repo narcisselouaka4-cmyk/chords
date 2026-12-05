@@ -24,11 +24,17 @@ export function attachmentPath(attachment) {
   return typeof candidate === 'string' && /[/\\]/.test(candidate) && /\.mp4$/i.test(candidate) ? candidate : null;
 }
 
+const partialReading = (attachment) => attachment.status === 'ready'
+  && /^(Analysé jusqu’à |Passages analysés :)/.test(attachment.step || '');
+
 export function statusText(a) {
   if (a.status === 'failed') return a.error || 'Échec';
   // 05/12 (Narcisse : « un nouvel utilisateur ne saurait pas ») : une vidéo prête dit où la regarder.
   const where = ['tutorial', 'youtube'].includes(a.kind) ? ' · à voir dans « Vue tuto »' : '';
-  if (a.status === 'ready') return a.keyboard?.readable === false ? `Pas de clavier lumineux · lu par le son${where}` : `Prêt${where}`;
+  if (a.status === 'ready') {
+    if (partialReading(a)) return `${a.step}${where}`;
+    return a.keyboard?.readable === false ? `Pas de clavier lumineux · lu par le son${where}` : `Prêt${where}`;
+  }
   const pct = Number.isFinite(a.progress) && a.progress > 0 ? ` ${Math.round(a.progress * 100)} %` : '';
   if (a.kind === 'youtube' && /t[ée]l[ée]charg|download/i.test(String(a.step || ''))) return `Téléchargement${pct}`;
   return `${a.step && !/^Prêt$/.test(a.step) ? a.step : 'Analyse en cours'}${pct}`;
@@ -49,6 +55,7 @@ export function attachmentCard(a, { onRemove = null } = {}) {
   title.textContent = a.title || 'Pièce jointe';
   const status = document.createElement('span');
   status.className = 'copilot-attachment-status';
+  status.classList.toggle('is-coverage', partialReading(a));
   status.textContent = statusText(a);
   text.append(title, status);
   chip.append(icon, text);

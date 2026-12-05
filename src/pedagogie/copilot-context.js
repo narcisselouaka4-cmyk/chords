@@ -14,6 +14,8 @@ import { chordsWhilePlaying, teacherActivity } from './teacher-activity.js';
 import { compactTimeline } from './teacher-notes.js';
 import { analysisGridContext, readAnalysisGrids, readPlayingSession, readStudioTrack } from './copilot-attachment-sources.js';
 import { sessionFingerprint } from './conversation-continuity.js';
+import { isLongTutorialContext } from './tutorial-prompt-evidence.js';
+import { chaptersOfReading } from './tutorial-chapters.js';
 
 const providers = new Map();
 
@@ -58,8 +60,11 @@ async function savedTutorialContext(ref, title) {
   }
   if (!saved) return null;
   const { analysis, narration, notesUnavailable } = saved;
+  const duration = saved.duration || analysis.stats?.duration;
   const source = analysis.notesSource || (analysis.source === 'audio' ? 'son' : 'image');
-  const view = teacherActivity({ notes: analysis.noteEvents, speech: narration, source });
+  const view = analysis.coverage ? { played: analysis.noteEvents, spans: analysis.activity, cleaned: [] }
+    : teacherActivity({ notes: analysis.noteEvents, speech: narration, source });
+  const long = isLongTutorialContext({ coverage: analysis.coverage, duration });
   const allChords = analysis.segments.filter((segment) => segment.chord?.resolved)
     .map((segment) => ({ start: segment.start, end: segment.end, label: segment.chord.label }));
   const chords = view.cleaned.length ? chordsWhilePlaying(allChords, view.spans) : allChords;
@@ -68,11 +73,12 @@ async function savedTutorialContext(ref, title) {
     ? 'Relevé de Pédagogie IA. Pas de clavier lumineux à l’écran. Le relevé s’appuie sur le son.'
     : 'Relevé gardé dans Pédagogie IA.';
   return {
-    path: path || saved.path, name: title, duration: saved.duration, key: saved.key, chords, transcript: narration,
+    path: path || saved.path, name: title, duration, key: saved.key, chords, transcript: narration,
     narration: analysis.narration,
     notesUnavailable: notesUnavailable || (keyboard.kind === 'no-lit-keyboard' ? 'Pas de clavier lumineux à l’écran.' : null), keyboard,
     sourceLabel,
-    notesTimeline: compactTimeline(view.played, chords, { maxLines: 17 }),
+    notesTimeline: long ? [] : compactTimeline(view.played, chords, { maxLines: 17 }),
+    coverage: analysis.coverage, chapters: chaptersOfReading({ analysis, duration, narration }),
     noteEvents: view.played, pedals: analysis.pedals, activity: view.spans,
   };
 }

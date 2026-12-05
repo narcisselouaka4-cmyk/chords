@@ -1,5 +1,8 @@
 import { frenchNoteName } from './example-guide.js';
 import { NARRATION_REASON } from './glossary.js';
+import { LONG_TUTORIAL_SECONDS } from './tutorial-duration.js';
+import { coverageText, remainingRanges } from './tutorial-chunks.js';
+import { mentionedTutorialTimes } from './tutorial-clock.js';
 
 const LANGUAGES_IN_FRENCH = new Intl.DisplayNames(['fr'], { type: 'language' });
 const SHORT_TUTORIAL_SECONDS = 90;
@@ -26,10 +29,139 @@ function datedRange(start, end) {
 }
 
 function questionWindow(question, moment) {
-  const times = [...question.matchAll(/\b(\d{1,3}):([0-5]\d)(?:[,.](\d+))?\b/g)]
-    .map(([, m, s, fraction]) => Number(m) * 60 + Number(s) + Number(`0.${fraction || 0}`));
+  const times = mentionedTutorialTimes(question);
   if (times.length) return { start: times[0], end: times[1] > times[0] ? times[1] : times[0] + 8 };
   return moment?.chosen || LOCAL_REFERENCE.test(question) ? moment : null;
+}
+
+export function isLongTutorialContext(context) {
+  return Array.isArray(context?.coverage) || context?.duration > LONG_TUTORIAL_SECONDS;
+}
+
+export function tutorialCoverageGap(context, start, end) {
+  if (!Array.isArray(context?.coverage) || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  const duration = context.duration || Infinity;
+  if (start >= duration) return `La vidéo s’arrête à ${stamp(duration)}.`;
+  const gaps = remainingRanges({ start, end: Math.min(end, duration) }, context.coverage);
+  return gaps.length ? `Ce passage n’est pas encore entièrement analysé (${gaps.map(({ start: a, end: b }) => datedRange(a, b)).join(', ')}).` : null;
+}
+
+export function requestedTutorialWindow(question, context) {
+  return questionWindow(question, context.moment);
+}
+
+const SOLFEGE = { do: 'C', re: 'D', mi: 'E', fa: 'F', sol: 'G', la: 'A', si: 'B' };
+const PITCH_CLASSES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const SEARCH_STOP_WORDS = new Set(['accord', 'accords', 'comment', 'connait', 'demande', 'explique', 'joue', 'note', 'notes',
+  'passage', 'pianiste', 'professeur', 'quand', 'quels', 'quelle', 'savoir', 'tutoriel', 'video']);
+const fold = (text) => String(text || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+const searchWords = (text) => (fold(text).match(/[\p{L}\p{N}]+/gu) || []).filter((word) => word.length >= 4 && !SEARCH_STOP_WORDS.has(word));
+
+function musicalTerms(question) {
+  const chords = new Set();
+  const pitchClasses = new Set();
+  const pitch = (name, accidental) => {
+    const change = ['#', '♯', 'diese'].includes(fold(accidental)) ? 1 : ['b', '♭', 'bemol'].includes(fold(accidental)) ? -1 : 0;
+    pitchClasses.add((PITCH_CLASSES[name] + change + 12) % 12);
+  };
+  for (const [, root, accidental, suffix] of question.matchAll(/\b([A-G])([#♯b♭]?)(maj(?:7|9|11|13)?|m(?:aj)?(?:7|9|11|13)?|min\d*|dim\d*|aug\d*|sus[24]?|add\d+|\d+)?(?![\p{L}\d])/gu)) {
+    pitch(root, accidental);
+    if (suffix) chords.add(fold(`${root}${accidental}${suffix}`).replaceAll('♯', '#').replaceAll('♭', 'b'));
+  }
+  for (const [, name, accidental] of fold(question).matchAll(/\b(do|re|mi|fa|sol|la|si)(?:\s*([#♯b♭]|diese|bemol))?(?![\p{L}\d])/gu)) {
+    if (!accidental && (name === 'la' || name === 'si')) continue;
+    pitch(SOLFEGE[name], accidental);
+  }
+  return { chords, pitchClasses };
+}
+
+function excerptLines(rows, max, maxChars) {
+  const chosen = [];
+  let room = maxChars;
+  const ranked = rows.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score || a.start - b.start);
+  const local = new Set(ranked.filter((row) => row.local).slice(0, 2));
+  for (const row of [...local, ...ranked.filter((item) => !local.has(item))]) {
+    if (chosen.length >= max || room < 45) break;
+    const text = row.text.slice(0, Math.min(room - 1, 180));
+    chosen.push({ ...row, text: text.length < row.text.length ? `${text}…` : text });
+    room -= text.length + 1;
+  }
+  return chosen.sort((a, b) => a.start - b.start).map(({ text }) => text);
+}
+
+/** Un plan daté, une fenêtre locale et des occurrences retrouvées dans le relevé. */
+export function longTutorialPromptEvidence(context, question = '') {
+  const chapters = context.chapters || [];
+  const requested = requestedTutorialWindow(question, context);
+  const now = context.moment?.now ?? context.now ?? context.coverage?.[0]?.start ?? 0;
+  const chapter = chapters.find(({ start, end }) => now >= start && now < end);
+  const window = requested || chapter || { start: Math.max(0, now - 15), end: now + 20 };
+  const near = (item) => item.start < window.end && (item.end ?? item.start + 0.01) > window.start;
+  const localStart = Math.min(window.end - 0.001, Math.max(window.start, requested ? window.start : now - 10));
+  const distance = (item) => Math.abs(item.start - localStart);
+  const localScore = (item) => Number(near(item)) * (6 + 4 / (1 + distance(item) / 10));
+  const terms = new Set(searchWords(question));
+  const { pitchClasses, chords } = musicalTerms(question);
+  const plan = excerptLines(chapters.map((item, index) => ({
+    start: item.start, local: near(item), score: (near(item) ? 20 : 2) + searchWords(item.title).filter((word) => terms.has(word)).length * 15
+      + (index === 0 || index === chapters.length - 1 ? 2 : 0),
+    text: `${datedRange(item.start, item.end)} ${item.title}`,
+  })), 16, 950);
+  const lines = [];
+  if (plan.length) {
+    lines.push('## Chapitres du tutoriel', ...plan);
+    if (plan.length < chapters.length) lines.push(`${chapters.length - plan.length} autres chapitres.`);
+  }
+  if (Array.isArray(context.coverage)) {
+    lines.push(coverageText(context.coverage, context.duration) + '.');
+    if (remainingRanges({ start: 0, end: context.duration }, context.coverage).length) {
+      lines.push('Tout instant hors des plages analysées reste inconnu. Dis-le si la question porte sur un de ces instants.');
+    }
+  }
+  lines.push(`Fenêtre consultée ${datedRange(window.start, window.end)}.`);
+  const gap = tutorialCoverageGap(context, window.start, Math.min(window.end, context.duration || Infinity));
+  if (gap) lines.push(gap);
+  const status = speechStatus(context.narration);
+  if (status) lines.push(status);
+
+  const speech = excerptLines(tutorialSpeech(context).map((item) => {
+    const matches = [...new Set(searchWords(item.text))].filter((word) => terms.has(word)).length;
+    const played = musicalTerms(item.text);
+    const named = [...played.chords].some((name) => chords.has(name)) || [...played.pitchClasses].some((pc) => pitchClasses.has(pc));
+    return {
+      start: item.start, local: near(item),
+      score: localScore(item) + matches * 20 + Number(named) * 14,
+      text: `${datedRange(item.start, item.end)} ${item.text}`,
+    };
+  }), 7, 850);
+  if (speech.length) lines.push('## Extraits de parole (transcription automatique)', ...speech);
+
+  const chordLines = excerptLines((context.chords || []).map((item) => {
+    const name = fold(item.label).replaceAll('♯', '#').replaceAll('♭', 'b');
+    const played = musicalTerms(item.label || '');
+    const pitchMatch = [...played.pitchClasses].some((pc) => pitchClasses.has(pc));
+    return {
+      start: item.start, local: near(item), score: localScore(item) + Number(chords.has(name)) * 30 + Number(pitchMatch) * 12,
+      text: `${datedRange(item.start, item.end)} ${item.label}`,
+    };
+  }), 9, 450);
+  if (chordLines.length) lines.push('## Accords dans les extraits', ...chordLines);
+
+  const notesByAttack = new Map();
+  for (const item of context.noteEvents || []) {
+    if (!Number.isInteger(item.midi) || !Number.isFinite(item.start) || (!near(item) && !pitchClasses.has(item.midi % 12))) continue;
+    const bucket = Math.round(item.start / ATTACK_WINDOW);
+    if (!notesByAttack.has(bucket)) notesByAttack.set(bucket, { start: item.start, midis: new Set() });
+    const attack = notesByAttack.get(bucket);
+    attack.start = Math.min(attack.start, item.start);
+    attack.midis.add(item.midi);
+  }
+  const notes = excerptLines([...notesByAttack.values()].map(({ start, midis }) => ({
+    start, local: near({ start }), score: localScore({ start }) + Number([...midis].some((midi) => pitchClasses.has(midi % 12))) * 17,
+    text: `${datedRange(start)} ${[...midis].sort((a, b) => a - b).slice(0, 10).map((midi) => frenchNoteName(midi)).join(' · ')}`,
+  })), 12, 585);
+  if (notes.length) lines.push('## Notes dans les extraits (groupées par attaque)', ...notes);
+  return lines;
 }
 
 function speechScore(line, window, terms, melody) {

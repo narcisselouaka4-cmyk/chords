@@ -90,7 +90,7 @@ export function keyboardReading({ implemented, reason } = {}) {
 }
 
 /** Même relevé pour la vue tutoriel et pour le Copilote, sans dépendance au lecteur vidéo. */
-export async function readTutorial({ api, path, duration, signal, report }) {
+export async function readTutorial({ api, path, duration, signal, report, originalPath = path }) {
   const job = {
     analysis: null,
     comparison: null,
@@ -110,6 +110,7 @@ export async function readTutorial({ api, path, duration, signal, report }) {
   // (ou le repli audio) au moment où le récit est réellement nécessaire.
   let transcriptionPromise = null;
   const transcription = () => {
+    checkpoint();
     transcriptionPromise ??= runTranscription(api, path);
     return transcriptionPromise;
   };
@@ -118,6 +119,7 @@ export async function readTutorial({ api, path, duration, signal, report }) {
   // l'image ne donne rien, à fournir les notes. Une seule transcription par relevé.
   let pianoPromise = null;
   const soundNotes = () => {
+    checkpoint();
     if (!api?.pedagogie?.transcribePiano) return Promise.resolve({ available: false, reason: 'not-attempted' });
     pianoPromise ??= api.pedagogie.transcribePiano(path).catch((err) => ({ available: false, reason: 'failed', detail: err.message }));
     return pianoPromise;
@@ -140,7 +142,7 @@ export async function readTutorial({ api, path, duration, signal, report }) {
       technical.push(result.message || result.reason);
       result = { ok: true, implemented: false, reason: result.reason };
     } else {
-      // [Claude] — 2026-10-03 — Plus de 30 min : le message de l'analyse le dit tel quel.
+      // Le message de l'analyse indique le plafond de durée.
       note(result?.reason === 'VideoTooLong'
         ? { message: result.message || 'Cette vidéo est trop longue pour être analysée.', tone: 'error', details: '' }
         : { message: 'La vidéo n\'a pas pu être lue.', tone: 'error', details: result?.message || '' });
@@ -174,7 +176,7 @@ export async function readTutorial({ api, path, duration, signal, report }) {
     v2nState = await api.pedagogie.checkV2n();
     job.v2nState = v2nState;
     checkpoint();
-    const corners = getV2nCorners(path);
+    const corners = getV2nCorners(originalPath);
     if (v2nState?.available && corners) {
       step('Vrai clavier filmé : lecture des touches à l\'image (plusieurs minutes)…', 'reading', 0.48);
       v2nResult = await api.pedagogie.analyzeVideoVision(path, {

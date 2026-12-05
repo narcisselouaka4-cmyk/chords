@@ -5,6 +5,8 @@ import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { youtubeVideoId } from '../src/pedagogie/youtube-url.js';
+import { MAX_TUTORIAL_SECONDS } from '../src/pedagogie/tutorial-duration.js';
+import { youtubeChapters } from '../src/pedagogie/tutorial-chapters.js';
 
 const SAMPLE_BYTES = 64 * 1024;
 
@@ -58,7 +60,7 @@ function downloadError(stderr) {
   if (/private video|members.only|memberships|age.restricted|sign in|login required|not available in your country/i.test(stderr)) {
     return 'Cette vidéo YouTube est privée ou réservée. Seules les vidéos publiques accessibles sans connexion sont prises en charge.';
   }
-  if (/does not pass filter/i.test(stderr)) return 'Choisis une vidéo YouTube enregistrée de 30 minutes au plus.';
+  if (/does not pass filter/i.test(stderr)) return 'Choisis une vidéo YouTube enregistrée de 2 heures au plus.';
   if (/requested format|ffmpeg|postprocessing|merge|no video formats/i.test(stderr)) {
     return 'Le format MP4 avec son est indisponible ou ffmpeg n’a pas pu préparer la vidéo.';
   }
@@ -162,9 +164,9 @@ async function downloadYoutubeWith({ command, url, folder, signal, onProgress, e
   const output = path.join(workDir, 'video.mp4');
   const args = [
     '--ignore-config', '--no-cookies', '--no-cookies-from-browser', '--no-playlist', '--encoding', 'utf-8',
-    '--match-filters', 'duration <= 1800 & !is_live', '--newline', '--progress', '--no-simulate',
+    '--match-filters', `duration <= ${MAX_TUTORIAL_SECONDS} & !is_live`, '--newline', '--progress', '--no-simulate',
     '--format', 'bv[height<=720][ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[height<=720][ext=mp4][vcodec^=avc1]',
-    '--merge-output-format', 'mp4', '--output', output.replaceAll('%', '%%'),
+    '--merge-output-format', 'mp4', '--output', output.replaceAll('%', '%%'), '--write-info-json',
     '--progress-template', 'download:PJC_DOWNLOAD %(progress._percent_str)s',
     '--progress-template', 'postprocess:PJC_MERGE',
     '--print', 'after_move:PJC_INFO %(id)j %(duration)j %(title)j',
@@ -192,9 +194,13 @@ async function downloadYoutubeWith({ command, url, folder, signal, onProgress, e
       }
     } });
     signal?.throwIfAborted();
+    if (metadata?.duration > MAX_TUTORIAL_SECONDS) throw new Error('Cette vidéo YouTube dépasse la limite de 2 heures.');
     if (!metadata || !await fs.stat(output).then((s) => s.isFile() && s.size > 0, () => false)) {
-      throw new Error('Le téléchargement n’a pas produit de vidéo MP4 exploitable (30 minutes au plus).');
+      throw new Error('Le téléchargement n’a pas produit de vidéo MP4 exploitable.');
     }
+    const info = await fs.readFile(path.join(workDir, 'video.info.json'), 'utf8')
+      .then(JSON.parse).catch(() => null);
+    const chapters = info?.id === youtubeId ? youtubeChapters(info.chapters, metadata.duration) : [];
     let filePath;
     // Le lien atomique ne remplace jamais une vidéo déjà présente.
     for (let suffix = 1; ; suffix += 1) {
@@ -212,7 +218,7 @@ async function downloadYoutubeWith({ command, url, folder, signal, onProgress, e
       signal.throwIfAborted();
     }
     progress(1, 'done');
-    return { path: filePath, youtubeId, ...metadata };
+    return { path: filePath, youtubeId, ...metadata, ...(chapters.length ? { chapters } : {}) };
   } finally {
     await fs.rm(workDir, { recursive: true, force: true });
   }

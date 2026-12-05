@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { downloadYoutube, fingerprintMedia, installDownloader, managedDownloader } from '../../electron/tutorial-media.js';
 import { youtubeVideoId } from './youtube-url.js';
+import { tutorialPlaybackResponse } from '../../electron/tutorial-playback.js';
 
 const id = 'AbCdE_0-123';
 const link = `https://www.youtube.com/watch?v=${id}`;
@@ -35,6 +36,16 @@ try {
   await update.write(Buffer.from([88]), 0, 1, 256 * 1024);
   await update.close();
   assert.notEqual((await fingerprintMedia(copy, async () => 55)).key, original.key);
+  const ranged = await tutorialPlaybackResponse(new Request('pjc-tutorial://video/test', {
+    headers: { range: 'bytes=262143-262145' },
+  }), copy);
+  assert.equal(ranged.status, 206);
+  assert.equal(ranged.headers.get('content-range'), 'bytes 262143-262145/524288');
+  assert.deepEqual([...new Uint8Array(await ranged.arrayBuffer())], [10, 88, 10]);
+  const outOfBounds = await tutorialPlaybackResponse(new Request('pjc-tutorial://video/test', {
+    headers: { range: 'bytes=524288-' },
+  }), copy);
+  assert.equal(outOfBounds.status, 416);
 
   const fakeBin = path.join(root, 'bin');
   const folder = path.join(root, 'bibliothèque');
@@ -42,15 +53,24 @@ try {
   await fs.writeFile(path.join(fakeBin, 'yt-dlp'), `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-if (!args.includes('--no-cookies') || !args.includes('--ignore-config') || args.at(-1) !== ${JSON.stringify(link)}) process.exit(8);
+if (!args.includes('--no-cookies') || !args.includes('--ignore-config') || !args.includes('--write-info-json')
+  || args[args.indexOf('--match-filters') + 1] !== 'duration <= 7200 & !is_live'
+  || args.at(-1) !== ${JSON.stringify(link)}) process.exit(8);
 if (process.env.PJC_FAKE_MODE === 'private') { console.error('ERROR: Private video'); process.exit(1); }
 if (process.env.PJC_FAKE_MODE === 'network') { console.error('ERROR: connection timed out'); process.exit(1); }
 if (process.env.PJC_FAKE_MODE === 'format') { console.error('ERROR: Requested format is not available'); process.exit(1); }
 if (process.env.PJC_FAKE_MODE === 'outdated') { console.error('ERROR: [youtube] ${id}: The page needs to be reloaded.'); process.exit(1); }
+if (process.env.PJC_FAKE_MODE === 'too-long') { console.error('Does not pass filter'); process.exit(1); }
 console.error('PJC_DOWNLOAD 20.0%');
 if (process.env.PJC_FAKE_MODE === 'cancel') { setInterval(() => {}, 100); }
 else {
-  fs.writeFileSync(args[args.indexOf('--output') + 1], 'mp4 factice');
+  const output = args[args.indexOf('--output') + 1];
+  fs.writeFileSync(output, 'mp4 factice');
+  fs.writeFileSync(output.replace(/\.mp4$/, '.info.json'), JSON.stringify({ id: '${id}', chapters: [
+    { start_time: 12, end_time: 99, title: 'Démonstration' },
+    { start_time: 0, title: 'Présentation' },
+    { start_time: 80, title: 'Hors vidéo' },
+  ] }));
   console.error('PJC_MERGE');
   console.log('PJC_INFO "${id}" 42 "Leçon : été"');
 }
@@ -61,6 +81,10 @@ else {
   assert.equal(downloaded.youtubeId, id);
   assert.equal(downloaded.title, 'Leçon : été');
   assert.equal(downloaded.duration, 42);
+  assert.deepEqual(downloaded.chapters, [
+    { start: 0, end: 12, title: 'Présentation', source: 'youtube' },
+    { start: 12, end: 42, title: 'Démonstration', source: 'youtube' },
+  ]);
   assert.equal(await fs.readFile(downloaded.path, 'utf8'), 'mp4 factice');
   assert.deepEqual([...new Set(events.map((e) => e.step))], ['download', 'merge', 'done']);
   assert.ok(events.some(({ fraction }) => fraction > 0 && fraction < 0.9));
@@ -68,7 +92,7 @@ else {
   assert.equal(events.at(-1).fraction, 1);
 
   await assert.rejects(downloadYoutube({ url: link, folder, env: { ...env, PATH: root } }), /yt-dlp est introuvable/);
-  for (const [mode, error] of [['private', /privée ou réservée/], ['network', /connexion réseau/], ['format', /format MP4/]]) {
+  for (const [mode, error] of [['private', /privée ou réservée/], ['network', /connexion réseau/], ['format', /format MP4/], ['too-long', /2 heures/]]) {
     await assert.rejects(downloadYoutube({ url: link, folder, env: { ...env, PJC_FAKE_MODE: mode } }), error);
   }
   const controller = new AbortController();

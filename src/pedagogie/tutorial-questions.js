@@ -14,6 +14,7 @@
 // complète la phrase dans la case, qu'on lit avant de l'envoyer.
 
 import { parseChordName } from './note-roles.js';
+import { mentionedTutorialTimes } from './tutorial-clock.js';
 
 /** Les douze tonalités, nom anglais (pour l'application) et nom français (affiché). */
 export const TUTORIAL_KEYS = [
@@ -216,8 +217,8 @@ export function parseTutorialRequest(message) {
   if (!text) return null;
   const ask = classifyTutorialRequest(text);
   if (!ask) return null;
-  const clockMatch = /(?:^|[^\d:])(\d{1,2}):([0-5]\d)(?![\d:])/.exec(text);
-  return clockMatch ? { ...ask, at: Number(clockMatch[1]) * 60 + Number(clockMatch[2]) } : ask;
+  const [at] = mentionedTutorialTimes(text);
+  return at != null ? { ...ask, at } : ask;
 }
 
 function classifyTutorialRequest(text) {

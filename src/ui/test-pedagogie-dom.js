@@ -105,7 +105,7 @@ check('main.js appelle initPedagogieTab()',
 // ---------------------------------------------------------------------------
 
 check('Le handler IPC pedagogie:analyze-video existe',
-  electronMain.includes("ipcMain.handle('pedagogie:analyze-video'"));
+  electronMain.includes("handleTutorial('pedagogie:analyze-video'"));
 check('Le preload actif expose analyzeVideo',
   preload.includes("ipcRenderer.invoke('pedagogie:analyze-video'"));
 check('Le contrôleur appelle bien cet IPC', readingCode.includes('pedagogie.analyzeVideo'));
@@ -113,13 +113,13 @@ check('L\'extraction d\'images réutilise ffmpeg, comme le remux Studio',
   /spawn\('ffmpeg'/.test(electronMain));
 check('Les images sont lues en flux, jamais toutes gardées en mémoire',
   electronMain.includes('streamFrames'));
-check('Le handler impose un plafond de durée de 30 minutes (VideoTooLong)',
-  electronMain.includes('VideoTooLong') && electronMain.includes('MAX_DURATION_SECONDS')
-  && /duration\s*>\s*MAX_DURATION_SECONDS/.test(electronMainCode));
+check('Le handler impose le plafond partagé de 2 heures (VideoTooLong)',
+  electronMain.includes('VideoTooLong') && /duration\s*>\s*MAX_TUTORIAL_SECONDS/.test(electronMainCode)
+  && readText('src/pedagogie/tutorial-duration.js').includes('MAX_TUTORIAL_SECONDS = 2 * 60 * 60'));
 check('Le nombre d\'images de sondage scale avec la durée jusqu\'à un plafond',
   electronMain.includes('Math.min(60, Math.max(24, Math.ceil(duration / 30)))'));
 check('Le contrôle de durée se fait avant collectFrames',
-  /duration\s*>\s*MAX_DURATION_SECONDS[\s\S]*?collectFrames/.test(electronMainCode));
+  /duration\s*>\s*MAX_TUTORIAL_SECONDS[\s\S]*?collectFrames/.test(electronMainCode));
 check('La relecture fine longue est distribuée dans un budget borné',
   electronMain.includes('capBusyWindows(requestedWindows')
   && electronMain.includes('FINE_READING_BUDGET_SECONDS'));
@@ -152,7 +152,7 @@ check('La traduction lit bien startTime/endTime, les noms du moteur',
 const transcriber = readText('electron/transcriber.py');
 
 check('Le handler IPC pedagogie:transcribe-video existe',
-  electronMain.includes("ipcMain.handle('pedagogie:transcribe-video'"));
+  electronMain.includes("handleTutorial('pedagogie:transcribe-video'"));
 check('Le preload actif expose transcribeVideo',
   preload.includes("ipcRenderer.invoke('pedagogie:transcribe-video'"));
 check('Le contrôleur appelle bien cet IPC', readingCode.includes('pedagogie.transcribeVideo'));
@@ -162,9 +162,8 @@ check('La transcription réutilise l\'extraction audio existante, pas une second
 check('La disponibilité de faster-whisper est vérifiée avant de lancer quoi que ce soit',
   electronMain.includes("'import faster_whisper'"));
 check('Les trois indisponibilités sont distinguées par l\'IPC',
-  electronMain.includes("'dependency-missing'")
-  && electronMain.includes("'no-speech'")
-  && electronMain.includes("reason: 'failed'"));
+  electronMain.includes('return await transcribeTutorialAudio(')
+  && ["'dependency-missing'", "'no-speech'", "'failed'"].every((reason) => readText('electron/tutorial-transcription.js').includes(reason)));
 check('Le contrôleur traduit le retour par le module pur',
   readingCode.includes('normalizeTranscription') && readingCode.includes('alignNarration'));
 
@@ -259,14 +258,14 @@ check('La vidéo est montée dès la sélection d\'un tutoriel',
 // tuto est analysé ; avant, l'écran d'attente la couvre.
 check('Plus de bouton « Lire ce tutoriel » : la vidéo est prête une fois le tuto analysé',
   !html.includes('id="pedagogie-analyze-btn"') && !html.includes('id="pedagogie-video-overlay"')
-  && /function applyReading\(job\) \{\s*playbackStarted = true;/.test(tabCode));
+  && /function applyReading\(job\) \{[^}]*playbackStarted = true;/.test(tabCode));
 check('selectTrack() remet playbackStarted à false',
   /function selectTrack\(path\) \{[\s\S]*?resetTutorialView\(\);/.test(tabCode)
-  && /function resetTutorialView\(\) \{\s*playbackStarted = false;/.test(tabCode));
+  && /function resetTutorialView\(\) \{[^}]*playbackStarted = false;/.test(tabCode));
 check('Supprimer le tuto ouvert (ou changer de vue) ramène aux cartes, lecture remise à zéro',
   /async function removeTutorial\(tut\)[\s\S]*?closeTutorial\(\)/.test(tabCode) && /function closeTutorial\(\)[\s\S]*?resetTutorialView\(\)/.test(tabCode));
 check('Le lecteur devient prêt à réception du relevé de son propre tutoriel',
-  /const here = selectedPath === path;[\s\S]*?if \(here\) \{[\s\S]*?if \(state === 'ready'\) \{\s*applyReading\(result\);/.test(tabCode));
+  /const here = selectedPath === path;[\s\S]*?if \(here\) \{[\s\S]*?if \(state === 'ready' \|\| freshPart\) \{\s*applyReading\(result\);/.test(tabCode));
 
 // [Claude] — 2026-10-03 — Le Copilote est INTÉGRÉ à Pédagogie IA (Narcisse : « pourquoi
 // ne pas intégrer directement Copilot IA au sein de Pédagogie IA, plutôt que d'être
@@ -393,10 +392,10 @@ check('« Calibrer le clavier » : caché par défaut, montré seulement si V2N 
 const pedagoCss = readText('src/ui/refonte/astra-pedagogie.css');
 check('Le relevé est gardé après une lecture réussie, et rouvert sans relire la vidéo',
   jobsCode.includes('createTutorialMemory') && jobsCode.includes('await memory?.saveAnalysis({ ...result')
-  && /const saved = await memory\?\.loadAnalysis[\s\S]*?if \(saved\) \{ ready\(entry, resultFromMemory\(saved\), saved.savedAt, true\); return; \}/.test(jobsCode));
+  && /await loadReading[\s\S]*?ready\(entry, resultFromMemory\(saved\), saved.savedAt, true\);/.test(jobsCode));
 check('Un tuto déjà analysé s\'ouvre sans nouvelle analyse ; « Refaire l\'analyse » relit tout',
   /if \(!isTooLong\(path\)\) analyzeSelected\(false\);/.test(tabCode)
-  && /function analyzeSelected\(force = true\)[\s\S]*?enqueueTutorial\(\{ path, force \}\)/.test(tabCode)
+  && /function analyzeSelected\(force = true\)[\s\S]*?enqueueTutorial\(\{ path, force, startAt \}\)/.test(tabCode)
   && /entry.force \? null : await loadReading\(/.test(jobsCode)
   && /id="pedagogie-redo-btn"[^>]*hidden[^>]*>Refaire l'analyse</.test(html) && /redoBtn\?\.addEventListener\('click', \(\) => \{ analyzeSelected\(\); \}\)/.test(tabCode));
 check('Accueil en cartes : vignette, durée, « Déjà lu »',
@@ -417,14 +416,15 @@ check('Une carte dit « Analyse en cours… » quand on est revenu aux cartes pe
 check('Écran d\'attente de l\'analyse : la scène commune, l\'étape, le temps écoulé, « tu peux aller ailleurs »',
   /id="pedagogie-reading"[^>]*hidden[\s\S]*?<div data-chroma-stage><\/div>[\s\S]*?id="pedagogie-reading-step"[\s\S]*?id="pedagogie-reading-elapsed"/.test(html)
   && tabCode.includes('Tu peux aller dans les autres onglets') && /readingTicker = !finished && isReadingHere\(\) \? setInterval\(renderReading, 1000\)/.test(tabCode));
-check('Le Copilote ne s\'ouvre que sur un tuto analysé',
-  /const ready = Boolean\(selectedPath && analysis && !isReadingHere\(\)\);/.test(tabCode) && /if \(viewActive && ready && els\.copilotSlot\)/.test(tabCode));
-check('Importer : la durée est lue avant la copie, 30 min au plus ; le tuto s\'ouvre et son analyse démarre',
-  /const MAX_TUTORIAL_SECONDS = 30 \* 60;/.test(tabCode) && /api\.pedagogie\.thumbnail\(filePath, \{ width: 360 \}\)/.test(tabCode)
-  && /duration > MAX_TUTORIAL_SECONDS[\s\S]{0,300}30 minutes au plus/.test(tabCode) && /importNotice\(''\);\s*selectTrack\(path\);/.test(tabCode));
+check('Le Copilote s\'ouvre dès qu\'un relevé est utilisable',
+  /const ready = Boolean\(selectedPath && analysis\);/.test(tabCode) && /if \(viewActive && ready && els\.copilotSlot\)/.test(tabCode));
+check('Importer : contrôle du plafond avant la copie et choix du périmètre pour un tuto long',
+  /api\.pedagogie\.thumbnail\(filePath, \{ width: 360 \}\)/.test(tabCode)
+  && /duration > MAX_TUTORIAL_SECONDS[\s\S]{0,300}TUTORIAL_LIMIT_MESSAGE/.test(tabCode) && /importNotice\(''\);\s*selectTrack\(path\);/.test(tabCode)
+  && html.includes('id="pedagogie-analysis-estimate"') && html.includes('Tout analyser') && html.includes('Choisir une partie'));
 check('Prêt : un message, depuis n\'importe quel onglet, ouvre le tuto',
   /if \(!job.cached && !\(here && isViewVisible\(\)\)\) showReadyToast\(path\);/.test(tabCode) && tabCode.includes("id: 'pedagogie-ready-toast'")
-  && /function openTutorialAnywhere\(path\)/.test(tabCode));
+  && /function openTutorialAnywhere\(path[,)]/.test(tabCode));
 check('Un tuto trop long, ou une analyse qui n\'aboutit pas, est dit (et « Relancer l\'analyse »)',
   tabCode.includes("title = 'Tutoriel trop long'") && tabCode.includes("title = 'L\\'analyse n\\'a pas abouti'")
   && /els\.readingRetry\?\.addEventListener\('click', \(\) => \{ analyzeSelected\(\); \}\)/.test(tabCode));
@@ -650,7 +650,7 @@ check('Une touche figée jouée puis relâchée par le pianiste redevient jaune'
 const clientCode = stripComments(readText('src/pedagogie/copilot-client.js'));
 check('Pédagogie IA donne la structure du tuto au Copilote (calculée une fois par relevé)',
   /import \{ songStructure, harmonicTokens, structureKey, keyCoverage \} from '\.\.\/pedagogie\/song-structure\.js';/.test(tabCode)
-  && /structure: tutorialStructure\(structureChords, noteEvents\),/.test(tabCode) && /structure = songStructure\(\{ chords, notes, key \}\);/.test(tabCode)
+  && /structure: long \? null : tutorialStructure\(structureChords, noteEvents\),/.test(tabCode) && /structure = songStructure\(\{ chords, notes, key \}\);/.test(tabCode)
   // Sans les « accords » d'une seule note (une note de mélodie lue comme un accord).
   // Mais un accord lu au son (sans notes : midis vide) reste.
   && /Array\.isArray\(s\.midis\) && s\.midis\.length > 0 && new Set\(s\.midis\.map\(\(m\) => \(\(m % 12\) \+ 12\) % 12\)\)\.size < 2/.test(tabCode));
@@ -769,7 +769,7 @@ check('Le passage : 10 min au plus, le Copilote le regarde (sinon les 30 derniè
   /if \(end - start > MAX_PASSAGE_SECONDS\) end = start \+ MAX_PASSAGE_SECONDS;/.test(tabCode)
   && /passageWindow\(video\?\.currentTime, \{ length: FOLLOW_SECONDS, fixed: passage, duration: video\?\.duration \}\)/.test(tabCode));
 check('La barre prend la durée de l\'analyse tant que la vidéo n\'est pas chargée',
-  /: \(Number\(analysis\.stats\?\.duration\) \|\| 0\),/.test(tabCode));
+  /Number\(analysis\?\.stats\?\.duration\) \|\| 0/.test(tabCode));
 
 
 // [Claude] — 2026-10-16 — Le « Guide du tuto » est RETIRÉ (Narcisse : « je ne vois aucune plus-value
@@ -788,10 +788,9 @@ check('Le Copilote ne rejoue plus un « résultat final » reconstitué par l\'a
   && !readText('src/pedagogie/tutorial-questions.js').includes("kind: 'final'"));
 // [Claude] — 2026-10-16 — Narcisse, sur les bandes dessinées dans la barre : « les enlever et ne
 // laisser qu'une barre vide pour tracer la région. je prefere ».
-check('La barre sous la vidéo est NUE : rien n\'y est dessiné, elle sert à tracer la région',
+check('La barre garde le tracé de région et ajoute des repères de chapitre cliquables',
   !tabCode.includes('chordSteps') && !tabCode.includes('chapterSteps') && !/steps:/.test(tabCode)
-  && !timelineCode.includes('passage-timeline-step') && !timelineCode.includes('state.steps')
-  && !readText('src/ui/components/passage-timeline.css').includes('passage-timeline-step'));
+  && !timelineCode.includes('passage-timeline-step') && timelineCode.includes("mark.onclick = () => onSeek(start);"));
 // [Claude] — 2026-10-16 — En retirant les onglets, j'ai emporté la règle qui donnait sa hauteur au
 // conteneur du Copilote : la case de conversation sortait de l'écran (Narcisse : « y'a plus de chat
 // pour discuter »). Sans `flex: 1` + `min-height: 0` sur le parent, le `flex: 1` du slot ne vaut rien.

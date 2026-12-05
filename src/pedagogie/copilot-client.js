@@ -80,6 +80,7 @@ import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITI
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
 import { asksAboutTutorialMelody, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
+import { isLongTutorialContext, longTutorialPromptEvidence, requestedTutorialWindow, tutorialCoverageGap } from './tutorial-prompt-evidence.js';
 import { NARRATION_REASON } from './glossary.js';
 import { personalPlayingAnswer } from './playing-advice.js';
 import { playingStyleAnswer } from './playing-style.js';
@@ -1261,6 +1262,12 @@ export function executeToolCalls(toolCalls, assistantContent = '', { styleId = '
       if (example) { ignored += 1; continue; }
       const args = parseArgs(call);
       const notes = tutorial?.noteEvents || [];
+      const gap = args && tutorialCoverageGap(tutorial, Number(args.start), Number(args.end));
+      if (gap) {
+        ignored += 1;
+        addNote(gap);
+        continue;
+      }
       // [Claude] — 2026-10-03 — Pas de notes ici : il parle sans jouer, ou le clavier n'a
       // pas pu être lu (et pourquoi).
       const missing = args ? teacherNotesMissing(tutorial, Number(args.start), Number(args.end)) : NO_TEACHER_NOTES;
@@ -1292,7 +1299,14 @@ export function executeToolCalls(toolCalls, assistantContent = '', { styleId = '
     } else if (fn === 'apply_tutorial_passage') {
       // [Claude] — 2026-10-03 — Ce que fait le prof, reconstruit sur la progression demandée.
       if (example) { ignored += 1; continue; }
-      const applied = tutorialTransferExample(tutorial, parseArgs(call) || {});
+      const args = parseArgs(call) || {};
+      const gap = tutorialCoverageGap(tutorial, Number(args.start), Number(args.end));
+      if (gap) {
+        ignored += 1;
+        addNote(gap);
+        continue;
+      }
+      const applied = tutorialTransferExample(tutorial, args);
       example = applied.example;
       if (!example) ignored += 1;
       if (applied.text) transferText = applied.text;
@@ -1518,6 +1532,14 @@ function formatContext(context, options = {}) {
       const offset = context.playing.session.offset || 0;
       if (offset) lines.push(`Transposition du clavier en cours : ${offset > 0 ? '+' : ''}${offset} demi-ton${Math.abs(offset) > 1 ? 's' : ''} (la relecture et play_my_playing sonnent ${Math.abs(offset)} demi-ton${Math.abs(offset) > 1 ? 's' : ''} plus ${offset > 0 ? 'haut' : 'bas'} que les notes écrites ici).`);
     }
+  } else if (type === 'tutorial' && isLongTutorialContext(context)) {
+    lines.push('## Tutoriel en cours', `Fichier : ${context.name || 'inconnu'}`);
+    if (context.sourceLabel) lines.push(`Relevé : ${context.sourceLabel}`);
+    lines.push(...longTutorialPromptEvidence(context, options.question));
+    if (context.noteEvents?.length && !options.attachment) {
+      lines.push('Pour rejouer les notes du relevé : play_tutorial_passage (start et end en secondes dans une plage analysée).');
+    }
+    if (!context.noteEvents?.length && context.notesUnavailable) lines.push(`Limite du relevé : ${context.notesUnavailable}`);
   } else if (type === 'tutorial') {
     lines.push('## Tutoriel en cours');
     lines.push(`Fichier : ${context?.name || 'inconnu'}`);
@@ -1632,12 +1654,15 @@ function formatContext(context, options = {}) {
 
   if (options.attachment) return lines.join('\n');
 
-  if (context?.sources?.length) {
+  const sources = context?.sources?.filter((source) => {
+    if (options.focusedTutorial && source.context && source.context.type !== 'tutorial') return false;
+    return type !== 'tutorial' || !isLongTutorialContext(context) || !context.path || source.context?.path !== context.path;
+  });
+  if (sources?.length) {
     lines.push('', '## Pièces jointes de la conversation',
       'Distingue les faits de chaque source par son titre. '
       + 'Pour une relecture, identifie la source que le pianiste demande à entendre.');
-    for (const source of context.sources) {
-      if (options.focusedTutorial && source.context && source.context.type !== 'tutorial') continue;
+    for (const source of sources) {
       lines.push(`### ${source.title} (${source.kind})`);
       if (source.status === 'processing') {
         const progress = Number.isFinite(source.progress) ? ` (${Math.round(source.progress * 100)} %)` : '';
@@ -2361,6 +2386,15 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     ...(context?.type === 'tutorial' ? [context] : []),
     ...(context?.sources || []).map((source) => source.context).filter((source) => source?.type === 'tutorial'),
   ];
+  const addressedTutorial = context?.type === 'tutorial' ? context
+    : tutorials.length === 1 && TUTORIAL_REFERENCE.test(message) ? tutorials[0] : null;
+  const requestedWindow = addressedTutorial?.coverage && requestedTutorialWindow(message, addressedTutorial);
+  const missingCoverage = requestedWindow && tutorialCoverageGap(addressedTutorial, requestedWindow.start, requestedWindow.end);
+  const overlapsCoverage = requestedWindow && addressedTutorial.coverage.some(({ start, end }) => start < requestedWindow.end && end > requestedWindow.start);
+  if (!review && missingCoverage && (!overlapsCoverage || replay?.subject === 'tutorial'
+    || explicitPlaybackRequest(message) || parseTutorialRequest(message)?.kind === 'apply')) {
+    return { ok: true, content: missingCoverage, toolResult: { played: [], ignored: 0, suggestions: [], example: null, voicing: null }, suggestedActions: [], autoplay: false };
+  }
   // Une question sur la ligne de la vidéo ne porte pas sur la provenance de l'exemple MIDI précédent.
   const tutorialLineQuestion = !review && !replay && !asksForExample(message) && !explicitPlaybackRequest(message)
     && asksAboutTutorialMelody(message)
@@ -2493,7 +2527,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   const continuation = !review && !tutorialLineQuestion ? tutorialConversation(message, context, messages) : null;
   if (continuation?.answer) return { ok: true, content: continuation.answer, toolResult: { played: [], ignored: 0, suggestions: [], example: null, voicing: null }, suggestedActions: [], autoplay: false };
   const evidence = !review ? tutorialEvidence(context) : null;
-  const meaning = !review && !tutorialLineQuestion ? tutorialMeaningAnswer(message, context, evidence) : null;
+  const meaning = !review && !tutorialLineQuestion && !missingCoverage ? tutorialMeaningAnswer(message, context, evidence) : null;
   if (meaning) {
     const hear = `Fais-moi entendre le ${evidence.degrees} de la vidéo.`;
     return { ok: true, content: meaning, toolResult: { played: [], ignored: 0, suggestions: [], example: null, voicing: null }, suggestedActions: [{ label: hear, message: hear }], autoplay: false };
@@ -2589,6 +2623,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
       pedals: Array.isArray(context.pedals) ? context.pedals : null,
       activity: Array.isArray(context.activity) ? context.activity : [],
       notesUnavailable: context.notesUnavailable || null,
+      coverage: context.coverage,
     }
     : null;
   // [Claude] — 2026-09-25 — Exercice affiché : ses voicings pour play_exercise.

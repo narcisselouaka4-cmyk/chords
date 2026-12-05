@@ -134,6 +134,7 @@ export function packAnalysis({ path, stat = null, analysis, comparison = null, n
 export function unpackAnalysis(saved, stat = null) {
   if (!saved || typeof saved !== 'object' || saved.version !== MEMORY_VERSION) return null;
   if (!saved.analysis || !Array.isArray(saved.analysis.segments)) return null;
+  if (saved.analysis.coverage && saved.analysis.readingRevision !== READING_REVISION) return null;
   if (staleImageReading(saved.analysis)) return null;
   if (stat && saved.size != null && (saved.size !== stat.size || Math.round(saved.mtimeMs) !== Math.round(stat.mtimeMs))) return null;
   return saved;
@@ -242,6 +243,7 @@ export function createTutorialMemory(files, home) {
       ...(cards[path]?.fingerprint && cards[path].fingerprint !== media?.fingerprint ? { thumb: null } : {}),
       ...(media?.title ? { title: media.title } : {}),
       ...(media?.duration > 0 ? { duration: media.duration } : {}),
+      ...(media?.chapters?.length ? { chapters: media.chapters } : {}),
     }));
   }
 
@@ -256,6 +258,7 @@ export function createTutorialMemory(files, home) {
       youtubeId: entry.media.youtubeId,
       keyboard: entry.keyboard,
       v2nState: entry.v2nState,
+      ...(entry.parts ? { parts: entry.parts } : {}),
     });
     return serialize(async () => {
       await ensure();
@@ -272,7 +275,7 @@ export function createTutorialMemory(files, home) {
     return serialize(async () => {
       const current = await readJson(target);
       if (current) {
-        const sameContent = media.youtubeId || current.fingerprint === media.fingerprint;
+        const sameContent = (media.youtubeId && !current.analysis?.coverage) || current.fingerprint === media.fingerprint;
         const saved = current.mediaKey === media.key && sameContent && unpackAnalysis(current);
         if (!saved) return null;
         const cards = await readIndex();

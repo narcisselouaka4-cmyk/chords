@@ -95,6 +95,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
   pedagogie: {
+    copyTutorial: (source, destination) => ipcRenderer.invoke('pedagogie:copy-tutorial', source, destination),
+    openClip: (filePath, options) => ipcRenderer.invoke('pedagogie:clip-open', filePath, options),
+    cancelClip: (id) => ipcRenderer.invoke('pedagogie:clip-cancel', id),
+    closeClip: (id) => ipcRenderer.invoke('pedagogie:clip-close', id),
+    openPlayback: (filePath) => ipcRenderer.invoke('pedagogie:playback-open', filePath),
+    closePlayback: (id) => ipcRenderer.invoke('pedagogie:playback-close', id),
     analyzeVideo: (filePath, options = {}) => ipcRenderer.invoke('pedagogie:analyze-video', filePath, options),
     transcribeVideo: (filePath, options = {}) => ipcRenderer.invoke('pedagogie:transcribe-video', filePath, options),
     // [OpenCode] — 2026-09-07 — V2N visual transcription : calibration + analyse.

@@ -1,5 +1,6 @@
 import { consultLibrary } from './library-combine.js';
 import { playingPortrait } from './copilot-attachment-sources.js';
+import { isLongTutorialContext } from './tutorial-prompt-evidence.js';
 
 const MAX_CHORDS = 36;
 const MAX_LINES = 22;
@@ -46,15 +47,17 @@ export function compactAttachmentContext(kind, title, raw) {
   const partial = raw.chords?.length > MAX_CHORDS ? 'Relevé résumé : ' + MAX_CHORDS + ' accords sur ' + raw.chords.length + ', au début.' : '';
   const chords = compactChords(raw.chords);
   if (type === 'tutorial') {
+    const long = isLongTutorialContext(raw);
     const summary = [
-      text(raw.summary), partial,
+      text(raw.summary), long ? '' : partial,
     ].filter(Boolean).join(' ');
     return {
-      type, name, key, duration, path: raw.path, chords, transcript: raw.transcript, summary,
+      type, name, key, duration, path: raw.path, chords: long ? raw.chords : chords, transcript: raw.transcript, summary,
       narration: raw.narration,
       notesTimeline: linesOf(raw.notesTimeline, 16), sourceLabel: text(raw.sourceLabel), notesUnavailable: text(raw.notesUnavailable),
       // Données du lecteur. Le prompt lit notesTimeline ; il ne sérialise pas ces événements.
       noteEvents: raw.noteEvents, pedals: raw.pedals, keyboard: raw.keyboard, moment: raw.moment, activity: raw.activity,
+      coverage: raw.coverage, chapters: raw.chapters, now: raw.now,
     };
   }
   if (type === 'session') {

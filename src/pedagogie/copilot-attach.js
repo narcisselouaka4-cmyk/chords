@@ -1,4 +1,5 @@
 import * as tutorialJobs from './tutorial-jobs.js';
+import { coverageText } from './tutorial-chunks.js';
 import { youtubeVideoId } from './youtube-url.js';
 import { isMp4Name } from './tutorial-library.js';
 import { getTutorialMemory } from './tutorial-jobs.js';
@@ -48,6 +49,7 @@ export function createCopilotAttachments({
   isCapturing = () => liveTake.isCapturing(),
 } = {}) {
   const watching = new Map();
+  const restoring = new Set();
   let activeCapture = null;
   let startingCapture = false;
 
@@ -114,6 +116,7 @@ export function createCopilotAttachments({
     const { item, conversationId } = record;
     let owners = watching.get(jobId);
     if (!owners) { owners = new Set(); watching.set(jobId, owners); }
+    if (owners.has(item.id)) return;
     owners.add(item.id);
     let stopped = false;
     let lastPatch;
@@ -134,10 +137,13 @@ export function createCopilotAttachments({
     };
     function observe(job) {
       if (stopped || job?.id !== jobId) return;
+      const coverage = job.result?.analysis?.coverage;
+      const finished = job.state === 'ready' || job.state === 'failed';
       const fields = {
-        ref: mediaRef(job, initial.ref.key), title: job.title || initial.title, step: job.step,
+        ref: mediaRef(job, initial.ref.key), title: job.title || initial.title,
+        step: coverage ? coverageText(coverage, job.duration) : job.step,
         progress: Math.round(job.progress * 100) / 100, keyboard: job.keyboard,
-        status: job.state === 'ready' || job.state === 'failed' ? job.state : 'processing',
+        status: coverage?.length ? 'ready' : finished ? job.state : 'processing',
         ...(job.state === 'failed' ? { error: job.error || 'Cette vidéo n’a pas pu être analysée.' } : {}),
       };
       const signature = JSON.stringify(fields);
@@ -146,11 +152,37 @@ export function createCopilotAttachments({
       void update(record, fields).then((kept) => {
         if (!kept && lastPatch === signature) stop(true);
       });
-      if (fields.status !== 'processing') stop();
+      if (finished) stop();
     }
     eventTarget?.addEventListener(ATTACHMENTS_EVENT, removed);
     subscription = jobs.subscribe(observe);
     observe(jobs.jobOf(jobId));
+  }
+
+  async function restoreTutorialAttachments(attachments, conversationId) {
+    if (!conversationId) return;
+    for (const item of attachments || []) {
+      const path = item.ref?.path;
+      if (!path || !['tutorial', 'youtube'].includes(item.kind)
+        || !['processing', 'ready'].includes(item.status) || restoring.has(item.id)) continue;
+      const job = jobs.pendingJobForPath?.(path);
+      if (job && watching.get(job.id)?.has(item.id)) continue;
+      if (!job && item.status !== 'processing') continue;
+      restoring.add(item.id);
+      try {
+        const record = { item, conversationId, copilot: await getCopilot() };
+        if (job) watch(record, job.id);
+        else {
+          // Une dernière sauvegarde a pu précéder la fermeture de l’application et de son observateur.
+          const cached = await jobs.findAnalyzedTutorial(path);
+          if (cached) await update(record, ready(mediaRef(cached), cached.title, { keyboard: cached.keyboard, step: cached.step }));
+        }
+      } catch (err) {
+        console.warn('[Copilote] reprise de la pièce jointe indisponible :', err.message);
+      } finally {
+        restoring.delete(item.id);
+      }
+    }
   }
 
   function attachVideoFile(path, options) {
@@ -160,7 +192,7 @@ export function createCopilotAttachments({
       const file = typeof selected === 'string' ? selected : selected.path || selected.filePath;
       if (!isMp4Name(file)) return failure('Choisis une vidéo au format MP4.');
       const cached = await jobs.findAnalyzedTutorial(file);
-      if (cached) return ready(mediaRef(cached), cached.title, { keyboard: cached.keyboard });
+      if (cached) return ready(mediaRef(cached), cached.title, { keyboard: cached.keyboard, step: cached.step });
       const ref = { key: file, path: file };
       const patch = { ref, title: videoTitle(file), status: 'processing' };
       if (!await update(record, patch)) return null;
@@ -181,7 +213,7 @@ export function createCopilotAttachments({
   function attachAnalyzedTutorial(key, options) {
     return attach(typeof key === 'string' && key.startsWith('youtube:') ? 'youtube' : 'tutorial', 'Tutoriel analysé', key, options, async () => {
       const source = await analyzedTutorial(key);
-      return source ? ready(mediaRef(source), source.title, { keyboard: source.keyboard }) : failure('Ce relevé de tutoriel est introuvable.');
+      return source ? ready(mediaRef(source), source.title, { keyboard: source.keyboard, step: source.step }) : failure('Ce relevé de tutoriel est introuvable.');
     }, 'Ce relevé de tutoriel ne peut pas être ouvert.');
   }
 
@@ -252,6 +284,7 @@ export function createCopilotAttachments({
 
   return {
     attachVideoFile, attachYoutube, attachAnalyzedTutorial, attachSession, startPlayingCapture, stopPlayingCapture, attachStudioTrack, attachAnalysisGrid,
+    restoreTutorialAttachments,
     listMyPlaying: () => list(readers.readMyPlayingList),
     listStudioTracks: () => list(readers.readStudioTracks),
     listAnalysisGrids: () => list(async () => (await readers.readAnalysisGrids(currentAnalysis())).map(({ id, title, date, analysis }) => ({
@@ -263,6 +296,7 @@ export function createCopilotAttachments({
 export const {
   attachVideoFile, attachYoutube, attachAnalyzedTutorial, listMyPlaying, attachSession, startPlayingCapture,
   stopPlayingCapture, listStudioTracks, attachStudioTrack, listAnalysisGrids, attachAnalysisGrid,
+  restoreTutorialAttachments,
 } = createCopilotAttachments();
 
 export { sendToAnalysis, sendToStudio };

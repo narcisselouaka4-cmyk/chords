@@ -8,9 +8,11 @@
 import {
   attachAnalysisGrid, attachAnalyzedTutorial, attachSession, attachStudioTrack, attachVideoFile, attachYoutube,
   listAnalysisGrids, listAnalyzedTutorials, listMyPlaying, listStudioTracks, sendToAnalysis, sendToStudio,
+  restoreTutorialAttachments,
 } from './copilot-attach.js';
 import { getConversationAttachments, removeConversationAttachment } from './copilot-tab.js';
 import { ICONS, attachmentCard, attachmentPath } from './attachment-card.js';
+import { confirmTutorial, pendingJobForPath } from './tutorial-jobs.js';
 export { attachmentPath };
 
 
@@ -75,6 +77,7 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
   if (!composer || !tools || !input || composer.querySelector('.copilot-plus-btn')) return;
 
   let lastAttachments = [];
+  let lastConversationId = null;
 
   // ── « + » et sa liste, dans le champ ──────────────────────────────────────────────────────────
   const plus = iconButton('copilot-plus-btn', ICONS.plus, 'Joindre à la conversation');
@@ -198,6 +201,18 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
       strip.append(chip);
       // Vidéo sans clavier lumineux : les deux chemins, directement (Narcisse, 04/12).
       const path = attachmentPath(a);
+      const job = path && pendingJobForPath(path);
+      if (job?.state === 'choice') {
+        const choice = el('div', 'copilot-attachment-routes copilot-tutorial-choice');
+        const all = el('button', 'copilot-attachment-route', 'Tout analyser');
+        all.type = 'button';
+        all.onclick = () => confirmTutorial(job.id);
+        const part = el('button', 'copilot-attachment-route', 'Choisir une partie');
+        part.type = 'button';
+        part.onclick = () => { void openTuto(a, { chooseRegion: true }); };
+        choice.append(all, part);
+        routesAfter.push(choice);
+      }
       if (a.status === 'ready' && a.keyboard?.readable === false && path) {
         const routes = el('div', 'copilot-attachment-routes is-tuto');
         routes.append(el('span', 'copilot-attachment-routes-title', `${a.title} :`));
@@ -231,14 +246,14 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
   actions?.prepend(tutoWrap);
 
   let activeTutoPath = null;
-  const openTuto = async (attachment) => {
+  const openTuto = async (attachment, options) => {
     tutoMenu.hidden = true;
     const path = attachmentPath(attachment);
     if (!path) return;
     activeTutoPath = path;
     renderTutoBar(lastAttachments);
     const { openTutorialAnywhere } = await import('../ui/pedagogie-tab.js');
-    openTutorialAnywhere(path);
+    openTutorialAnywhere(path, options);
   };
   const announced = new Set();
   function renderTutoButton(attachments) {
@@ -305,6 +320,14 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
     }) : []));
   }
 
-  document.addEventListener('copilot-attachments-change', ({ detail }) => renderStrip(detail?.attachments));
+  document.addEventListener('copilot-attachments-change', ({ detail }) => {
+    lastConversationId = detail?.conversationId;
+    renderStrip(detail?.attachments);
+    void restoreTutorialAttachments(lastAttachments, lastConversationId);
+  });
+  document.addEventListener('tutorial-job-change', ({ detail }) => {
+    const attached = lastAttachments.filter((item) => attachmentPath(item) === detail?.path);
+    if (attached.length) void restoreTutorialAttachments(attached, lastConversationId);
+  });
   renderStrip(getConversationAttachments());
 }

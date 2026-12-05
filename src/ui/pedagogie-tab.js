@@ -68,7 +68,10 @@ import { FOLLOW_SECONDS, MAX_PASSAGE_SECONDS, setRangeBound } from '../pedagogie
 import { createPassageTimeline } from './components/passage-timeline.js';
 import { DEFAULT_SHARE, shareAt, isWide, toggledShare, shareForKey, storedShare, clampShare } from '../pedagogie/copilot-width.js';
 import { cardDuration } from '../pedagogie/tutorial-memory.js';
-import { activeJob, cancel, enqueueTutorial, getTutorialMemory, pendingJobForPath, subscribe } from '../pedagogie/tutorial-jobs.js';
+import { activeJob, cancel, confirmTutorial, enqueueTutorial, getTutorialMemory, pendingJobForPath, resumePendingTutorials, subscribe } from '../pedagogie/tutorial-jobs.js';
+import { MAX_TUTORIAL_SECONDS, TUTORIAL_LIMIT_MESSAGE } from '../pedagogie/tutorial-duration.js';
+import { coverageText, remainingRanges } from '../pedagogie/tutorial-chunks.js';
+import { isLongTutorialContext } from '../pedagogie/tutorial-prompt-evidence.js';
 import { getV2nCorners, saveV2nCorners } from '../pedagogie/tutorial-reading.js';
 import { teacherActivity, chordsWhilePlaying, activitySummary, isPlaying, ACTIVITY, withoutReadingArtifacts } from '../pedagogie/teacher-activity.js';
 import { songStructure, harmonicTokens, structureKey, keyCoverage } from '../pedagogie/song-structure.js';
@@ -90,7 +93,6 @@ let playbackStarted = false;
 // [Claude] — 2026-10-03 — Durée la plus longue qu'on analyse (Narcisse : « il faut absolument
 // qu'on impose une durée maximale de vidéo traitée ») : 30 min, le plafond de
 // pedagogie:analyze-video, dit dès l'import.
-const MAX_TUTORIAL_SECONDS = 30 * 60;
 // Dernière analyse qui n'a pas abouti : son tuto et la raison.
 let lastFailure = null;
 // Le compteur de temps écoulé de l'écran d'attente.
@@ -115,6 +117,9 @@ let videoMount = null;
 let devSuperposition = null;
 let copilotRail = null;
 let videoBlobUrl = null;
+let videoPlaybackId = null;
+let choosingAnalysisRegion = false;
+const NO_CHAPTERS = Object.freeze([]);
 let videoZoom = null;
 // Chemin dont l'URL blob courante est issue : suivre la sélection, pas seulement
 // la première apparition du lecteur.
@@ -146,6 +151,7 @@ let copilotShare = DEFAULT_SHARE;
 let memory = null;
 let cards = {};
 let restoredAt = null;
+let currentReading = null;
 // Dernier message affiché sous la vidéo : gardé avec le relevé.
 let lastStatus = null;
 // Vignettes déjà demandées pendant cette session (une seule tentative par tuto).
@@ -360,6 +366,8 @@ async function importLegacy() {
 
 /** Remet l'écran à zéro pour un tuto (ou aucun). Un relevé en cours n'est pas touché. */
 function resetTutorialView() {
+  choosingAnalysisRegion = false;
+  currentReading = null;
   playbackStarted = false;
   analysis = null;
   comparison = null;
@@ -380,6 +388,8 @@ function selectTrack(path) {
   }
   selectedPath = path;
   resetTutorialView();
+  const pending = pendingJobForPath(path);
+  if (pending?.result) applyReading(pending.result);
   mountVideo(path);
   if (!isTooLong(path)) analyzeSelected(false);
   render();
@@ -387,18 +397,18 @@ function selectTrack(path) {
 
 /**
  * [Claude] — 2026-10-03 — Où en est un tuto : « ready » (analysé), « reading » (analyse en
- * cours), « waiting » (un autre passe avant), « tooLong » (plus de 30 min), « todo ».
+ * cours), « waiting » (un autre passe avant), « tooLong » (plus de 2 h), « todo ».
  */
 function tutorialStatus(path) {
   if (!path) return 'none';
   const job = pendingJobForPath(path);
-  if (job) return job.state === 'queued' ? 'waiting' : 'reading';
+  if (job) return job.state === 'queued' ? 'waiting' : (job.state === 'choice' ? 'choice' : 'reading');
   if (path === selectedPath ? Boolean(analysis) : Boolean(cards[path]?.analyzedAt)) return 'ready';
   if (isTooLong(path)) return 'tooLong';
   return 'todo';
 }
 
-/** Plus long que ce que Pédagogie IA analyse (30 min, comme pedagogie:analyze-video). */
+/** Plus long que ce que Pédagogie IA analyse. */
 function isTooLong(path) {
   const known = Number(cards[path]?.duration);
   const playing = path === selectedPath ? Number(els.videoPlayer?.duration) : NaN;
@@ -449,6 +459,7 @@ async function getMemory() {
  */
 function readingInUse(raw) {
   if (!raw) return raw;
+  if (raw.coverage) return raw;
   return withoutReadingArtifacts(raw, { source: raw.notesSource || (raw.source === 'audio' ? 'son' : 'image') });
 }
 
@@ -483,7 +494,8 @@ function buildCard(tut) {
     reading: 'Analyse en cours…',
     waiting: 'Analyse en attente…',
     ready: day ? `Prêt · analysé le ${day}` : 'Prêt',
-    tooLong: 'Trop long : 30 min au plus',
+    tooLong: 'Trop long · 2 h au plus',
+    choice: 'Périmètre à choisir',
     todo: 'Pas encore analysé',
   }[status] || '';
   return el('button', {
@@ -577,7 +589,7 @@ let libraryQuery = '';
 let libraryFilter = 'all';
 const plain = (text) => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-const STATUS_LABELS = { ready: 'Analysé', reading: 'En cours…', waiting: 'En attente', tooLong: 'Trop long', todo: 'À analyser' };
+const STATUS_LABELS = { ready: 'Analysé', reading: 'En cours…', waiting: 'En attente', choice: 'Périmètre à choisir', tooLong: 'Trop long', todo: 'À analyser' };
 
 function libraryRow(tut) {
   const card = cards[tut.path] || {};
@@ -951,22 +963,37 @@ function hideTimelineTip(remember) {
 function renderPassageBar() {
   const bar = els.passage;
   if (!bar) return;
-  const ready = Boolean(selectedPath && analysis && !isReadingHere());
-  bar.hidden = !ready;
-  if (!ready) return;
+  const job = selectedPath && pendingJobForPath(selectedPath);
+  const awaitingChoice = job?.state === 'choice';
+  const ready = Boolean(selectedPath && analysis);
+  bar.hidden = !ready && !awaitingChoice;
+  if (bar.hidden) return;
+  const choice = document.getElementById('pedagogie-analysis-choice');
+  if (choice) choice.hidden = !awaitingChoice;
+  const regionButton = document.getElementById('pedagogie-analyze-region');
+  if (regionButton) {
+    regionButton.textContent = choosingAnalysisRegion ? 'Analyser ce passage' : 'Choisir une partie';
+    regionButton.disabled = choosingAnalysisRegion && !passage;
+  }
+  const estimate = document.getElementById('pedagogie-analysis-estimate');
+  if (estimate) estimate.textContent = awaitingChoice ? job.step : '';
+  const hint = document.getElementById('pedagogie-analysis-region-hint');
+  if (hint) hint.hidden = !awaitingChoice || !choosingAnalysisRegion;
+  if (els.timelineMount) els.timelineMount.hidden = awaitingChoice && !choosingAnalysisRegion;
   const duration = Number(els.videoPlayer?.duration);
   timeline?.update({
     // La vidéo pas encore chargée : la durée relevée à l'analyse.
-    duration: Number.isFinite(duration) && duration > 0 ? duration : (Number(analysis.stats?.duration) || 0),
+    duration: job?.duration || (Number.isFinite(duration) && duration > 0 ? duration : Number(analysis?.stats?.duration) || 0),
     now: Number(els.videoPlayer?.currentTime) || 0,
     range: passage,
+    chapters: analysis?.chapters || job?.chapters || NO_CHAPTERS,
   });
-  if (els.timelineTip && !timelineTipSeen()) els.timelineTip.hidden = false;
-  const chipKey = passage ? `${passage.start}|${passage.end}` : 'suit';
+  if (els.timelineTip) els.timelineTip.hidden = awaitingChoice || timelineTipSeen();
+  const chipKey = awaitingChoice ? 'choice' : passage ? `${passage.start}|${passage.end}` : 'suit';
   if (els.regionChip && els.regionChip.dataset.key !== chipKey) {
     els.regionChip.dataset.key = chipKey;
     els.regionChip.textContent = '';
-    if (passage) {
+    if (passage || awaitingChoice) {
       els.regionChip.hidden = true;
       els.regionChip.classList.remove('is-new');
       void els.regionChip.offsetWidth;
@@ -1203,13 +1230,13 @@ export async function importVideo(chosenPath = null) {
     importNotice('Seuls les fichiers .mp4 peuvent être importés.', 'error');
     return;
   }
-  // [Claude] — 2026-10-03 — 30 min au plus : la durée est lue avant la copie (la vignette la
+  // La durée est lue avant la copie (la vignette la
   // donne), pour ne pas copier une vidéo qui ne serait pas analysée.
   importNotice('Lecture de la vidéo…', 'busy');
   const probe = api.pedagogie?.thumbnail ? await api.pedagogie.thumbnail(filePath, { width: 360 }).catch(() => null) : null;
   const duration = Number(probe?.duration);
   if (Number.isFinite(duration) && duration > MAX_TUTORIAL_SECONDS) {
-    importNotice(`Cette vidéo dure ${cardDuration(duration)} : Pédagogie IA analyse les tutos de 30 minutes au plus. Garde le passage qui t'intéresse (avec un éditeur vidéo), puis importe-le.`, 'error');
+    importNotice(`Cette vidéo dure ${cardDuration(duration)}. ${TUTORIAL_LIMIT_MESSAGE}`, 'error');
     return;
   }
   importNotice('Ajout à la bibliothèque…', 'busy');
@@ -1251,28 +1278,30 @@ function importNotice(message, tone = 'info') {
 /**
  * Monte la vidéo sélectionnée dans le lecteur principal.
  *
- * Même technique blob que le Studio (readBinary → Blob video/mp4 →
- * createObjectURL), adaptée à un chemin absolu plutôt qu'à un Track_ID.
- * UN SEUL élément <video controls> avec le son : pas de stems, pas de
- * substitution de piste — reproduire la paire vidéo muette + audio caché du
- * Studio serait de la sur-ingénierie ici.
- *
- * La CSP d'Electron bloque fetch(blob:) : le fichier passe par files.readBinary,
- * jamais par fetch.
+ * Electron sert le MP4 au lecteur par plages d’octets, sans charger le fichier entier.
  */
 async function mountVideo(path) {
   destroyVideo();
   if (!els.videoPlayer || !path) return;
   const files = window.electronAPI?.files;
-  if (!files?.readBinary) return;
+  const media = window.electronAPI?.pedagogie;
+  if (!media?.openPlayback && !files?.readBinary) return;
   const mount = {};
   videoMount = mount;
   try {
-    const bytes = await files.readBinary(path);
-    if (videoMount !== mount || selectedPath !== path) return;
-    videoBlobUrl = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
+    const stream = await media?.openPlayback?.(path);
+    if (videoMount !== mount || selectedPath !== path) {
+      if (stream) await media.closePlayback(stream.id);
+      return;
+    }
+    if (stream) videoPlaybackId = stream.id;
+    else {
+      const bytes = await files.readBinary(path);
+      if (videoMount !== mount || selectedPath !== path) return;
+      videoBlobUrl = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
+    }
     mountedVideoPath = path;
-    els.videoPlayer.src = videoBlobUrl;
+    els.videoPlayer.src = stream?.url || videoBlobUrl;
     els.videoPlayer.load();
     detachVideoPlayback = bindMediaSource(els.videoPlayer, {
       id: 'pedagogie-video', kind: 'pedagogie', label: 'Pédagogie',
@@ -1284,8 +1313,12 @@ async function mountVideo(path) {
     });
     applySpeed();
   } catch (err) {
-    console.warn('[Pedagogie] montage vidéo échoué :', err);
-    setStatus('La vidéo n\'a pas pu être chargée.', 'error', err.message);
+    if (videoMount === mount) {
+      console.warn('[Pedagogie] montage vidéo échoué :', err);
+      setStatus('La vidéo n\'a pas pu être chargée.', 'error', err.message);
+    }
+  } finally {
+    if (videoMount === mount) videoMount = null;
   }
 }
 
@@ -1293,6 +1326,10 @@ async function mountVideo(path) {
 function destroyVideo() {
   videoZoom?.close();
   videoMount = null;
+  if (videoPlaybackId) {
+    void window.electronAPI.pedagogie.closePlayback(videoPlaybackId).catch(() => {});
+    videoPlaybackId = null;
+  }
   detachVideoPlayback?.();
   detachVideoPlayback = null;
   if (videoBlobUrl) {
@@ -1319,15 +1356,20 @@ function pauseVideo() {
 function analyzeSelected(force = true) {
   const path = selectedPath;
   if (!path || pendingJobForPath(path)) return;
+  const startAt = els.videoPlayer?.currentTime || 0;
   pauseVideo();
-  resetTutorialView();
+  if (!incompleteReading()) resetTutorialView();
   lastFailure = null;
   try {
-    enqueueTutorial({ path, force });
+    enqueueTutorial({ path, force, startAt });
   } catch (err) {
     lastFailure = { path, status: { message: err.message, tone: 'error', details: '' } };
     render();
   }
+}
+
+function incompleteReading() {
+  return Boolean(analysis?.coverage && remainingRanges({ start: 0, end: analysis.stats.duration }, analysis.coverage).length);
 }
 
 function onTutorialJob(job) {
@@ -1336,15 +1378,16 @@ function onTutorialJob(job) {
   const here = selectedPath === path;
   const finished = state === 'ready' || state === 'failed';
   if (here) {
+    const freshPart = result && result !== currentReading;
     if (status) setStatus(status.message, status.tone || 'info', status.details || '');
     if (state === 'failed') lastFailure = { path, status };
-    if (state === 'ready') {
+    if (state === 'ready' || freshPart) {
       applyReading(result);
       restoredAt = job.cached ? job.analyzedAt : null;
       lastFailure = null;
     }
     if (finished) announcedPath = null;
-    if (finished || state === 'queued') render();
+    if (finished || freshPart || state === 'queued' || state === 'choice') render();
     else renderReading();
   }
   refreshCard(path);
@@ -1367,6 +1410,7 @@ function isViewVisible() {
 
 /** Le relevé fini s'affiche sur le tuto ouvert : la vidéo est prête, le Copilote s'ouvre. */
 function applyReading(job) {
+  currentReading = job;
   playbackStarted = true;
   analysis = readingInUse(job.analysis);
   comparison = job.comparison;
@@ -1399,11 +1443,16 @@ function render() {
   renderHome();
   // [Claude] — 2026-10-03 — Tant que le tuto n'est pas analysé, l'écran d'attente le couvre
   // (pas de Copilote) ; analysé, la vidéo est prête et le Copilote s'ouvre.
-  const ready = hasTutorial && Boolean(analysis) && !isReadingHere();
+  const ready = hasTutorial && Boolean(analysis);
   els.main?.classList.toggle('is-playing', playbackStarted);
   renderReading();
   // Refaire l'analyse (elle est gardée sinon).
-  if (els.redoBtn) els.redoBtn.hidden = !ready;
+  if (els.redoBtn) {
+    els.redoBtn.hidden = !ready || isReadingHere();
+    const partial = incompleteReading();
+    els.redoBtn.textContent = partial ? 'Poursuivre l’analyse' : "Refaire l'analyse";
+    els.redoBtn.title = partial ? 'Choisir les passages qui restent à analyser' : 'Relire toute la vidéo';
+  }
   // [Claude] — 2026-10-13 — « Importer une vidéo » est toujours là : la bibliothèque n'a pas à être choisie.
   if (els.importBtn) els.importBtn.disabled = false;
   if (els.videoActions) els.videoActions.style.display = ready ? '' : 'none';
@@ -1453,7 +1502,7 @@ function renderVideo() {
     return;
   }
   els.videoCard.style.display = '';
-  if (!videoBlobUrl || mountedVideoPath !== selectedPath) {
+  if (mountedVideoPath !== selectedPath && !videoMount) {
     mountVideo(selectedPath);
   }
   // La vidéo conserve son lecteur natif, indépendant du rejeu par défaut.
@@ -1505,10 +1554,10 @@ function renderCopilotPanel() {
   // [Claude] — 2026-10-03 — Le Copilote ne s'ouvre que sur un tuto analysé (Narcisse : « tant
   // que l'analyse […] n'a pas été faite, je ne peux pas lui demander de reproduire ce que le
   // pianiste joue ») : avant, l'écran d'attente couvre le tuto et le dit.
-  const ready = Boolean(selectedPath && analysis && !isReadingHere());
+  const ready = Boolean(selectedPath && analysis);
   copilotRail?.update(ready);
   let notice = '';
-  if (ready && !analysis.noteEvents?.length) notice = 'Le clavier n\'a pas pu être lu à l\'image : le Copilote connaît les accords (lus au son), pas les notes exactes du pianiste.';
+  if (ready && !analysis.coverage && !analysis.noteEvents?.length) notice = 'Le clavier n\'a pas pu être lu à l\'image : le Copilote connaît les accords (lus au son), pas les notes exactes du pianiste.';
   if (els.copilotNotice) {
     els.copilotNotice.textContent = notice;
     els.copilotNotice.hidden = !notice;
@@ -1540,7 +1589,17 @@ function renderReading() {
   const path = selectedPath;
   const status = tutorialStatus(path);
   const failed = lastFailure?.path === path && !analysis && status !== 'reading' && status !== 'waiting';
-  const show = Boolean(path) && status !== 'ready';
+  const job = path && pendingJobForPath(path);
+  const inline = document.getElementById('pedagogie-reading-inline');
+  const stop = document.getElementById('pedagogie-stop-analysis');
+  if (inline) {
+    inline.hidden = !analysis?.coverage;
+    inline.querySelector('span').textContent = analysis?.coverage ? coverageText(analysis.coverage, analysis.stats.duration) : '';
+  }
+  const cancelActions = analysis?.coverage ? inline : document.getElementById('pedagogie-reading-actions');
+  if (stop && cancelActions && stop.parentElement !== cancelActions) cancelActions.append(stop);
+  if (stop) stop.hidden = !job || job.state === 'choice';
+  const show = Boolean(path) && !analysis && status !== 'ready' && status !== 'choice';
   box.hidden = !show;
   if (!show) return;
   const name = tutorialTitle(path);
@@ -1566,7 +1625,7 @@ function renderReading() {
   } else if (status === 'tooLong') {
     title = 'Tutoriel trop long';
     const d = Number(cards[path]?.duration) || Number(els.videoPlayer?.duration);
-    step = `Ce tuto dure ${cardDuration(d)}. Pédagogie IA analyse les tutos de 30 minutes au plus : garde le passage qui t'intéresse (avec un éditeur vidéo), puis importe-le.`;
+    step = `Ce tuto dure ${cardDuration(d)}. ${TUTORIAL_LIMIT_MESSAGE}`;
     hint = '';
     still = true;
   } else {
@@ -1616,12 +1675,16 @@ function showReadyToast(path) {
  * Ouvre un tuto depuis n'importe quel onglet. [Claude] — 2026-12-04 — Pédagogie IA est la « Vue tuto » de l'onglet
  * Copilote IA : on y passe, puis on ouvre la vue et le tuto.
  */
-export function openTutorialAnywhere(path) {
+export function openTutorialAnywhere(path, { chooseRegion = false } = {}) {
   if (document.documentElement.dataset.appTab !== 'copilot') {
     document.dispatchEvent(new CustomEvent('app-switch-tab', { detail: { tab: 'copilot' } }));
   }
   if (!viewActive) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'pedagogie' } }));
   if (selectedPath !== path) selectTrack(path);
+  if (chooseRegion) {
+    choosingAnalysisRegion = true;
+    renderPassageBar();
+  }
 }
 
 /** Message de l'accueil (import d'une vidéo). */
@@ -1713,6 +1776,7 @@ function announcedKey(said, chords) {
 }
 function teacherView() {
   if (!analysis) return null;
+  if (analysis.coverage) return { cleaned: analysis.noteEvents, played: analysis.noteEvents, spans: analysis.activity, filterChords: false };
   if (activityCache && activityCache.analysis === analysis && activityCache.narration === narrationView) return activityCache.view;
   const notes = Array.isArray(analysis.noteEvents) ? analysis.noteEvents : [];
   const source = analysis.notesSource || (analysis.source === 'audio' ? 'son' : 'image');
@@ -1754,6 +1818,8 @@ export function getPedagogieCopilotContext() {
       : `lu au son (accords)${analysis.notesSource === 'son' ? ' ; notes transcrites depuis le son' : ''}`;
   const transcript = narrationView.map(({ start, end, text }) => ({ start, end, text }));
   const video = els.videoPlayer;
+  const duration = Number.isFinite(video?.duration) ? video.duration : analysis.stats?.duration;
+  const long = isLongTutorialContext({ coverage: analysis.coverage, duration });
   return {
     type: 'tutorial',
     path: selectedPath,
@@ -1763,16 +1829,16 @@ export function getPedagogieCopilotContext() {
     transcript,
     narration: analysis.narration,
     sourceLabel,
-    notesTimeline: compactTimeline(noteEvents, chords),
+    notesTimeline: long ? [] : compactTimeline(noteEvents, chords),
     noteEvents,
-    structure: tutorialStructure(structureChords, noteEvents),
+    structure: long ? null : tutorialStructure(structureChords, noteEvents),
     pedals: measuredTutorialPedals(analysis),
     activity: view.spans,
-    activitySummary: activitySummary(view.spans, { max: 40 }),
+    activitySummary: long ? null : activitySummary(view.spans, { max: 40 }),
     notesUnavailable: rawNotes ? null : (notesUnavailable || (analysis.source === 'audio'
       ? 'le clavier n\'est pas lisible à l\'image (pianiste filmé de côté ?) et la transcription des notes au son n\'a rien donné'
       : 'aucune note lue')),
-    duration: Number.isFinite(video?.duration) ? video.duration : null,
+    duration, now: video?.currentTime, coverage: analysis.coverage, chapters: analysis.chapters,
     moment: momentContext({
       now: video?.currentTime,
       length: FOLLOW_SECONDS,
@@ -1806,6 +1872,7 @@ export function initPedagogieTab() {
   els.root = document.getElementById('practice-view-pedagogie');
   if (!els.root) return;
   subscribe(onTutorialJob);
+  void resumePendingTutorials().catch((err) => console.warn('[Pedagogie] reprise indisponible :', err.message));
   // [Claude] — 2026-09-25 — Le Copilote lit le tutoriel par le registre (sans importer cet écran).
   registerCopilotContext('tutorial', getPedagogieCopilotContext);
 
@@ -1952,6 +2019,28 @@ export function initPedagogieTab() {
   els.videoPlayer?.addEventListener('loadedmetadata', applySpeed);
   // La durée de la vidéo donne les listes Début / Fin.
   els.videoPlayer?.addEventListener('loadedmetadata', renderPassageBar);
+  const confirmAnalysis = (region) => {
+    const job = selectedPath && pendingJobForPath(selectedPath);
+    if (!job) return;
+    pauseVideo();
+    if (confirmTutorial(job.id, { region, startAt: els.videoPlayer?.currentTime })) {
+      choosingAnalysisRegion = false;
+      renderPassageBar();
+    }
+  };
+  const stopAnalysis = () => {
+    const job = selectedPath && pendingJobForPath(selectedPath);
+    if (job) cancel(job.id);
+  };
+  document.getElementById('pedagogie-stop-analysis')?.addEventListener('click', stopAnalysis);
+  document.getElementById('pedagogie-analyze-all')?.addEventListener('click', () => confirmAnalysis(null));
+  document.getElementById('pedagogie-analyze-region')?.addEventListener('click', () => {
+    if (choosingAnalysisRegion && passage) confirmAnalysis(passage);
+    else {
+      choosingAnalysisRegion = true;
+      renderPassageBar();
+    }
+  });
   els.passageLoop?.addEventListener('click', () => { toggleLooping(); });
   els.passageFollow?.addEventListener('click', () => { followVideo(); });
   // La barre du passage, sous la vidéo.

@@ -156,12 +156,13 @@ export async function copyTutorialIntoFolder(sourcePath, folderPath) {
   }
 
   const files = getElectronFiles();
-  if (!files?.readBinary || !files?.writeBinary || !files?.exists) {
+  const nativeCopy = globalThis.window?.electronAPI?.pedagogie?.copyTutorial;
+  if (!files?.exists || (!nativeCopy && (!files.readBinary || !files.writeBinary))) {
     return { ok: false, fileName: null, alreadyThere: false, error: 'Système de fichiers non disponible.' };
   }
 
   const folder = folderPath.replace(/\/+$/, '');
-  const baseName = sourcePath.split('/').pop() || sourcePath;
+  const baseName = sourcePath.split(/[/\\]/).pop() || sourcePath;
 
   // Le fichier choisi est déjà DANS le dossier configuré : le réimporter
   // créerait un doublon de lui-même. On le dit, la liste est inchangée.
@@ -179,8 +180,11 @@ export async function copyTutorialIntoFolder(sourcePath, folderPath) {
   }
 
   try {
-    const bytes = await files.readBinary(sourcePath);
-    await files.writeBinary(`${folder}/${targetName}`, bytes);
+    if (nativeCopy) await nativeCopy(sourcePath, `${folder}/${targetName}`);
+    else {
+      const bytes = await files.readBinary(sourcePath);
+      await files.writeBinary(`${folder}/${targetName}`, bytes);
+    }
   } catch (err) {
     return { ok: false, fileName: null, alreadyThere: false, error: `Copie impossible : ${err.message}` };
   }

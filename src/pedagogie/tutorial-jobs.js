@@ -1,7 +1,10 @@
-import { createTutorialMemory } from './tutorial-memory.js';
+import { createTutorialMemory, READING_REVISION } from './tutorial-memory.js';
 import { isMp4Name, libraryFolder, listTutorialFiles, tutorialDisplayName } from './tutorial-library.js';
 import { keyboardReading, readTutorial } from './tutorial-reading.js';
 import { youtubeVideoId } from './youtube-url.js';
+import { LONG_TUTORIAL_SECONDS, MAX_TUTORIAL_SECONDS, TUTORIAL_CHUNK_SECONDS, TUTORIAL_LIMIT_MESSAGE, tutorialEstimateText } from './tutorial-duration.js';
+import { coverageText, mergeTutorialParts, remainingRanges, tutorialChunks, tutorialPart } from './tutorial-chunks.js';
+import { chaptersOfReading } from './tutorial-chapters.js';
 
 const terminal = ({ state }) => state === 'ready' || state === 'failed';
 const basename = (path) => tutorialDisplayName(path.split(/[/\\]/).pop());
@@ -34,8 +37,9 @@ async function identifyPath(api, memory, path, source = {}) {
     path, stat, fingerprint: stat.key,
     key: link ? `youtube:${link.youtubeId}` : stat.key,
     youtubeId: link?.youtubeId,
-    duration: Number(link?.duration) || stat.duration || Number(card?.duration) || null,
+    duration: stat.duration || Number(link?.duration) || Number(card?.duration) || null,
     title: card?.name || link?.title || basename(path),
+    chapters: link?.chapters || [],
   };
 }
 
@@ -67,8 +71,9 @@ function resultFromMemory(saved) {
     const message = keyboard.kind === 'no-lit-keyboard' ? 'Pas de clavier lumineux à l’écran.' : 'Lecture du clavier lumineux indisponible.';
     status = { ...status, message: `${message} Le relevé s’appuie sur le son.${status.message.slice(oldMessage.length)}` };
   }
+  const chapters = chaptersOfReading({ ...saved, duration: saved.duration || saved.analysis.stats?.duration });
   return {
-    analysis: saved.analysis,
+    analysis: chapters === saved.analysis.chapters ? saved.analysis : { ...saved.analysis, chapters },
     comparison: saved.comparison,
     narrationView: saved.narration || [],
     key: saved.key,
@@ -110,20 +115,22 @@ export function createTutorialJobs({
   }
 
   function ready(entry, result, savedAt = null, cached = false) {
+    const coverage = result.analysis.coverage;
     update(entry, {
-      state: 'ready', progress: 1, step: cached ? 'Analyse retrouvée' : 'Guide prêt',
+      state: 'ready', progress: 1, step: coverage ? coverageText(coverage, entry.job.duration) : cached ? 'Analyse retrouvée' : 'Guide prêt',
       result, cached, analyzedAt: savedAt, keyboard: result.keyboard, status: result.status,
     });
   }
 
   function useMedia(entry, media) {
-    const { path, key, title, youtubeId, duration } = media;
-    update(entry, { path, key, title, youtubeId, duration });
+    const { path, key, title, youtubeId, duration, chapters } = media;
+    update(entry, { path, key, title, youtubeId, duration, chapters });
   }
 
   async function prepare(entry) {
     const api = getApi();
     const memory = await getMemory(api);
+    entry.readingMemory = memory;
     const signal = entry.controller.signal;
     signal.throwIfAborted();
     if (entry.job.path) {
@@ -138,10 +145,14 @@ export function createTutorialJobs({
     }
     signal.throwIfAborted();
     if (entry.media) {
+      if (entry.media.duration > MAX_TUTORIAL_SECONDS) throw new Error(TUTORIAL_LIMIT_MESSAGE);
       useMedia(entry, entry.media);
       const saved = entry.force ? null : await loadReading(api, memory, entry.media);
+      const request = saved && (await memory.readIndex())[entry.media.path]?.readingRequest;
       signal.throwIfAborted();
-      if (saved) ready(entry, resultFromMemory(saved), saved.savedAt, true);
+      if (saved && !request) {
+        ready(entry, resultFromMemory(saved), saved.savedAt, true);
+      }
     }
     return { api, memory };
   }
@@ -163,8 +174,7 @@ export function createTutorialJobs({
       const downloaded = await api.media.downloadYoutube({ id, url: youtubeUrl });
       signal.throwIfAborted();
       const media = await identifyPath(api, memory, downloaded.path, downloaded);
-      const { fingerprint, key, title, youtubeId, duration } = media;
-      await memory?.updateCard(media.path, { fingerprint, mediaKey: key, title, youtubeId, duration });
+      await memory?.updateCard(media.path, mediaCard(media));
       return media;
     } finally {
       signal.removeEventListener('abort', abort);
@@ -172,24 +182,117 @@ export function createTutorialJobs({
     }
   }
 
+  async function runChunks(entry, api, memory, media, saved) {
+    if (!api.pedagogie.openClip) throw new Error('Redémarre l’application pour activer l’analyse par morceaux.');
+    const { path, duration } = media;
+    const { signal } = entry.controller;
+    const target = entry.selection || { start: 0, end: duration };
+    const parts = [...(saved?.parts || [])];
+    const chunks = tutorialChunks(duration, { target, startAt: entry.resuming ? 0 : entry.startAt, completed: parts });
+    const request = { target, fingerprint: media.fingerprint, revision: READING_REVISION, startedAt: Date.now() };
+    if (memory) await memory.updateCard(path, { ...mediaCard(media), readingRequest: request });
+    signal.throwIfAborted();
+    let result = parts.length ? mergeTutorialParts(parts, duration, media.chapters) : null;
+    if (result) update(entry, { result, step: coverageText(result.analysis.coverage, duration) });
+    let packed = saved;
+
+    for (const [index, chunk] of chunks.entries()) {
+      signal.throwIfAborted();
+      const id = entry.job.id;
+      const abort = () => api.pedagogie.cancelClip?.(id).catch(() => {});
+      const fraction = (progress = 0) => (index + progress) / chunks.length;
+      update(entry, { state: 'reading', progress: fraction(), step: 'Préparation du morceau…' });
+      signal.throwIfAborted();
+      signal.addEventListener('abort', abort, { once: true });
+      let part;
+      try {
+        const clip = await api.pedagogie.openClip(path, { id, start: chunk.readStart, end: chunk.readEnd });
+        signal.throwIfAborted();
+        const reading = await read({
+          api, path: clip, originalPath: path, duration: chunk.readEnd - chunk.readStart, signal,
+          report: ({ status, keyboard, ...patch }) => update(entry, {
+            ...patch, ...(patch.progress != null ? { progress: fraction(patch.progress) } : {}),
+          }),
+        });
+        signal.throwIfAborted();
+        if (!reading.analysis) throw new Error(reading.status?.message || 'Ce morceau n’a pas pu être analysé.');
+        part = tutorialPart(reading, chunk, duration);
+      } finally {
+        signal.removeEventListener('abort', abort);
+        await api.pedagogie.closeClip(id);
+      }
+      const current = await api.media.fingerprint(path);
+      signal.throwIfAborted();
+      if (current.key !== media.fingerprint) throw new Error('La vidéo a changé pendant l’analyse. Relance le relevé.');
+      parts.push(part);
+      result = mergeTutorialParts(parts, duration, media.chapters);
+      const complete = !remainingRanges({ start: 0, end: duration }, result.analysis.coverage).length;
+      packed = await memory?.saveAnalysis({
+        ...result, path, stat: current, narration: result.narrationView, media, parts: complete ? null : parts,
+      });
+      signal.throwIfAborted();
+      update(entry, {
+        result, keyboard: result.keyboard, progress: fraction(1),
+        step: coverageText(result.analysis.coverage, duration),
+      });
+    }
+    if (!result) throw new Error('Aucun passage n’a pu être analysé.');
+    await clearReadingRequest(entry);
+    signal.throwIfAborted();
+    ready(entry, result, packed?.savedAt);
+  }
+
+  function mediaCard({ fingerprint, key, title, youtubeId, duration, chapters }) {
+    return { fingerprint, mediaKey: key, title, youtubeId, duration, ...(chapters?.length ? { chapters } : {}) };
+  }
+
+  async function clearReadingRequest(entry) {
+    const path = entry.media?.path || entry.job.path;
+    const memory = entry.readingMemory;
+    if (path && (await memory?.readIndex())?.[path]?.readingRequest) {
+      await memory.updateCard(path, { readingRequest: null });
+    }
+  }
+
   async function run(entry, { api, memory }) {
     const signal = entry.controller.signal;
-    let media = entry.media && await identifyPath(api, memory, entry.media.path);
+    let media = entry.media && await identifyPath(api, memory, entry.media.path, entry.media);
     if (!media || (entry.job.youtubeUrl && media.key !== entry.job.key)) media = await download(entry, api, memory);
     signal.throwIfAborted();
+    entry.media = media;
     useMedia(entry, media);
-    if (!entry.force) {
-      // Un travail précédent a pu analyser une copie pendant que celui-ci attendait.
-      const saved = await memory?.loadAnalysis(media.path, media.stat, media);
-      signal.throwIfAborted();
-      if (saved) { ready(entry, resultFromMemory(saved), saved.savedAt, true); return; }
+    if (media.duration > MAX_TUTORIAL_SECONDS) throw new Error(TUTORIAL_LIMIT_MESSAGE);
+    // Un travail précédent a pu analyser une copie pendant que celui-ci attendait.
+    const saved = await memory?.loadAnalysis(media.path, media.stat, media);
+    const request = (await memory?.readIndex())?.[media.path]?.readingRequest;
+    const resumed = request?.revision === READING_REVISION && request.fingerprint === media.fingerprint;
+    signal.throwIfAborted();
+    const completedRequest = resumed && !saved?.parts && saved?.analysis.coverage && Date.parse(saved.savedAt) >= request.startedAt;
+    if (!entry.force && saved && (!resumed || completedRequest) && !entry.selection) {
+      if (completedRequest) await clearReadingRequest(entry);
+      ready(entry, resultFromMemory(saved), saved.savedAt, true);
+      return;
+    }
+    if (resumed && !entry.selection) {
+      entry.selection = request.target;
+      entry.resuming = true;
+    }
+    if (media.duration > LONG_TUTORIAL_SECONDS && !entry.selection) {
+      const remaining = saved?.parts ? remainingRanges({ start: 0, end: media.duration }, saved.analysis.coverage)
+        .reduce((seconds, range) => seconds + range.end - range.start, 0) : media.duration;
+      update(entry, { state: 'choice', step: tutorialEstimateText(remaining) + (saved?.parts ? ' restantes' : ''), progress: 0 });
+      return;
     }
     if (!api?.pedagogie?.analyzeVideo) throw new Error('L’analyse vidéo est indisponible dans cet environnement.');
     const report = (patch) => update(entry, patch);
     update(entry, { startedAt: entry.job.startedAt || Date.now() });
+    if (media.duration > TUTORIAL_CHUNK_SECONDS) {
+      await runChunks(entry, api, memory, media, saved?.parts ? saved : null);
+      return;
+    }
     let result;
     try {
-      result = await read({ api, path: media.path, duration: media.duration, signal, report });
+      result = await read({ api, path: media.path, duration: media.duration, signal, report, selection: entry.selection });
     } catch (err) {
       signal.throwIfAborted();
       fail(entry, { message: 'L’analyse n’a pas abouti.', tone: 'error', details: messageOf(err) });
@@ -200,6 +303,7 @@ export function createTutorialJobs({
       fail(entry, result.status || { message: 'L’analyse n’a pas abouti.', tone: 'error', details: '' });
       return;
     }
+    if (media.chapters?.length) result.analysis = { ...result.analysis, chapters: media.chapters };
     update(entry, { state: 'guide', keyboard: result.keyboard, progress: 0.96, step: 'Enregistrement du guide…' });
     // Vérifie que le relevé correspond bien au fichier lu, même en cas de remplacement pendant l'analyse.
     const current = await api.media.fingerprint(media.path);
@@ -229,7 +333,10 @@ export function createTutorialJobs({
         try {
           await run(entry, inputs);
         } catch (err) {
-          if (!terminal(entry.job)) fail(entry, { message: messageOf(err), tone: 'error', details: '' });
+          if (!terminal(entry.job)) {
+            await clearReadingRequest(entry);
+            fail(entry, { message: messageOf(err), tone: 'error', details: '' });
+          }
         } finally {
           active = null;
         }
@@ -239,7 +346,7 @@ export function createTutorialJobs({
     }
   }
 
-  function enqueueTutorial({ path, youtubeUrl, force = false } = {}) {
+  function enqueueTutorial({ path, youtubeUrl, force = false, startAt = 0 } = {}) {
     if (Boolean(path) === Boolean(youtubeUrl)) throw new Error('Choisis un fichier MP4 ou un lien YouTube.');
     if (path && !isMp4Name(path)) throw new Error('Seuls les fichiers .mp4 peuvent être analysés.');
     const youtubeId = youtubeUrl ? youtubeVideoId(youtubeUrl) : undefined;
@@ -248,7 +355,7 @@ export function createTutorialJobs({
       if (!terminal(job) && (path ? job.path === path : job.youtubeId === youtubeId)) return job.id;
     }
     const id = globalThis.crypto.randomUUID();
-    const entry = { controller: new AbortController(), force, job: { id, path, youtubeUrl, youtubeId } };
+    const entry = { controller: new AbortController(), force, startAt, job: { id, path, youtubeUrl, youtubeId } };
     jobs.set(id, entry);
     pending.push(entry);
     entry.prepared = Promise.resolve().then(() => prepare(entry)).catch((err) => {
@@ -259,11 +366,26 @@ export function createTutorialJobs({
     return id;
   }
 
+  function confirmTutorial(id, { region = null, startAt } = {}) {
+    const entry = jobs.get(id);
+    if (entry?.job.state !== 'choice') return false;
+    const { duration } = entry.job;
+    if (region && !(Number.isFinite(region.start) && Number.isFinite(region.end)
+      && region.start >= 0 && region.start < duration && region.end <= duration + 0.1 && region.end > region.start)) return false;
+    entry.selection = region ? { start: region.start, end: Math.min(region.end, duration) } : { start: 0, end: duration };
+    if (Number.isFinite(startAt)) entry.startAt = startAt;
+    pending.push(entry);
+    update(entry, { state: 'queued', step: 'En attente' });
+    void drain();
+    return true;
+  }
+
   function cancel(id) {
     const entry = jobs.get(id);
     if (!entry || terminal(entry.job) || entry.saving) return false;
     const message = 'Analyse annulée.';
     entry.controller.abort(new Error(message));
+    void entry.prepared.then(() => clearReadingRequest(entry));
     update(entry, { state: 'failed', cancelled: true, step: message, error: message, status: { message, tone: 'info', details: '' } });
     return true;
   }
@@ -273,14 +395,22 @@ export function createTutorialJobs({
     return () => subscribers.delete(callback);
   }
 
+  async function resumePendingTutorials() {
+    const memory = await getMemory(getApi());
+    const cards = await memory?.readIndex() || {};
+    for (const [path, { readingRequest }] of Object.entries(cards)) {
+      if (readingRequest?.revision === READING_REVISION) enqueueTutorial({ path });
+    }
+  }
+
   return {
-    enqueueTutorial, jobOf: (id) => jobs.get(id)?.job, subscribe, cancel,
+    enqueueTutorial, confirmTutorial, resumePendingTutorials, jobOf: (id) => jobs.get(id)?.job, subscribe, cancel,
     activeJob: () => active?.job,
     pendingJobForPath: (path) => [...jobs.values()].find(({ job }) => job.path === path && !terminal(job))?.job,
   };
 }
 
-export const { enqueueTutorial, jobOf, subscribe, cancel, activeJob, pendingJobForPath } = createTutorialJobs();
+export const { enqueueTutorial, confirmTutorial, resumePendingTutorials, jobOf, subscribe, cancel, activeJob, pendingJobForPath } = createTutorialJobs();
 
 /** Recherche locale seule, y compris la migration, pour rattacher une vidéo déjà lue. */
 export async function findAnalyzedTutorial(path) {
@@ -289,7 +419,10 @@ export async function findAnalyzedTutorial(path) {
   if (!memory) return null;
   const media = await identifyPath(api, memory, path);
   const saved = await loadReading(api, memory, media);
-  return saved ? { key: media.key, title: media.title, path, keyboard: resultFromMemory(saved).keyboard } : null;
+  return saved ? {
+    key: media.key, title: media.title, path, keyboard: resultFromMemory(saved).keyboard,
+    ...(saved.analysis.coverage ? { step: coverageText(saved.analysis.coverage, media.duration || saved.duration) } : {}),
+  } : null;
 }
 
 /** Catalogue des relevés encore valides, du plus récent au plus ancien. */

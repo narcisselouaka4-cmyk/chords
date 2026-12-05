@@ -9,8 +9,8 @@
       (function () {
         const isDev = location.protocol === 'http:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
         const csp = isDev
-          ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:* https://api.groq.com https://openrouter.ai https://generativelanguage.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob:;"
-          : "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.groq.com https://openrouter.ai https://generativelanguage.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob:;";
+          ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:* https://api.groq.com https://openrouter.ai https://generativelanguage.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob: pjc-tutorial:;"
+          : "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.groq.com https://openrouter.ai https://generativelanguage.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob: pjc-tutorial:;";
         document.getElementById('csp-meta').setAttribute('content', csp);
       })();
     </script>
@@ -1049,8 +1049,9 @@
                 <p class="pedago-reading-step" id="pedagogie-reading-step" aria-live="polite"></p>
                 <p class="pedago-reading-elapsed" id="pedagogie-reading-elapsed"></p>
                 <p class="pedago-reading-hint" id="pedagogie-reading-hint"></p>
-                <div class="pedago-reading-actions">
+                <div class="pedago-reading-actions" id="pedagogie-reading-actions">
                   <button class="tr-button tr-primary" type="button" id="pedagogie-reading-retry" hidden>Relancer l'analyse</button>
+                  <button class="tr-button" type="button" id="pedagogie-stop-analysis" hidden>Annuler</button>
                 </div>
               </div>
             </div>
@@ -1084,6 +1085,12 @@
                      (components/passage-timeline.js). Les « Accords relevés » sont retirés (il ne s'en
                      servait pas). -->
                 <div class="pedago-passage" id="pedagogie-passage" hidden>
+                  <div class="pedago-reading-actions" id="pedagogie-analysis-choice" hidden>
+                    <span id="pedagogie-analysis-estimate" role="status"></span>
+                    <button class="tr-button tr-primary" type="button" id="pedagogie-analyze-all">Tout analyser</button>
+                    <button class="tr-button" type="button" id="pedagogie-analyze-region">Choisir une partie</button>
+                    <p id="pedagogie-analysis-region-hint" hidden>Glisse sur la barre pour tracer le passage à analyser.</p>
+                  </div>
                   <div class="pedago-timeline-tip" id="pedagogie-timeline-tip" hidden>
                     <span>Glisse sur la barre pour choisir un passage : le Copilote regardera ce que le pianiste y joue, pour te l'expliquer ou te le rejouer.</span>
                     <button type="button" class="pedago-timeline-tip-ok" id="pedagogie-timeline-tip-ok">Compris</button>
@@ -1091,6 +1098,9 @@
                   <div class="pedago-timeline-mount" id="pedagogie-timeline"></div>
                   <div class="pedago-passage-row">
                     <span class="pedago-region-chip" id="pedagogie-region-chip" aria-live="polite"></span>
+                    <div class="pedago-reading-actions" id="pedagogie-reading-inline" hidden>
+                      <span role="status"></span>
+                    </div>
 
                   </div>
                 </div>

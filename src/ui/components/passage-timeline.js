@@ -6,8 +6,7 @@
 // un peu comme dans Studio. L'utilisateur choisit son passage avec une petite animation pour que
 // ce soit évident ».
 //
-// Une barre NUE, de la durée de la vidéo (16/10/2026 : plus de bandes dessinées dedans — ni étapes,
-// ni chapitres, ni accords relevés ; Narcisse les a fait retirer avec le guide du tuto) :
+// Une barre de la durée de la vidéo, avec des repères de chapitre lorsque disponibles :
 //   - glisser sur la barre trace une RÉGION, comme dans le Studio ; ses poignées la règlent, on
 //     la déplace en la tirant ;
 //   - un simple clic place la vidéo ; la tête de lecture avance avec elle ;
@@ -64,12 +63,14 @@ export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, 
   region.append(regionLabel, handleStart, handleEnd);
   track.append(follow, region, ghost, playhead);
   const scale = node('div', 'passage-timeline-scale', { 'aria-hidden': 'true' });
+  const chapters = node('div', 'passage-timeline-chapters', { role: 'group', 'aria-label': 'Chapitres du tutoriel' });
+  chapters.hidden = true;
   const scaleStart = node('span', '', { text: '0:00' });
   const scaleEnd = node('span', '', { text: '0:00' });
   scale.append(scaleStart, scaleEnd);
-  root.append(track, scale);
+  root.append(track, chapters, scale);
 
-  const state = { duration: 0, now: 0, range: null };
+  const state = { duration: 0, now: 0, range: null, chapters: [] };
   const pct = (t) => (state.duration > 0 ? Math.max(0, Math.min(100, (t / state.duration) * 100)) : 0);
   const timeAt = (clientX) => {
     const r = track.getBoundingClientRect();
@@ -205,9 +206,21 @@ export function createPassageTimeline({ onSeek = () => {}, onRegion = () => {}, 
    * @param {{duration?: number, now?: number, range?: {start: number, end: number}|null}} next
    */
   function update(next = {}) {
-    if (Number.isFinite(next.duration) && next.duration !== state.duration) {
+    const durationChanged = Number.isFinite(next.duration) && next.duration !== state.duration;
+    if (durationChanged) {
       state.duration = next.duration;
       scaleEnd.textContent = clock(next.duration);
+    }
+    if (durationChanged || ('chapters' in next && next.chapters !== state.chapters)) {
+      state.chapters = next.chapters ?? state.chapters;
+      chapters.hidden = !state.chapters.length;
+      chapters.replaceChildren(...state.chapters.map(({ start, title }) => {
+        const label = `${clock(start)} · ${title}`;
+        const mark = node('button', 'passage-timeline-chapter', { type: 'button', title: label, 'aria-label': label });
+        mark.style.left = `${pct(start)}%`;
+        mark.onclick = () => onSeek(start);
+        return mark;
+      }));
     }
     if ('range' in next && !drag) state.range = next.range ? { ...next.range } : null;
     if (Number.isFinite(next.now)) state.now = next.now;

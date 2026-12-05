@@ -4,6 +4,7 @@ import { readSpokenTheory, announcedProgression, keyText } from './spoken-theory
 import { parseKey, progressionFromDegrees } from './tutorial-transfer.js';
 import { parseChordName } from './note-roles.js';
 import { parseTutorialRequest } from './tutorial-questions.js';
+import { mentionedTutorialTimes } from './tutorial-clock.js';
 
 const clean = (s) => String(s || '').replace(/[‐‑‒–—−]/g, '-').replace(/’/g, "'");
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -121,8 +122,8 @@ export function tutorialPlayback(message, context, { messages = [], replay = fal
   if (named && !evidence) return { example: null, error: `Je ne retrouve pas un ${named[1]} complet et vérifiable dans ce relevé. Je ne le remplace pas par une progression ou un lick généré.` };
   const occurrence = evidenceOccurrence(evidence, context.moment);
   let window = (named || bareDemo || accompany) && evidence ? occurrence : context.moment;
-  const timeSource = /\b\d{1,2}:\d{2}\b/.test(text) ? text : replay && !context.moment?.chosen ? previousQuestion : null;
-  const times = [...String(timeSource || '').matchAll(/\b(\d{1,2}):([0-5]\d)\b/g)].map((m) => Number(m[1]) * 60 + Number(m[2]));
+  const namedTimes = mentionedTutorialTimes(text);
+  const times = namedTimes.length || !replay || context.moment?.chosen ? namedTimes : mentionedTutorialTimes(previousQuestion);
   const at = ask?.at ?? times[0];
   if (Number.isFinite(at)) {
     if (context.moment?.chosen && (at < context.moment.start || at >= context.moment.end)) return { example: null, error: 'Le moment demandé est en dehors de la région sélectionnée. Modifie la région pour écouter ce passage.' };

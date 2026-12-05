@@ -254,6 +254,12 @@
 #practice-view-pedagogie .pedago-reading-hint { margin: 10px 0 0; color: var(--tr-secondary); font-size: 12px; line-height: 1.6; }
 #practice-view-pedagogie .pedago-reading-actions { display: flex; gap: 10px; margin-top: 6px; }
 #practice-view-pedagogie .pedago-reading-actions:not(:has(> :not([hidden]))) { display: none; }
+#practice-view-pedagogie #pedagogie-analysis-choice[hidden],
+#practice-view-pedagogie #pedagogie-reading-inline[hidden],
+#practice-view-pedagogie .copilot-tutorial-choice,
+#practice-view-pedagogie .copilot-attachment-status.is-coverage { display: none; }
+#practice-view-pedagogie #pedagogie-analysis-choice { flex-wrap: wrap; align-items: center; }
+#pedagogie-analysis-region-hint { flex-basis: 100%; }
 
 /* Le message de l'accueil (import : lecture, copie, trop long). */
 #practice-view-pedagogie .pedago-home-notice {
