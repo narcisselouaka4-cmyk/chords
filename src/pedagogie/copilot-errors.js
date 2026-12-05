@@ -21,7 +21,10 @@ function waitPhrase(seconds) {
  * @returns {string}
  */
 export function copilotErrorText(error, details = {}) {
-  const base = errorSentence(error, details);
+  // [Claude] — 2026-12-05 — Le message exact du fournisseur, entre guillemets, après notre phrase.
+  const said = typeof details?.providerMessage === 'string' && details.providerMessage.trim()
+    ? ` Message du fournisseur : « ${details.providerMessage.trim()} »` : '';
+  const base = errorSentence(error, details) + said;
   // [Claude] — 2026-11-12 — La même demande a déjà échoué : on le dit, et on propose une autre voie
   // au lieu de laisser relancer à l'identique.
   const attempts = Number(details?.attempts) || 0;

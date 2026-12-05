@@ -112,6 +112,25 @@ export function repairRejectedParameter(body, bodyText) {
 }
 
 /**
+ * [Claude] — 2026-12-05 — La phrase du fournisseur, montrée telle quelle au pianiste (Narcisse : une
+ * erreur 402 d'OpenRouter restait vague). Courte, sans adresse ni rien qui ressemble à une clé.
+ * @returns {string|null}
+ */
+export function providerMessage(bodyText = '') {
+  const { error } = parseBody(bodyText);
+  const raw = String(error?.metadata?.raw || error?.message || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return null;
+  const clean = raw.replace(/https?:\/\/\S+/g, '').replace(/\b(?:sk|gsk|or|key)[-_][A-Za-z0-9_-]{8,}/gi, '…').trim();
+  return clean.length > 200 ? `${clean.slice(0, 199)}…` : clean;
+}
+
+/** OpenRouter : « You requested up to 4000 tokens, but can only afford 812 ». Null sinon. */
+export function affordableTokens(bodyText = '') {
+  const match = /can only afford (\d+)/i.exec(String(bodyText || ''));
+  return match ? Number(match[1]) : null;
+}
+
+/**
  * Range un refus HTTP dans une catégorie.
  * @param {{status: number, bodyText?: string, retryAfter?: string|number|null}} failure
  * @returns {{code: string, userAction: string, waitSeconds: number|null, parameter: string|null}}

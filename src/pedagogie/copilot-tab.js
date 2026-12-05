@@ -39,7 +39,7 @@ import { attachmentCard } from './attachment-card.js';
 import { sendCopilotMessage, extractTextToolCalls, wantsToHear, cancelCopilotRequest } from './copilot-client.js';
 import { copilotErrorText } from './copilot-errors.js';
 import { undoAutoMemory, memoryNoticeText } from './auto-memory.js';
-import { hasAIKey } from '../ai/openai-config.js';
+import { activateFreeModel, freeModelFallback, hasAIKey } from '../ai/openai-config.js';
 import { liveTake } from '../recorder/live-take.js';
 import { reviewTake } from '../recorder/take-review.js';
 import { readCopilotContext, resolveAttachmentContext } from './copilot-context.js';
@@ -1626,6 +1626,21 @@ function renderOneMessage(msg, { last = false } = {}) {
     if (tools) content.appendChild(tools);
   }
   if (notes) content.appendChild(renderNotesDetails(notes));
+  if (msg.isError && msg.freeFallback && msg === messages[messages.length - 1]) {
+    const free = msg.freeFallback;
+    const button = el('button', { type: 'button', className: 'tr-button copilot-free-fallback', text: `Passer sur ${free.label} (${free.model}, gratuit) et renvoyer` });
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await activateFreeModel(free);
+        await regenerateLastAnswer();
+      } catch (err) {
+        console.warn('[Copilot] Modèle gratuit non activé :', err);
+        button.disabled = false;
+      }
+    });
+    content.appendChild(button);
+  }
 
   // [Claude] — 2026-09-24 — L'exemple à écouter vient APRÈS l'explication
   // (Narcisse : « il va directement me le jouer au lieu d'expliquer d'abord »).
@@ -2456,7 +2471,9 @@ async function runCopilotTurn(text, { review = false, take = null, revisedEntry 
       // Demande d'écoute (« joue-moi… ») : l'exemple démarre une fois la réponse affichée.
       if (res.autoplay && res.toolResult?.example) autoplayMessage = reply;
     } else {
-      turnMessages.push({ role: 'assistant', content: copilotErrorText(res.error, { ...(res.details || {}), hasTake: Boolean(entry.lastTake?.events?.length) }), isError: true, errorCode: String(res.error || ''), timestamp: new Date().toISOString() });
+      // [Claude] — 2026-12-05 — Crédit refusé : un modèle gratuit déjà configuré est proposé d'un clic.
+      const freeFallback = res.error === 'AI_API_ERROR_402' ? freeModelFallback() : null;
+      turnMessages.push({ role: 'assistant', content: copilotErrorText(res.error, { ...(res.details || {}), hasTake: Boolean(entry.lastTake?.events?.length) }), isError: true, errorCode: String(res.error || ''), ...(freeFallback ? { freeFallback } : {}), timestamp: new Date().toISOString() });
     }
   } catch (err) {
     console.warn('[Copilot] Tour interrompu :', err);

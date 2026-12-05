@@ -30,6 +30,7 @@ import {isExplanationQuestion,explicitPlaybackRequest,proposalExplanationAnswer}
 import { getAIConfig, callChatCompletions } from '../ai/openai-config.js';
 import { COMPACT_COPILOT_SYSTEM_PROMPT, compactMovementsReference } from './copilot-compact-prompt.js';
 import { fitGroqRequest, groqBudgetRetry } from '../ai/groq-token-budget.js';
+import { affordableTokens, providerMessage } from '../ai/provider-errors.js';
 import { classifyProviderFailure, embeddedProviderError, classifyTransportError, repairRejectedParameter } from '../ai/provider-errors.js';
 import { composeConversationRecall, pendingOperation, isResumeRequest, numberedChoice, CONSULT_CONVERSATION_TOOL, runConsultConversation } from './conversation-recall.js';
 import { REMEMBER_TOOL, REMEMBER_GUIDANCE, proposeAutoMemory, saveAutoMemory } from './auto-memory.js';
@@ -2080,7 +2081,7 @@ const HARMONIZE_MY_PLAYING_TOOL = {
 // passait pour une clé refusée, et une saturation de l'hébergeur pour un quota personnel.
 function completionAPIError(status, text, retryAfter = null) {
   const failure = classifyProviderFailure({ status, bodyText: text, retryAfter });
-  return { ok: false, error: failure.code, status, responseText: text, details: { waitSeconds: failure.waitSeconds, parameter: failure.parameter, userAction: failure.userAction } };
+  return { ok: false, error: failure.code, status, responseText: text, details: { waitSeconds: failure.waitSeconds, parameter: failure.parameter, userAction: failure.userAction, providerMessage: providerMessage(text) } };
 }
 
 // [Claude] — 2026-11-11 — Le tour en cours peut être arrêté par le pianiste. Un seul tour à la
@@ -2132,7 +2133,11 @@ async function callChatCompletionOnce(config, body) {
       // soit la réserve de sortie ajustée (refus TPM chiffré de Groq), soit la requête sans le
       // paramètre que le fournisseur dit refuser (« temperature », « max_tokens »…). Avant, un
       // paramètre refusé passait pour une incompatibilité des outils et coûtait deux envois inutiles.
-      const adjusted = groqBudgetRetry(config.baseUrl, body, response.status, text)
+      // [Claude] — 2026-12-05 — OpenRouter (402) : « can only afford N » tokens de réponse. Une reprise avec
+      // une réponse plus courte passe souvent ; en dessous de 400 tokens, la réponse serait inutilisable.
+      const afford = response.status === 402 ? affordableTokens(text) : null;
+      const shorter = afford && afford >= 400 ? { ...body, max_tokens: afford - 50 } : null;
+      const adjusted = shorter || groqBudgetRetry(config.baseUrl, body, response.status, text)
         || (response.status === 400 ? repairRejectedParameter(body, text) : null);
       if (adjusted) {
         response = await send(adjusted);

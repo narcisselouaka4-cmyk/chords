@@ -495,3 +495,31 @@ export function deleteSavedKey(id) {
   const list = getKeysListRaw().filter((k) => k.id !== id);
   setKeysListRaw(list);
 }
+
+/**
+ * [Claude] — 2026-12-05 — Un modèle gratuit parmi les clés déjà enregistrées, autre que celui en
+ * cours : Groq d'abord (gratuit avec sa clé), sinon le modèle « :free » d'OpenRouter. Null s'il
+ * n'y en a pas. Rien n'est activé ici.
+ * @returns {{id: string, label: string, model: string}|null}
+ */
+export function freeModelFallback() {
+  const active = getAIConfig();
+  const keys = listSavedKeys();
+  const groq = keys.find((k) => /groq\.com/i.test(k.baseUrl || ''));
+  if (groq) {
+    const model = groq.models.find((m) => /gpt-oss-120b/.test(m)) || groq.models[0];
+    if (model && !(active.baseUrl === groq.baseUrl && active.model === model)) return { id: groq.id, label: groq.label || 'Groq', model };
+  }
+  const router = keys.find((k) => /openrouter\.ai/i.test(k.baseUrl || ''));
+  if (router) {
+    const model = router.models.find((m) => /:free$/.test(m)) || 'openai/gpt-oss-120b:free';
+    if (!(active.baseUrl === router.baseUrl && active.model === model)) return { id: router.id, label: router.label || 'OpenRouter', model };
+  }
+  return null;
+}
+
+/** Active le modèle gratuit proposé (l'ajoute à la clé s'il n'y figurait pas). */
+export async function activateFreeModel({ id, model }) {
+  addModelToSavedKey(id, model);
+  return activateSavedKeyModel(id, model);
+}

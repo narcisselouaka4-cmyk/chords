@@ -145,6 +145,19 @@ const failedTurn = await ask();
 check('La clé n\'apparaît dans aucun résultat d\'erreur', !JSON.stringify(failedTurn).includes('cle-de-test-locale'));
 check('Le modèle demandé est celui des réglages (aucun changement silencieux)', mock.requests.every((r) => r.body.model === 'mock-model'));
 
+// [Claude] — 2026-12-05 — 402 d'OpenRouter : la phrase du fournisseur montrée, et une reprise plus courte quand il chiffre ce qu'il accepte.
+mock.reset();
+mock.enqueue({ status: 402, body: { error: { message: 'This request requires more credits, or fewer max_tokens. You requested up to 4096 tokens, but can only afford 812. To increase, visit https://openrouter.ai/settings/credits', code: 402 } } }, { text: 'Réponse plus courte.' });
+const afford = await ask();
+check('402 « can only afford 812 » → reprise avec 762 tokens de réponse, réussie',
+  afford.ok && mock.requests.length === 2 && mock.requests[1].body.max_tokens === 762, JSON.stringify({ ok: afford.ok, n: mock.requests.length, max: mock.requests[1]?.body?.max_tokens }));
+mock.reset();
+mock.enqueue('credit402');
+const broke = await ask();
+const brokeText = copilotErrorText(broke.error, broke.details);
+check('402 sans chiffre → message du fournisseur entre guillemets, sans adresse',
+  broke.error === 'AI_API_ERROR_402' && /Message du fournisseur : « Insufficient credits\. Add credits to continue\. »/.test(brokeText) && mock.requests.length === 1, brokeText);
+
 await mock.close();
 console.log(`\n=== Résultat : ${passed}/${passed + failed} tests passés ===`);
 process.exit(failed === 0 ? 0 : 1);
