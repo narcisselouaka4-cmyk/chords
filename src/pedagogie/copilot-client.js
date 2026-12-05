@@ -77,6 +77,8 @@ import { structureLines, structureMomentLines } from './song-structure.js';
 import { lineMoves, movesLines } from './melodic-moves.js';
 import { teacherVoicingLines } from './teacher-voicings.js';
 import { decodedLines } from './tutorial-decoder.js';
+import { detectTechniques, techniqueLines } from './tutorial-techniques.js';
+import { parseChordName } from './note-roles.js';
 import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITIONS } from './copilot-scale.js';
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
@@ -1599,6 +1601,10 @@ function formatContext(context, options = {}) {
     // de les simplifier » : le nom de l'idée (gamme d'une ligne, type de voicing et sa recette), pas les notes.
     if (context?.moment && context?.noteEvents?.length) {
       lines.push(...decodedLines({ notes: context.noteEvents, chords: context.chords, start: context.moment.start, end: context.moment.end }));
+      // Techniques du pianiste (upper structure, enclosure…) : rien quand les notes viennent du son seul.
+      const fromSound = /^lu au son/.test(context.sourceLabel || '');
+      const keyPc = parseChordName(String(context.key || '').replace(/\s.*$/, ''))?.rootPc ?? null;
+      lines.push(...techniqueLines(detectTechniques({ notes: context.noteEvents, chords: context.chords, start: context.moment.start, end: context.moment.end, keyPc, fromSound }), { fromSound }));
     }
     if (context?.moment && context?.noteEvents?.length && !options.focusedTutorial) {
       lines.push(...movesLines(lineMoves({ notes: context.noteEvents, chords: context.chords, structure: context.structure, start: context.moment.start, end: context.moment.end })));

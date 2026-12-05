@@ -66,6 +66,7 @@ import { dockCopilot, undockCopilot } from '../pedagogie/copilot-dock.js';
 import { momentContext, passageWindow, clock } from '../pedagogie/tutorial-moment.js';
 import { FOLLOW_SECONDS, MAX_PASSAGE_SECONDS, setRangeBound } from '../pedagogie/passage-range.js';
 import { createPassageTimeline } from './components/passage-timeline.js';
+import { detectTechniques } from '../pedagogie/tutorial-techniques.js';
 import { DEFAULT_SHARE, shareAt, isWide, toggledShare, shareForKey, storedShare, clampShare } from '../pedagogie/copilot-width.js';
 import { cardDuration } from '../pedagogie/tutorial-memory.js';
 import { activeJob, cancel, confirmTutorial, enqueueTutorial, getTutorialMemory, pendingJobForPath, resumePendingTutorials, subscribe } from '../pedagogie/tutorial-jobs.js';
@@ -101,6 +102,18 @@ let readingTicker = null;
 /** Le tuto ouvert fait l'objet d'un travail en cours ou en attente. */
 const isReadingHere = () => Boolean(selectedPath && pendingJobForPath(selectedPath));
 let analysis = null;
+// [Claude] — 2026-12-05 — Techniques repérées dans le relevé en cours (calculées une fois par relevé).
+let techniquesOf = null;
+let techniqueMarks = [];
+function currentTechniques() {
+  if (!analysis) return [];
+  if (techniquesOf !== analysis) {
+    techniquesOf = analysis;
+    const chords = (analysis.segments || []).filter((seg) => seg.chord?.resolved).map((seg) => ({ start: seg.start, end: seg.end, label: seg.chord.label }));
+    techniqueMarks = detectTechniques({ notes: analysis.noteEvents || [], chords, fromSound: !['video', 'v2n'].includes(analysis.source) });
+  }
+  return techniqueMarks;
+}
 let comparison = null;
 // Passages parlés rapprochés des accords (voir transcription.js) : jamais affichés,
 // ils servent d'indice au Copilote.
@@ -1073,6 +1086,7 @@ function renderPassageBar() {
     editable: manual || (ready && !awaitingChoice),
     savedRanges: manual ? manualRanges : [],
     chapters, choosing: pickingChapters, selected: chosenChapters, fills, analysisBusy: Boolean(job), activeChapters,
+    techniques: ready && !awaitingChoice ? currentTechniques() : [],
   });
   if (els.timelineTip) els.timelineTip.hidden = !ready || awaitingChoice || timelineTipSeen();
   const chipKey = !ready || awaitingChoice ? 'choice' : passage ? `${passage.start}|${passage.end}` : 'suit';
