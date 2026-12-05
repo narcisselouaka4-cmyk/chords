@@ -627,6 +627,10 @@ function handleNoteOff(note, virtual = false, audible = true, releaseSound = rel
     noteGrouper?.noteOff(transposed, { sustained: true });
     if (hasLiveMidiSubscribers()) publishLiveNoteOff(note, 0);
     if (dropGraceNotes()) scheduleRefreshChord();
+    // [Claude] — 2026-12-05 — Rejeu d'un exemple : la touche s'éteint quand le doigt se lève, la pédale ne fait que
+    // prolonger le son. Narcisse : le clavier lumineux des tutos (MIDI du pianiste) n'affiche pas la pédale ; avec la
+    // touche allumée jusqu'à la remontée de pédale, le rejeu montrait « bien plus de notes que la vidéo ».
+    if (state.isPlayback) { unlightKey(transposed); state.playbackNotes.delete(transposed); }
     return;
   }
   state.activeNotes.delete(transposed);
