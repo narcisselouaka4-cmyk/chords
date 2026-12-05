@@ -120,7 +120,14 @@ def transcribe(wav_path, model_size, language):
 
     try:
         log(f"chargement du modèle {model_size} ({DEVICE}/{COMPUTE_TYPE})")
-        model = WhisperModel(model_size, device=DEVICE, compute_type=COMPUTE_TYPE)
+        # [Claude] — 2026-12-05 — Modèle déjà téléchargé : chargé sans passer par le réseau. La
+        # vérification en ligne de Hugging Face restait bloquée chez Narcisse (plus de 5 min contre
+        # 2,7 s hors ligne) : 18 min sur « Écoute de ce que dit le pianiste » pour une vidéo de 60 s.
+        try:
+            model = WhisperModel(model_size, device=DEVICE, compute_type=COMPUTE_TYPE, local_files_only=True)
+        except Exception:
+            log("modèle absent du cache : téléchargement")
+            model = WhisperModel(model_size, device=DEVICE, compute_type=COMPUTE_TYPE)
 
         log(f"transcription de {os.path.basename(wav_path)}")
         segment_iter, info = model.transcribe(
