@@ -289,6 +289,15 @@ La boucle `requestAnimationFrame` qui modifiait `video.playbackRate` causait un 
   double-clic sur une étape). Plus de listes Début / Fin ni de frise « Accords relevés ». Le panneau
   de droite a deux onglets : **Guide** (`ui/pedagogie-guide.js`) et **Copilote**.
 
+- *(05/12/2026)* **Tutos longs (jusqu'à 2 h)** : au-delà de 10 min, durée annoncée et choix « Tout analyser » /
+  chapitres cochés (bande de cases sous la barre du tuto, `passage-timeline`) / plages manuelles (sans chapitres).
+  Analyse par morceaux de 5 min avec 3 s de recouvrement (`tutorial-chunks.js`), d'abord le passage regardé ; chaque
+  morceau gardé aussitôt ; reprise au premier morceau manquant ; Python en `nice -n 10`, une analyse lourde à la fois.
+  Chapitres YouTube (`--write-info-json`) ou déduits (`tutorial-chapters.js`). Le Copilote reçoit le plan et les extraits
+  utiles à la question, jamais tout. Les longs MP4 sont lus par plages d'octets via `pjc-tutorial://video/<uuid>`.
+- *(05/12/2026)* Parole : langue détectée par Whisper (repli français sous 0,60), modèle chargé hors ligne s'il est en
+  cache (la vérification Hugging Face bloquait l'analyse 18 min).
+
 ### Stems
 - Demucs `htdemucs_6s` produit 6 stems ; la guitare est fusionnée dans `other` pour l'UI.
 - Si Demucs n'est pas installé, on génère des stems simulés (bips) pour ne pas bloquer le workflow.
