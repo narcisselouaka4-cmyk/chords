@@ -29,7 +29,7 @@ function check(name, condition, detail = '') {
 // Frontières de mot écrites à la main : en JavaScript, \b ne voit pas un « é » comme une lettre.
 const word = (list) => new RegExp(`(?:^|[^\\p{L}])(?:${list})(?![\\p{L}])`, 'iu');
 const JUDGING = word('erreurs?|faux|fausses?|fautes?|fautifs?|fautives?|ne va pas|ne vont pas|à revoir|trompée?s?|mauvaise?s?|ratée?s?');
-const ACTION = word('essaie|essayez|ajoute|ajoutez|relève|écarte|déplace|fais|glisse|donne|allège|rejoue|réécoute|garde|pars|laisse|empile|resserre|mettez|remplacez');
+const ACTION = word('essaie|essayez|ajoute|ajoutez|relève|écarte|déplace|fais|glisse|donne|allège|rejoue|joue|jouez|réécoute|garde|pars|laisse|empile|resserre|mettez|remplacez');
 const judging = (texts) => texts.filter((t) => JUDGING.test(String(t || '')));
 
 // ── Passages joués ──
