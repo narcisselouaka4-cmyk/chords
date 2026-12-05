@@ -2934,3 +2934,8 @@
 .copilot-message-attachments { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 2px 0 8px; }
 .copilot-message-attachments .copilot-attachment { background: var(--tr-surface); }
 .copilot-message-attachments:last-child { margin-bottom: 0; }
+/* 05/12 (retour de Narcisse : « c'est mal fait ») : le titre touchait le bord et la croix le recouvrait. La carte garde
+   une vraie marge à droite ; la croix se pose sur le coin, en dehors du texte. */
+.copilot-attachment { padding: 7px 16px 7px 8px; }
+.copilot-attachment .copilot-attachment-remove { top: -10px; right: -10px; }
+.copilot-message-attachments .copilot-attachment { padding-right: 14px; }
