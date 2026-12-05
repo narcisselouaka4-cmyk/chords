@@ -4,7 +4,7 @@ import {PROPOSAL_POLICY} from './proposal-policy.js';
 import {PROPOSAL_DIVERSITY} from './proposal-diversity.js';
 import {harmonyBriefTurn} from './harmony-brief.js';
 import {TEACHING_GUIDANCE,LEVEL_GUIDANCE,LEVEL_GUIDANCE_COMPACT,readableTeachingText} from './teaching-language.js';
-import {personalStyleCapabilityAnswer} from './style-capabilities.js';
+import {personalStyleCapabilityAnswer,requestedPersonalStyle} from './style-capabilities.js';
 import {playingHarmonyFacts} from './playing-harmony-facts.js';
 import {sessionAdjustmentAnswer} from './session-adjustments.js';
 import {personalContext,samePlayingSource,restoreConversationPlaying} from './personal-source.js';
@@ -84,6 +84,7 @@ import { playingStyleAnswer } from './playing-style.js';
 import { personalVariantsAnswer } from './playing-variants.js';
 import { normalizeChatResponse, hasCompletionOutput, completionFailure } from './chat-response.js';
 import { takeExample } from './take-attachment.js';
+import { latestAttachment } from './conversation-attachments.js';
 
 // [Claude] — 2026-09-24 — Consignes refaites (Narcisse : « quand je lui demande de
 // m'expliquer un 2-5-1, il va directement me le jouer au lieu d'expliquer
@@ -135,7 +136,7 @@ Règles :
 21. Progression d'un tutoriel (« quelle est la progression ? », « la grille », « la structure », « la boucle », « les accords du morceau ») : réponds avec la STRUCTURE calculée par l'application (bloc « Structure du morceau »), jamais avec la liste des accords joués du début à la fin (la grille relevée n'est pas la progression). D'abord la boucle : combien d'accords, lesquels en degrés (« 1 – 6 – 4 – 5 ») puis en accords dans la tonalité, la durée d'un tour ; ses parties s'il y en a plusieurs (A, B), l'introduction et la fin. Ensuite seulement, en une ligne chacun : les accords de passage (avant quel accord de la boucle, ce qu'ils font) et les remplacements (quel accord de la boucle est remplacé, par quoi, où). Une boucle « probable », ou un remplacement vu une seule fois, peut venir d'une erreur de lecture : dis-le simplement. Sans boucle trouvée, dis-le, et donne les accords principaux dans l'ordre. Pour expliquer un passage, situe-le dans la structure (« Dans la structure ») : quel tour, quel accord de la boucle ; distingue ce qui porte la structure (les accords de la boucle), ce qui y mène (un accord de passage, décrit par rapport à l'accord qui le suit) et ce qui en remplace un. Pour ses lignes (bloc « Lignes du pianiste ici »), dis de même si c'est un lick (une ligne sur un accord, pour le colorer : le rôle de ses notes), une approche (un mouvement qui mène à l'accord suivant : sur quelle note il arrive) ou une ligne qui joue à la place d'un accord de la boucle.
 
 Avis sur une session ou une prise personnelle (« Qu'en penses-tu ? ») : les données MIDI indiquent des notes, des durées et des appuis ; elles ne prouvent ni une intention, ni une maîtrise, ni la beauté du son. La séparation des mains et la mélodie sont estimées. Un accord reconnu reste une interprétation. Une forte dissonance ou un rythme libre ne prouvent pas que le pianiste joue au hasard. S'il dit explorer ou jouer n'importe quoi, accepte-le sans inventer un bilan ni son niveau. Si son intention ou l'harmonie est incertaine, pose une seule question simple sur ce qu'il souhaite essayer. Ne transforme pas un arpège en défaut de simultanéité et ne demande pas de plaquer des accords sans objectif explicite. Ne corrige pas une note seulement parce qu'elle est dissonante. Pour une demande précise, une observation vérifiable puis un geste et l'effet recherché ; sinon dis ce qui manque. Les observations calculées sont des hypothèses à vérifier, pas une liste de conseils à recopier. Une démonstration de changement du jeu personnel exige une modification vérifiée de ses événements : si cet outil manque pour le conseil envisagé, dis-le et ne substitue jamais une progression ou un voicing générique. Aucun doigté inventé.
-Son jeu, rejoué ou lu (session MIDI confiée, passage joué) : sa mélodie est la voix du dessus que donne le portrait (bloc « Mélodie », et « dessus » de chaque accord) ; les notes de mélodie attaquées avec les accords en font partie. Quand le pianiste veut entendre ce qu'il a joué (« rejoue ma mélodie », « fais-moi réécouter ma main gauche à 0:30 », « rejoue ma session en Fa »), utilise play_my_playing (start et end en secondes d'après les moments m:ss,d du portrait ; part : tout, melodie, main_gauche ou main_droite ; transposeTo) : il rejoue ses notes exactes, pédale comprise. Ne recompose jamais son jeu avec play_progression, play_voicing, play_lick ou play_note. Si son jeu ne t'est pas confié, dis-lui comment te le confier : dans Sessions MIDI, « Analyser mon jeu avec le Copilot » ; ou, ici, « Qu'en penses-tu ? » (sous la case de conversation) : un clic, il joue, puis Stop ; il réécoute sa prise et appuie sur Envoyer.
+Son jeu, rejoué ou lu (session MIDI confiée, passage joué) : sa mélodie est la voix du dessus que donne le portrait (bloc « Mélodie », et « dessus » de chaque accord) ; les notes de mélodie attaquées avec les accords en font partie. Quand le pianiste veut entendre ce qu'il a joué (« rejoue ma mélodie », « fais-moi réécouter ma main gauche à 0:30 », « rejoue ma session en Fa »), utilise play_my_playing (start et end en secondes d'après les moments m:ss,d du portrait ; part : tout, melodie, main_gauche ou main_droite ; transposeTo) : il rejoue ses notes exactes, pédale comprise. Pour rejouer une session, une prise, un passage de tutoriel ou un exercice, même désigné par « le », « la » ou « les », utilise uniquement les notes de cette source et, si elles manquent, explique brièvement comment la joindre sans produire d'exemple générique.
 
 Melody chords (harmoniser une mélodie : « melody chords », « harmonise ma mélodie », « mets des accords sous Mi4 Ré4 Do4 ») : utilise play_melody_chords, avec la mélodie tapée (notes et octaves, « Mi4 Ré4 Do4:2 ») ou from « ma_session » / « mon_passage » (sa voix du dessus) ; bass « quintes » par défaut, « tierces » ou « libre » s'il le demande. Le principe à expliquer : chaque note de la mélodie est la note du dessus d'un accord ; la basse avance à part (cycle des quintes ou des tierces) ; la main droite comble sous la mélodie avec les notes de l'accord (3ce et 7e d'abord). L'application choisit les accords et les voicings et les écrit sous ta réponse : n'en invente pas d'autres ; explique le principe et ce qu'il faut écouter. Sans mélodie, demande-lui de la taper (notes et octaves).
 
@@ -349,7 +350,8 @@ export function exerciseExample(exercise, { chords = 'current', title = '', spee
           beats: demo.beats || Math.max(...events.map((e) => e.time)), chords: [], source: { kind: 'étude écrite' },
         };
       }
-    } catch (err) { console.warn('[CopilotClient] Étude non jouable, voicings de la carte à la place :', err?.message); }
+    } catch (err) { console.warn('[CopilotClient] Étude non jouable :', err?.message); }
+    return null;
   }
   const list = exercise?.chords || [];
   if (!list.length) return null;
@@ -395,17 +397,22 @@ function transpositionUnavailable(source, target) {
   return null;
 }
 
+const REPLAY_UNAVAILABLE = {
+  session: 'Je n’ai pas les notes de ta session. Joins-la avec « + » puis « Mon jeu », ou ouvre-la dans Sessions MIDI et clique sur « Analyser mon jeu avec le Copilot ».',
+  passage: "Je n’ai pas les notes de ta prise. Clique sur « Qu'en penses-tu ? », joue, clique sur Stop puis envoie la prise.",
+  tutorial: 'Je n’ai pas les notes de ce passage. Ouvre le tutoriel dans « Vue tuto » et sélectionne le passage à rejouer.',
+  exercise: 'Je n’ai pas les notes de cet exercice. Ouvre-le dans « Exercices » et confie-le au Copilote.',
+};
+const PERSONAL_REPLAY_UNAVAILABLE = `${REPLAY_UNAVAILABLE.session} Pour une prise, clique sur « Qu'en penses-tu ? », joue, puis clique sur Stop et envoie-la.`;
+
 export function myPlayingExample(playing, args = {}) {
   const wanted = args.source === 'session' || args.source === 'passage' ? args.source : null;
-  const source = wanted && playing?.[wanted]?.events?.length ? wanted
-    : playing?.passage?.events?.length ? 'passage'
-      : playing?.session?.events?.length ? 'session' : null;
-  if (!source) {
+  const source = wanted || (playing?.passage?.events?.length ? 'passage'
+      : playing?.session?.events?.length ? 'session' : null);
+  if (!playing?.[source]?.events?.length) {
     return {
       example: null,
-      note: wanted === 'passage' || !playing?.session
-        ? '_(Je n\'ai pas ton jeu sous la main : pour une session, ouvre-la dans Sessions MIDI et clique sur « Analyser mon jeu avec le Copilot » ; pour un passage, clique sur « Qu\'en penses-tu ? » sous la case de conversation, joue, puis clique sur Stop.)_'
-        : '_(Je n\'ai pas de passage joué dans cette conversation : clique sur « Qu\'en penses-tu ? » sous la case de conversation, joue, puis clique sur Stop.)_',
+      note: REPLAY_UNAVAILABLE[source] || PERSONAL_REPLAY_UNAVAILABLE,
     };
   }
   const data = playing[source];
@@ -425,6 +432,7 @@ export function myPlayingExample(playing, args = {}) {
     start, end, part: args.part, offset: source === 'session' ? data.offset || 0 : 0, semitones, title: args.title ? String(args.title) : '',
   });
   if (!example) {
+    if (whole) return { example: null, note: REPLAY_UNAVAILABLE[source] };
     const where = end != null ? `entre ${formatTime(start)} et ${formatTime(end)}` : `après ${formatTime(start)}`;
     return { example: null, note: `_(Je ne trouve rien de joué ${where}${args.part && args.part !== 'tout' ? ' pour cette partie' : ''} dans ${source === 'session' ? 'ta session' : 'ton passage'}.)_` };
   }
@@ -435,22 +443,23 @@ export function myPlayingExample(playing, args = {}) {
 // « Rejoue ma mélodie », « fais-moi réécouter ma main gauche », « peux-tu rejouer
 // ce que j'ai joué à 0:30 » : une demande d'écoute (pas « je joue ma mélodie
 // trop vite ? ») qui parle de SON jeu (message sans accents).
-const REPLAY_VERB = /\b(?:rejoue[sz]?|rejouer|reecoute[sz]?|reecouter|reentendre|joue[sz]?[- ]moi|ecoute[sz]?[- ]moi|fais[- ]moi (?:re)?(?:entendre|ecouter)|(?:je veux|je voudrais|j'aimerais) (?:re)?(?:entendre|ecouter)|(?:peux|pourrais|pourriez)[- ](?:tu|vous) (?:me )?(?:re)?(?:jouer|faire (?:re)?(?:entendre|ecouter)))\b|(?:^|[.!?,;:]\s*)joue[sz]?\b/;
+const REPLAY_VERB = /\b(?:rejoue[sz]?|rejouer|reprodui[st]?(?:re)?|reecoute[sz]?|reecouter|reentendre|joue[sz]?[- ]moi|ecoute[sz]?[- ]moi|fais(?:[- ](?:les?|la))?(?:[- ]moi)? (?:re)?(?:entendre|ecouter)|(?:je veux|je voudrais|j'aimerais) (?:re)?(?:entendre|ecouter)|(?:peux|pourrais|pourriez)[- ](?:tu|vous) (?:me )?(?:re)?(?:jouer|faire (?:re)?(?:entendre|ecouter)))\b|(?:^|[.!?,;:]\s*)joue[sz]?\b/;
 const MY_PLAYING = /\b(?:ma|mon|mes)\s+(?:session|prise|enregistrement|passage|jeu|melodie|main|mains|morceau|phrase|ligne|accords?|impro(?:visation)?|intro|version|voicings?|basse|dessus|top notes?)\b|\bce que (?:j'ai|j ai|je viens de|je viens d'|je jouais)\b/;
+const replayText = (message) => String(message || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/’/g, "'").toLowerCase();
 
 /**
  * Demande d'entendre son propre jeu, et ce qu'elle précise (partie, moments,
  * tonalité), pour le routage hors IA vers play_my_playing ; null sinon.
  * @param {string} message
- * @param {{session?: boolean}} [options] - session confiée : « rejoue 0:30 » suffit
+ * @param {{session?: boolean, contextual?: boolean}} [options] - source déjà résolue ou session confiée (« rejoue 0:30 »)
  * @returns {{part: string, start?: number, end?: number, transposeTo?: string}|null}
  */
-export function myPlayingRequest(message, { session = false } = {}) {
-  const text = String(message || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/’/g, "'").toLowerCase();
+export function myPlayingRequest(message, { session = false, contextual = false } = {}) {
+  const text = replayText(message);
   const times = [...text.matchAll(/\b(\d{1,2}):(\d{2})(?:,(\d))?\b/g)].map((m) => Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / 10 : 0));
   // Entendre une proposition à partir de son jeu demande une adaptation, pas un rejeu.
-  if (/\b(?:propositions?|variantes?|exemples?)\b|\bversion (?:enrichie|modifiee|amelioree)\b/.test(text)) return null;
-  const asks = (REPLAY_VERB.test(text) && MY_PLAYING.test(text))
+  if (/\b(?:propositions?|variantes?|exemples?)\b|\bversion (?:enrichie|modifiee|amelioree)\b/.test(text) || requestedPersonalStyle(message)) return null;
+  const asks = contextual || (REPLAY_VERB.test(text) && MY_PLAYING.test(text))
     || (session && REPLAY_VERB.test(text) && (/\b(?:la|cette) session\b/.test(text) || times.length > 0));
   if (!asks) return null;
   const part = /\b(?:melodie|voix du dessus|dessus|top notes?)\b/.test(text) ? 'melodie'
@@ -459,11 +468,79 @@ export function myPlayingRequest(message, { session = false } = {}) {
   const request = { part };
   if (times.length >= 2) Object.assign(request, { start: times[0], end: times[1] });
   else if (times.length === 1) Object.assign(request, { start: Math.max(0, times[0] - 0.3), end: times[0] + 10 });
-  if (/\b(?:transpos\w*|tonalite)\b/.test(text)) {
+  if (contextual || /\b(?:transpos\w*|tonalite)\b/.test(text)) {
     const key = extractKey(text);
     if (key) request.transposeTo = `${KEY_NAMES[key.rootPc]}${key.minor ? 'm' : ''}`;
   }
   return request;
+}
+
+const REPLAY_SUBJECTS = {
+  session: /\b(?:session|enregistrement)\b/,
+  passage: /\bprise\b/,
+  tutorial: /\b(?:tuto(?:riel)?|video|prof(?:esseur)?|youtube)\b|\bce qu'il (?:vient de |a )?(?:jou|montr)/,
+  exercise: /\bexercice\b/,
+};
+
+function replaySubject(text) {
+  const sources = Object.entries(REPLAY_SUBJECTS).filter(([, pattern]) => pattern.test(text));
+  if (sources.length === 1) return sources[0][0];
+  if (!sources.length && (MY_PLAYING.test(text) || /\b(?:ton|votre) jeu\b/.test(text))) return 'playing';
+  return null;
+}
+
+function sourceReplay(message, messages, context) {
+  const text = replayText(message);
+  if (!REPLAY_VERB.test(text) || (isExplanationQuestion(message) && !explicitPlaybackRequest(message))
+    || /\b(?:propositions?|variantes?|exemples?|version (?:enrichie|modifiee|amelioree)|d'une autre facon)\b/.test(text)
+    || wantsMelodyChords(message) || requestedPersonalStyle(message)
+    || /amelior|enrich|reharmoni|harmonis|modifi|corrig|plaqu|\baer|accompagnement sous|accompagne/.test(text)
+    || /\b(?:combine|enchaine|superpose|melange|assemble)(?:-moi)?\b/.test(text)) return null;
+
+  const attachments = [...(context?.sources || [])];
+  if (['session', 'tutorial', 'exercise'].includes(context?.type)) {
+    attachments.unshift({ kind: context.type, status: 'ready', ...context.sourceAttachment, context });
+  }
+  const kindOf = (item) => item.kind === 'youtube' ? 'tutorial' : item.kind === 'take' ? 'passage' : item.kind;
+  const latest = (subject) => latestAttachment(attachments, (item) => {
+    const kind = kindOf(item);
+    return subject ? kind === subject : Object.hasOwn(REPLAY_SUBJECTS, kind);
+  });
+  const pronoun = /\b(?:rejoue[sz]?|reproduis|reecoute[sz]?|joue[sz]?|fais)[- ](?:le|la|les)\b(?:[- ]moi\b|(?=\s*(?:[.!?]|$))|(?=\s+(?:au piano|en |plus |a \d|de \d|stp|s'il)))/.test(text)
+    || /\b(?:le|la|les) (?:rejouer|reproduire|reecouter)\b|\b(?:rejoue|reproduis|reecoute)(?:[- ]moi)? (?:ca|ce passage)\b/.test(text);
+  const identify = (words) => {
+    const named = attachments.find((item) => item.title && words.includes(replayText(item.title)));
+    return named && Object.hasOwn(REPLAY_SUBJECTS, kindOf(named)) ? kindOf(named) : replaySubject(words);
+  };
+  const explicit = /\b(?:un|une|des) (?:session|prise|enregistrement|tuto(?:riel)?|video|exercice)\b/.test(text) ? null : identify(text);
+  const history = messages.filter((m) => ['user', 'assistant'].includes(m.role) && !m.isTyping && !m.isError);
+  if (history.at(-1)?.role === 'user' && replayText(history.at(-1).content).trim() === text.trim()) history.pop();
+  const lastQuestion = history.findLastIndex((m) => m.role === 'user');
+  const exchange = history.slice(Math.max(0, lastQuestion));
+  // Le bouton d'écoute d'une proposition reprend la version déjà préparée.
+  if (!explicit && pronoun && exchange.at(-1)?.toolResult?.variants?.length) return null;
+  const fallback = pronoun ? latest() : null;
+  // La dernière question donne le sujet, même si sa réponse ne répète pas la source.
+  const discussed = pronoun ? exchange.map((m) => {
+    const example = m.toolResult?.example;
+    if (example?.source === 'session' || example?.source === 'passage') return example.source;
+    if (example?.kind === 'tutorial' || example?.kind === 'exercise') return example.kind;
+    return identify(replayText(m.content));
+  }).find(Boolean) : null;
+  const playing = context?.playing;
+  let subject = explicit || discussed || (fallback && kindOf(fallback));
+  if (!subject && myPlayingRequest(message, { session: Boolean(playing?.session) })) subject = 'playing';
+  if (subject === 'playing') subject = playing?.passage?.events?.length ? 'passage' : playing?.session?.events?.length ? 'session' : 'playing';
+  if (!subject) return null;
+  return { subject, context: latest(subject)?.context || null, previousQuestion: exchange.find((m) => m.role === 'user')?.content };
+}
+
+function replayAnswer(toolResult, content) {
+  return { ok: true, content, toolResult, suggestedActions: [], autoplay: Boolean(toolResult.example) };
+}
+
+function unavailableReplay(source, content = REPLAY_UNAVAILABLE[source]) {
+  return replayAnswer({ played: [], ignored: 0, suggestions: [], example: null, voicing: null }, content);
 }
 
 const BASS_WORDS = { quintes: 'en quintes', tierces: 'en tierces', libre: 'libre' };
@@ -964,7 +1041,7 @@ function chordRootPc(symbol) {
 
 // ── Pédagogie IA : reprendre ce que fait le prof ─────────────────────────────────
 
-const NO_TEACHER_NOTES = '_(Je n\'ai pas les notes exactes jouées par le pianiste dans cette vidéo : l\'application n\'a pas pu lire son clavier. Je peux te faire entendre un exemple équivalent de l\'application.)_';
+const NO_TEACHER_NOTES = '_(Je n\'ai pas les notes exactes jouées par le pianiste dans cette vidéo : l\'application n\'a pas pu lire son clavier. Ouvre la vidéo dans « Vue tuto » pour accéder à son relevé.)_';
 
 /**
  * [Claude] — 2026-10-03 — Pourquoi il n'y a pas de notes du prof à reprendre dans ce
@@ -984,7 +1061,7 @@ export function teacherNotesMissing(tutorial, start, end) {
   }
   if (!notes.length) {
     const why = tutorial?.notesUnavailable;
-    return why ? `_(Je n'ai pas les notes exactes jouées par le pianiste dans cette vidéo (${why}). Je peux te faire entendre un exemple équivalent de l'application.)_` : NO_TEACHER_NOTES;
+    return why ? `_(Je n'ai pas les notes exactes jouées par le pianiste dans cette vidéo (${why}). Ouvre la vidéo dans « Vue tuto » pour accéder à son relevé.)_` : NO_TEACHER_NOTES;
   }
   return `_(Aucune note du pianiste n'a été lue entre ${formatTime(start)} et ${formatTime(end)}.)_`;
 }
@@ -1558,7 +1635,7 @@ function formatContext(context, options = {}) {
   if (context?.sources?.length) {
     lines.push('', '## Pièces jointes de la conversation',
       'Distingue les faits de chaque source par son titre. '
-      + 'Les outils de jeu du tutoriel, de la session et de l’exercice visent uniquement le contexte principal.');
+      + 'Pour une relecture, identifie la source que le pianiste demande à entendre.');
     for (const source of context.sources) {
       lines.push(`### ${source.title} (${source.kind})`);
       if (source.status === 'processing') {
@@ -2255,11 +2332,31 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
         : { ...again, details: { ...(again.details || {}), attempts: (pending.attempts || 1) + 1, question: asked } };
     }
   }
-  context = personalContext(restoreConversationPlaying(context,messages));
+  const restored = restoreConversationPlaying(context, messages);
+  const savedTake = restored !== context ? restored?.playing?.passage : null;
+  // Les anciennes conversations gardaient une session sous forme de prise, avec
+  // l'offset déjà incorporé aux notes et remis à zéro dans la copie.
+  const savedSession = savedTake?.offset === 0 ? savedTake : null;
+  const session = restored?.playing?.session || (restored?.type === 'session' && restored.events?.length ? restored : savedSession);
+  const playing = session ? { ...restored.playing, session } : restored?.playing;
+  const replay = !review ? sourceReplay(message, messages, session ? { ...restored, playing } : restored) : null;
+  if (replay?.subject === 'playing') return unavailableReplay('playing', PERSONAL_REPLAY_UNAVAILABLE);
+  if (replay?.subject === 'session' || replay?.subject === 'passage') {
+    const args = { ...myPlayingRequest(message, { contextual: true }), source: replay.subject };
+    // Même lecteur que play_my_playing, sans demander au modèle de fabriquer un appel.
+    const { example, note } = myPlayingExample(playing, args);
+    if (!example) return unavailableReplay(replay.subject, note);
+    return replayAnswer({ played: [], ignored: 0, suggestions: [], example, voicing: null }, 'Voici ton jeu, rejoué à partir de ses notes MIDI.');
+  }
+  if (replay && !replay.context) return unavailableReplay(replay.subject);
+  if (replay?.subject === 'tutorial' || replay?.subject === 'exercise') {
+    // Le contexte du tour d'écoute suit la source demandée, même si d'autres cartes sont ouvertes.
+    context = { ...replay.context, playing, sources: restored.sources };
+  } else context = personalContext(restored);
   const memory=buildConversationMemory(messages,{take:context?.playing?.passage,conversationId});
   const command = await memoryCommandAnswer(message, { memory, messages });
   if (command) return command;
-  if(!skipHarmonyBrief&&!review){
+  if(!skipHarmonyBrief&&!review&&!replay){
     const guided=harmonyBriefTurn({message,messages,context});
     if(guided?.reply)return guided.reply;
     if(guided?.request){
@@ -2327,16 +2424,6 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     ...(profile?.auto.items.map((item) => item.text) || []),
   ].filter(Boolean);
   if(!explanation&&personalScope){
-  // Un rejeu exact ne nécessite ni réponse du modèle ni génération musicale.
-  const replay=myPlayingRequest(message,{session:Boolean(context?.playing?.session||context?.type==='session')});
-  // [Claude] — 2026-11-11 — « Joue-moi ma mélodie en melody chords » demande des accords, pas la
-  // relecture (le rejeu local, passé devant le 05/11, répondait à sa place).
-  if(replay&&!ownMelodyChords&&!/amélior|amelior|enrich|reharmoni|réharmoni|harmonis|modifi|corrig|plaqu|aér|aer|accompagnement sous|accompagne/i.test(message||'')){
-    if(/session/i.test(message||'')&&context?.playing?.session)replay.source='session';
-    const result=myPlayingExample(context?.playing,replay);
-    return {ok:true,content:result.example?'Voici ton jeu, rejoué à partir de ses notes MIDI.':result.note||'Je n’ai pas de jeu disponible dans ce contexte.',
-      toolResult:{played:[],ignored:0,suggestions:[],voicing:null,example:result.example},suggestedActions:[],autoplay:Boolean(result.example)};
-  }
   // Réécouter une correction réutilise ses événements, sans lancer une autre génération.
   if (/^\s*(?:réécouter|reecouter|écouter|ecouter) (?:cette|la) (?:correction|proposition)[.!?]?\s*$/i.test(message||'')) {
     const previous=[...(messages||[])].reverse().find(m=>m.role==='assistant'&&!m.isTyping&&m.toolResult?.example&&samePlayingSource(m.toolResult.originalTake,context?.playing?.passage))?.toolResult;
@@ -2401,7 +2488,9 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
       transferStatus: transfer.status, transferIntent: transfer.transferIntent,
     }, suggestedActions: transfer.alternatives?.length ? [{ label: 'Reprends ce qui est possible.', message: 'Reprends ce qui est possible.' }] : [], autoplay: Boolean(transfer.example && (wantsToHear(message) || followup?.allowPartial)) };
   }
-  const playback = !review ? continuation?.playback || tutorialPlayback(message, context, { messages }) : null;
+  const playback = !review ? continuation?.playback || tutorialPlayback(message, context, {
+    messages, replay: replay?.subject === 'tutorial', previousQuestion: replay?.previousQuestion,
+  }) : null;
   if (playback) {
     cancelPendingCopilotNotes();
     const unavailable = playback.error || (playback.transposeTo && transpositionUnavailable(playback.key, playback.transposeTo));
@@ -2411,9 +2500,20 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
       title: playback.evidence ? `Progression ${playback.evidence.degrees} relevée dans la vidéo` : 'Passage relevé dans la vidéo' };
     const toolResult = executeToolCalls([{ function: { name: 'play_tutorial_passage', arguments: JSON.stringify(args) } }], '', { tutorial: { ...context, key: playback.key } });
     if (toolResult.example) toolResult.example.source = { kind: 'passage vidéo', path: context.path, start: window.start, end: window.end, degrees: playback.evidence?.degrees || null, key: playback.key, transposeTo: playback.transposeTo || null };
-    const content = toolResult.example ? `${playback.correctedGeneratedExample ? 'L’exemple précédent était un lick généré, pas le passage de la vidéo. ' : ''}${playback.another ? 'Voici une autre occurrence du même mouvement' : 'Voici le passage relevé dans la vidéo'}, de ${formatTime(window.start)} à ${formatTime(window.end)}${playback.transposeTo ? `, transposé en ${playback.transposeTo}` : ''}, avec les notes disponibles des deux mains.${playback.evidence ? ` Le ${playback.evidence.degrees} désigne ici la progression des accords.` : ''}` : toolResult.content || 'Aucune note exploitable dans ce passage : je ne prépare pas de démonstration de remplacement.';
-    return { ok: true, content, toolResult, suggestedActions: [], autoplay: Boolean(toolResult.example) };
+    const content = toolResult.example ? `${playback.correctedGeneratedExample ? 'L’exemple précédent était un lick généré, pas le passage de la vidéo. ' : ''}${playback.another ? 'Voici une autre occurrence du même mouvement' : 'Voici le passage relevé dans la vidéo'}, de ${formatTime(window.start)} à ${formatTime(window.end)}${playback.transposeTo ? `, transposé en ${playback.transposeTo}` : ''}, avec les notes disponibles des deux mains.${playback.evidence ? ` Le ${playback.evidence.degrees} désigne ici la progression des accords.` : ''}` : toolResult.content || REPLAY_UNAVAILABLE.tutorial;
+    return replayAnswer(toolResult, content);
   }
+  if (replay?.subject === 'tutorial') return unavailableReplay('tutorial');
+  const replayExercise = replay?.subject === 'exercise';
+  if (replayExercise && !context.chords?.some((chord) => chord.lh?.length || chord.rh?.length) && !context.study?.chords?.length) return unavailableReplay('exercise');
+  const exerciseReplayAnswer = (calls) => {
+    const exact = calls?.find((call) => call?.function?.name === 'play_exercise');
+    let args;
+    try { args = JSON.parse(exact?.function?.arguments || '{}'); } catch { args = {}; }
+    const example = exerciseExample(context, { chords: 'all', ...args });
+    if (!example) return unavailableReplay('exercise');
+    return replayAnswer({ played: [], ignored: 0, suggestions: [], example, voicing: null }, `Voici le rejeu de l’exercice. ${example.title}.`);
+  };
   // La gamme nommée se joue exactement, même si le modèle ne sait pas appeler le bon outil.
   // Jamais à la place des notes réelles d'un tutoriel, d'une session ou d'un exercice.
   // [Claude] — 2026-11-12 — « Enchaîne le début du tuto Amazing Grace Slow Gospel Blues avec le
@@ -2437,7 +2537,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   }
   const config = { ...getAIConfig(), copilotDeadline: Date.now() + copilotTimeoutMs };
   if (!config?.apiKey) {
-    return { ok: false, error: 'Aucune clé API configurée.' };
+    return replayExercise ? exerciseReplayAnswer() : { ok: false, error: 'Aucune clé API configurée.' };
   }
 
   // [Claude] — 2026-11-11 — Tout l'échange reste accessible au modèle (conversation-recall.js) : une
@@ -2546,6 +2646,11 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
         first = second;
         toolsMode = false;
       }
+    }
+
+    if (replayExercise && (first.ok || first.error !== 'AI_CANCELLED')) {
+      const calls = [...(first.choice?.tool_calls || []), ...extractTextToolCalls(first.choice?.content || '').calls];
+      return exerciseReplayAnswer(calls);
     }
 
     if (!first.ok) {

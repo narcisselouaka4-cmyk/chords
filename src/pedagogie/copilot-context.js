@@ -72,7 +72,7 @@ async function savedTutorialContext(ref, title) {
     notesUnavailable: notesUnavailable || (keyboard.kind === 'no-lit-keyboard' ? 'Pas de clavier lumineux à l’écran.' : null), keyboard,
     sourceLabel,
     notesTimeline: compactTimeline(view.played, chords, { maxLines: 17 }),
-    noteEvents: view.played, pedals: analysis.pedals,
+    noteEvents: view.played, pedals: analysis.pedals, activity: view.spans,
   };
 }
 
@@ -84,7 +84,7 @@ async function sourceContext(kind, ref, title, liveContext) {
     case 'youtube':
     case 'tutorial': {
       const current = readCopilotContext('tutorial');
-      if (current?.path === key && current.chords) return current;
+      if (current?.path && (current.path === key || current.path === ref?.path) && current.chords) return current;
       return savedTutorialContext(ref, title);
     }
     case 'session': {

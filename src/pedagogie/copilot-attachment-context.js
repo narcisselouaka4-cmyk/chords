@@ -56,7 +56,7 @@ export function compactAttachmentContext(kind, title, raw) {
       type, name, key, duration, path: raw.path, chords, transcript, summary,
       notesTimeline: linesOf(raw.notesTimeline, 16), sourceLabel: text(raw.sourceLabel), notesUnavailable: text(raw.notesUnavailable),
       // Données du lecteur. Le prompt lit notesTimeline ; il ne sérialise pas ces événements.
-      noteEvents: raw.noteEvents, pedals: raw.pedals, keyboard: raw.keyboard,
+      noteEvents: raw.noteEvents, pedals: raw.pedals, keyboard: raw.keyboard, moment: raw.moment, activity: raw.activity,
     };
   }
   if (type === 'session') {
@@ -77,7 +77,7 @@ export function compactAttachmentContext(kind, title, raw) {
       contentKind: text(raw.contentKind), route: text(raw.route), interpretation: text(raw.interpretation, 340),
       technique: text(raw.technique), harmonicColor: text(raw.harmonicColor), keyProgress: text(raw.keyProgress), stepProgress: text(raw.stepProgress),
       description: [text(raw.description, 1400), truncated].filter(Boolean).join('\n'),
-      chords: exerciseChords,
+      chords: exerciseChords, study: raw.study,
       attempts: (raw.attempts || []).slice(0, 8).map((a) => ({ expected: text(a.expected, 64), heard: text(a.heard, 64), notes: noteNames(a.notes) })),
     };
   }

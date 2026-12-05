@@ -106,7 +106,7 @@ export function tutorialConversation(message, context, messages = []) {
 }
 
 /** Les demandes de démonstration du tutoriel ne deviennent jamais un lick généré. */
-export function tutorialPlayback(message, context, { messages = [] } = {}) {
+export function tutorialPlayback(message, context, { messages = [], replay = false, previousQuestion } = {}) {
   if (context?.type !== 'tutorial') return null;
   const text = clean(message), ask = parseTutorialRequest(message);
   if (ask?.kind === 'apply' || /\b(?:ma|mon|mes)\s+(?:jeu|session|mélodie|passage)/i.test(text)) return null;
@@ -114,19 +114,20 @@ export function tutorialPlayback(message, context, { messages = [] } = {}) {
   const reference = /qu'il (?:vient de |a )?(?:montr|jou|démontr)|du (?:(?:prof|pianiste)|tuto)|de la (?:vidéo|video)|ce passage|ce mouvement|son (?:lick|voicing|enchaînement)|(?:lick|voicing) de \d+:\d+/i.test(text);
   const accompany = /combl.{0,30}lick.{0,30}accord|accord.{0,20}(?:sous|avec).{0,20}lick/i.test(text);
   const bareDemo = /^(?:fais|fait|joue|montre)(?:[- ]moi)?\s+(?:une? )?(?:démonstration|demonstration|exemple)(?:\s+(?:s'il te pla[iî]t|stp))?[.!? ]*$/i.test(text);
-  if (!(ask?.kind === 'replay' || ask?.kind === 'otherKey' || (hear && (reference || bareDemo)) || accompany)) return null;
-  if (!context.noteEvents?.length) return { example: null, error: `Je n’ai pas les notes exactes de ce passage : ${context.notesUnavailable || 'le relevé n’a pas fourni de notes'}. Je ne les remplace pas par un exemple généré.` };
+  if (!(replay || ask?.kind === 'replay' || ask?.kind === 'otherKey' || (hear && (reference || bareDemo)) || accompany)) return null;
+  if (!context.noteEvents?.length) return { example: null, error: `Je n’ai pas les notes exactes de ce passage : ${context.notesUnavailable || 'le relevé n’a pas fourni de notes'}. Ouvre la vidéo dans « Vue tuto » pour accéder à son relevé.` };
   const named = text.match(/(?:^|[^\d])([1-7](?:\s*-\s*[1-7]){1,11})(?![\d-])/);
   const evidence = tutorialEvidence(context, named?.[1]?.replace(/\s/g, ''));
   if (named && !evidence) return { example: null, error: `Je ne retrouve pas un ${named[1]} complet et vérifiable dans ce relevé. Je ne le remplace pas par une progression ou un lick généré.` };
   const occurrence = evidenceOccurrence(evidence, context.moment);
   let window = (named || bareDemo || accompany) && evidence ? occurrence : context.moment;
-  if (Number.isFinite(ask?.at)) {
-    if (context.moment?.chosen && (ask.at < context.moment.start || ask.at >= context.moment.end)) return { example: null, error: 'Le moment demandé est en dehors de la région sélectionnée. Modifie la région pour écouter ce passage.' };
-    window = { start: ask.at, end: context.moment?.chosen ? Math.min(context.moment.end, ask.at + 8) : Math.min(context.duration || Infinity, ask.at + 8) };
+  const timeSource = /\b\d{1,2}:\d{2}\b/.test(text) ? text : replay && !context.moment?.chosen ? previousQuestion : null;
+  const times = [...String(timeSource || '').matchAll(/\b(\d{1,2}):([0-5]\d)\b/g)].map((m) => Number(m[1]) * 60 + Number(m[2]));
+  const at = ask?.at ?? times[0];
+  if (Number.isFinite(at)) {
+    if (context.moment?.chosen && (at < context.moment.start || at >= context.moment.end)) return { example: null, error: 'Le moment demandé est en dehors de la région sélectionnée. Modifie la région pour écouter ce passage.' };
+    window = { start: at, end: Math.min(context.moment?.chosen ? context.moment.end : context.duration || Infinity, times[1] > at ? times[1] : at + 8) };
     // [Claude] — 2026-12-05 — « de 0:40 à 1:10 » : la fin dite est respectée (avant, 8 s depuis le début seulement).
-    const times = [...String(message || '').matchAll(/\b(\d{1,2}):(\d{2})\b/g)].map((m) => Number(m[1]) * 60 + Number(m[2]));
-    if (times.length >= 2 && times[1] > times[0] && times[0] === ask.at) window = { start: times[0], end: Math.min(context.duration || Infinity, times[1]) };
   }
   if (!window || !Number.isFinite(window.start) || !Number.isFinite(window.end) || window.end <= window.start) return { example: null, error: 'Sélectionne le passage complet de la vidéo à rejouer. Je ne remplace pas les notes de cette source par un exemple généré. Dans « Vue tuto », trace-le sur la barre sous la vidéo, ou donne-moi ses minutes (par exemple « de 0:40 à 1:10 »).' };
   if (named && evidence && !occurrence) return { example: null, error: `La région sélectionnée ne contient pas un ${evidence.degrees} complet. Élargis-la jusqu’à son accord d’arrivée.` };

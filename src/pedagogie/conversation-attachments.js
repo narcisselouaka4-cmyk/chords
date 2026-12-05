@@ -84,3 +84,11 @@ export function tutorialsOf(history) {
 export function contextSourcesOf(history) {
   return attachmentsOf(history).filter((item) => item.status === 'ready' || item.status === 'processing');
 }
+
+/** En cas d'envoi groupé, la dernière carte du groupe est la plus récente. */
+export function latestAttachment(attachments, matches) {
+  return attachments.reduce((latest, item) => {
+    if (!matches(item)) return latest;
+    return !latest || (item.sentWith || '') >= (latest.sentWith || '') ? item : latest;
+  }, null);
+}

@@ -1725,7 +1725,7 @@ async function testMyPlayingInSend() {
   await sendCopilotMessage({ message: 'Ma main gauche est-elle trop chargée ?', messages: [], context });
   const system = body?.messages?.[0]?.content || '';
   const tools = (body?.tools || []).map((t) => t.function?.name);
-  check('Session confiée : outil play_my_playing proposé, paragraphe du prompt présent', tools.includes('play_my_playing') && /Ne recompose jamais son jeu/.test(system) && /play_my_playing \(source « session »\)/.test(system), tools.join(','));
+  check('Session confiée : outil play_my_playing proposé, paragraphe du prompt présent', tools.includes('play_my_playing') && /utilise uniquement les notes de cette source.*sans produire d'exemple générique/.test(system) && /play_my_playing \(source « session »\)/.test(system), tools.join(','));
   check('Les évènements exacts ne partent jamais dans le texte envoyé', body !== null && !/note_on|"velocity"/.test(system) && system.length < 60000, String(system.length));
   const ons = (res.toolResult?.example?.events || []).filter((e) => e.type === 'noteOn').map((e) => e.note).join(',');
   check('« Rejoue ma mélodie » sans outil appelé : sa mélodie rejouée à l\'identique, jamais un lick', res.ok && res.toolResult?.example?.kind === 'playing' && ons === '69,67,65,76', `${res.toolResult?.example?.kind} ${ons}`);

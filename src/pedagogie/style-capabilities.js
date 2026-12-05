@@ -4,6 +4,7 @@ import {melodyColorProfile} from './melody-color-profile.js';
 import {requestedDegreeProgression} from './melody-progression.js';
 import {melodySource} from './melody-accompaniment.js';
 import {samePlayingSource} from './personal-source.js';
+import {extractKey} from './intent-classifier.js';
 const plain=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/’/g,"'").toLowerCase();
 const STYLES=[['CCM',/\bccm\b|(?:christian contemporary|contemporary christian) music/],['bossa nova',/\bbossa(?: nova)?\b/],['salsa',/\bsalsa\b/],['montuno',/\bmontuno\b/],
  ['merengue',/\bmerengue\b/],['gospel',/\bgospel\b/],['worship',/\bworship\b/],['jazz',/\bjazz\b/],
@@ -23,7 +24,7 @@ export function requestedPersonalStyle(message) {
    const target=cue[1].trim().replace(/\s+(?:de ma|de mon|pour|avec|sans)\b.*$/,'');
    if(/^(?:(?:de|du)\s+)?(?:mon|ma|mes|ton|ta|tes|notre|votre|ce|cet|cette|musique|jeu|accompagnement|voicing)\b/.test(target))return null;
    if(/\b(?:enrich\w*|developp\w*|impos\w*|libre\w*|simpl\w*|douc\w*|lent\w*|ralenti\w*|rapid\w*|acceler\w*|autre\w*|different\w*|original\w*|arpeg\w*|plaqu\w*|rythm\w*|drop|accord[- ]melodie|suivant\w*|prochain\w*|contre[- ]?temps|syncope\w*|rootless|quartal|transpos\w*|tonalite|majeur|mineur)\b/.test(target)
-     ||/^(?:do|re|mi|fa|sol|la|si|[a-g])(?:[#b♯♭]|$)/.test(target))return null;
+     ||/^(?:entier|integralite|boucle)\b/.test(target) || extractKey(`en ${target}`))return null;
    if(/^[a-z-]+(?: [a-z-]+){0,2}$/.test(target)
      &&/\b(?:joue|jouer|rejoue|fais|faire|propose|transforme|adapte|arrange|version)\b/.test(text))return target;
    return null;

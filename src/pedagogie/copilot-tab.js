@@ -33,7 +33,7 @@ import {
   createConversationKeeper, decideContextEvent, sourceFromKey, sameSource,
   sessionFingerprint, conversationMatchesSession, autonomousSource,
 } from './conversation-continuity.js';
-import { addAttachment, attachmentKey, contextSourcesOf, matchesAttachmentSource, removeAttachment, updateAttachment } from './conversation-attachments.js';
+import { addAttachment, attachmentKey, contextSourcesOf, latestAttachment, matchesAttachmentSource, removeAttachment, updateAttachment } from './conversation-attachments.js';
 import { editUserMessage, regenerateLastResponse, selectVersion, versionInfo } from './message-versions.js';
 import { attachmentCard } from './attachment-card.js';
 import { sendCopilotMessage, extractTextToolCalls, wantsToHear, cancelCopilotRequest } from './copilot-client.js';
@@ -2323,43 +2323,53 @@ export { copilotErrorText };
  * transposition du clavier, comme sa relecture) et le dernier passage de
  * « Qu'en penses-tu ? » (notes entendues).
  */
-function playingSources(session, take) {
+function playingSources(base, take, attachments, recording) {
+  const readyPlaying = (type) => latestAttachment(attachments, (item) => item.status === 'ready'
+    && item.context?.type === type && item.context.events?.length);
+  const session = readyPlaying('session')?.context || (base?.type === 'session' ? base : null);
+  const attachedTake = readyPlaying('take');
+  const passage = recording && (!attachedTake || (recording.timestamp || '') >= (attachedTake.sentWith || ''))
+    ? recording.take : attachedTake?.context || (session && take?.offset === 0 ? null : take);
   const out = {};
   if (session?.events?.length) {
-    out.session = { events: session.events, key: session.key || session.heardKey || null, offset: Number(readCopilotContext('keyboard')?.transpose) || 0 };
+    out.session = { events: session.events, duration: session.duration, name: session.name, key: session.key || session.heardKey || null, offset: Number(readCopilotContext('keyboard')?.transpose) || 0 };
   }
-  if (take?.events?.length) out.passage = { ...take, key: take.key || null };
+  if (passage?.events?.length) out.passage = { ...passage, key: passage.key || null };
   return out.session || out.passage ? out : null;
 }
 
-async function conversationTurnContext(entry) {
+export async function conversationTurnContext(entry) {
   const sources = contextSourcesOf(entry);
   const origin = sources.find((attachment) => attachment.status === 'ready' && matchesAttachmentSource(attachment, entry.source));
   const legacyOnly = sources.length === 1 && sources[0] === origin && origin.id.startsWith('legacy:');
   let base = origin ? getTutorialContext() || getSessionContext() || getExerciseContext() : null;
   if (!legacyOnly && base?.type === 'tutorial' && !base.chords) base = null;
-  const take = entry.lastTake;
+  const recording = entry.messages?.findLast((message) => message.role === 'user' && message.review && message.take?.events?.length);
   const session = liveSession;
-  const attached = legacyOnly ? [] : await Promise.all(
-    sources.filter((attachment) => attachment !== origin || !base).map(async (attachment) => {
+  const resolvedSources = await Promise.all(
+    sources.map(async (attachment) => {
       const fingerprint = attachment.ref?.fingerprint;
       const matchingSession = attachment.kind === 'session' && attachmentKey(attachment) === session?.sessionId
         && fingerprint && fingerprint === sessionFingerprint(session);
-      const resolved = await resolveAttachmentContext(attachment, matchingSession ? session : null);
-      return { kind: attachment.kind, title: attachment.title, status: attachment.status, progress: attachment.progress, context: resolved };
+      const resolved = attachment === origin && base ? base : legacyOnly ? null
+        : await resolveAttachmentContext(attachment, matchingSession ? session : null);
+      return { kind: attachment.kind, title: attachment.title, status: attachment.status, progress: attachment.progress, sentWith: attachment.sentWith, context: resolved };
     }),
   );
-  const single = sources.length === 1 ? attached[0]?.context : null;
-  if (single && ['tutorial', 'session', 'exercise'].includes(single.type)) {
-    base = single;
-    attached.pop();
+  const single = resolvedSources.length === 1 ? resolvedSources[0] : null;
+  if (single?.context && ['tutorial', 'session', 'exercise'].includes(single.context.type)) {
+    base = single.context;
   }
-  const playing = playingSources(base?.type === 'session' ? base : null, take);
+  const primary = base ? resolvedSources.find((item) => item.context === base) : null;
+  const attached = legacyOnly ? [] : resolvedSources.filter((item) => item !== primary);
+  const playing = playingSources(base, entry.lastTake, resolvedSources, recording);
+  const take = playing?.passage || entry.lastTake;
   if (!base && !take && !playing && !attached.length) return null;
   return {
     ...(base || { type: 'autonomous' }),
     ...(take?.lines?.length ? { take: take.lines } : {}),
     ...(playing ? { playing } : {}),
+    ...(primary ? { sourceAttachment: { kind: primary.kind, title: primary.title, sentWith: primary.sentWith } } : {}),
     ...(attached.length ? { sources: attached } : {}),
   };
 }
