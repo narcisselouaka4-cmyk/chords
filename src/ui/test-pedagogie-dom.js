@@ -621,11 +621,11 @@ check('Le clavier reçoit « show » / « hide » : la touche sans le son ni la 
   /const display = type === 'show' \|\| type === 'hide';\s*const toOutput = !display && isMidiOutputActive\(\);/.test(mainCode)
   && /if \(type === 'noteOn' \|\| type === 'show'\) handleNoteOn\(a - state\.transpose, b, true, !toOutput && !display\);/.test(mainCode)
   && /else if \(type === 'noteOff' \|\| type === 'hide'\) handleNoteOff\(a - state\.transpose, true, !toOutput && !display\);/.test(mainCode));
-check('Pause : le son s\'arrête, les touches de l\'instant restent ; le curseur les recalcule à chaque instant',
+check('Pause : le son s\'arrête, le curseur recalcule les touches enfoncées à chaque instant',
   /function pause\(\) \{[\s\S]*?releaseAll\(\);[\s\S]*?showAt\(pausedAt\);/.test(playerCode)
   && /if \(paused\) \{\s*pausedAt = at;\s*showAt\(at\);/.test(playerCode)
   // [Claude] — 2026-11-13 — `lastStep` en plus : l'accord affiché suit aussi le curseur.
-  && /const \{ held: down, sustained(?:, lastStep)? \} = stateAt\(demo\.events, at, \{ inclusive: true \}\);/.test(playerCode));
+  && /const \{ held: down, lastStep \} = stateAt\(demo\.events, at, \{ inclusive: true \}\);/.test(playerCode));
 check('Le curseur tiré : « scrub » (le son se tait, le clavier suit), « scrub-end » (la lecture reprend si elle jouait)',
   /control\('scrub', \{ seconds: Number\(range\.value\) \}\);/.test(copilotTabCode) && /control\('scrub-end', \{ seconds: Number\(range\.value\) \}\);/.test(copilotTabCode)
   && /action === 'scrub' && Number\.isFinite\(at\)\) \{\s*if \(!demoContext\.scrub\) demoContext\.scrub = \{ resume: demoPlayer\.isPlaying\(\) \};/.test(mainCode)

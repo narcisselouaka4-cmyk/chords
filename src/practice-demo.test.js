@@ -483,17 +483,14 @@ console.log('\n=== Lecteur de démo : pause figée, curseur suivi sans cumul, sa
     now: () => t,
   });
   const after = (from) => sent.filter(([at]) => at >= from).map(([, type, a]) => `${type} ${a}`).join(' · ');
-  // Ce que le clavier montre : les touches allumées (son ou sans le son), d'après ce qui est envoyé.
+  // En rejeu, chaque touche s'éteint au relâchement, même sous la pédale.
   const lit = () => {
     const on = new Set();
-    const sustained = new Set();
-    let pedalDown = false;
     for (const [, type, a] of sent) {
-      if (type === 'noteOn' || type === 'show') { on.add(a); sustained.delete(a); }
-      else if (type === 'noteOff' || type === 'hide') { on.delete(a); if (pedalDown) sustained.add(a); }
-      else if (type === 'sustain') { pedalDown = Boolean(a); if (!pedalDown) sustained.clear(); }
+      if (type === 'noteOn' || type === 'show') on.add(a);
+      else if (type === 'noteOff' || type === 'hide') on.delete(a);
     }
-    return [...new Set([...on, ...sustained])].sort((x, y) => x - y).join(' ');
+    return [...on].sort((x, y) => x - y).join(' ');
   };
   // Tempo 60 : Sol grave tenu 23–27 s ; Fa 24–25, Ré 25–26, Do 26–27 ; pédale 23,9–27,5 s.
   const events = [
@@ -523,19 +520,19 @@ console.log('\n=== Lecteur de démo : pause figée, curseur suivi sans cumul, sa
   advance(80 + 26500);
   const pausedAt = t;
   player.pause();
-  check('Pause à 26,5 s : le son s\'arrête, les touches de l\'instant restent allumées',
-    after(pausedAt) === 'noteOff 43 · noteOff 60 · sustain false · show 43 · show 60 · show 62 · show 65' && lit() === '43 60 62 65',
+  check('Pause à 26,5 s : le son s\'arrête et seules les touches enfoncées restent allumées',
+    after(pausedAt) === 'noteOff 43 · noteOff 60 · sustain false · show 43 · show 60' && lit() === '43 60',
     `${after(pausedAt)} | ${lit()}`);
   advance(3000);
-  check('En pause : rien ne joue, rien ne s\'éteint', after(pausedAt + 1) === '' && lit() === '43 60 62 65');
+  check('En pause : rien ne joue, rien ne s\'éteint', after(pausedAt + 1) === '' && lit() === '43 60');
   const seekAt = t;
   player.seek(25.5);
-  check('Curseur ramené à 25,5 s : le Do (26 s) s\'éteint, sans aucun son',
-    after(seekAt) === 'hide 60' && lit() === '43 62 65', `${after(seekAt)} | ${lit()}`);
+  check('Curseur ramené à 25,5 s : le Do s\'éteint, le Ré s\'allume, sans aucun son',
+    after(seekAt) === 'hide 60 · show 62' && lit() === '43 62', `${after(seekAt)} | ${lit()}`);
   const seekAt2 = t + 1;
   advance(1);
   player.seek(24.5);
-  check('À 24,5 s : le Ré s\'éteint aussi (pas de cumul)', after(seekAt2) === 'hide 62' && lit() === '43 65', `${after(seekAt2)} | ${lit()}`);
+  check('À 24,5 s : le Ré cède la place au Fa, sans cumul', after(seekAt2) === 'hide 62 · show 65' && lit() === '43 65', `${after(seekAt2)} | ${lit()}`);
   const seekAt3 = t + 1;
   advance(1);
   player.seek(22);
@@ -543,19 +540,20 @@ console.log('\n=== Lecteur de démo : pause figée, curseur suivi sans cumul, sa
   const seekAt4 = t + 1;
   advance(1);
   player.seek(26.2);
-  check('Et en avançant à 26,2 s : les touches de cet instant, et elles seules',
-    after(seekAt4) === 'show 43 · show 60 · show 62 · show 65' && lit() === '43 60 62 65', `${after(seekAt4)} | ${lit()}`);
+  check('En avançant à 26,2 s : seules les touches enfoncées s\'allument',
+    after(seekAt4) === 'show 43 · show 60' && lit() === '43 60', `${after(seekAt4)} | ${lit()}`);
   const seekAt5 = t + 1;
   advance(1);
   player.seek(25.5);
   const resumedAt = t + 1;
   advance(1);
   player.resume();
-  check('Reprise à 25,5 s : la pédale est remise, le Fa qu\'elle prolonge reste allumé, Sol et Ré sont rejoués',
-    after(resumedAt) === 'hide 43 · hide 62 · hide 65 · sustain true · show 65 · hide 65 · noteOn 43 · noteOn 62' && lit() === '43 62 65',
+  check('Reprise à 25,5 s : la pédale est remise, seuls Sol et Ré sont rejoués et allumés',
+    after(resumedAt) === 'hide 43 · hide 62 · sustain true · noteOn 43 · noteOn 62' && lit() === '43 62',
     `${after(resumedAt)} | ${lit()} (${after(seekAt5)})`);
   advance(500);
-  check('La suite part à son heure (26 s : Ré relâché, Do joué)', lit() === '43 60 62 65', lit());
+  check('À 26 s : le Ré s\'éteint sous la pédale, le Do est joué',
+    after(resumedAt + 500) === 'noteOff 62 · noteOn 60' && lit() === '43 60', `${after(resumedAt + 500)} | ${lit()}`);
 
   // Sans la pédale, en cours de lecture : la pédale est relevée, les notes tenues rejouées.
   const pedalAt = t + 1;
@@ -578,11 +576,11 @@ console.log('\n=== Lecteur de démo : pause figée, curseur suivi sans cumul, sa
   const backAt = t + 1;
   advance(1);
   player.setPedal(true);
-  check('La pédale remise en pause : le clavier montre aussi ce qu\'elle prolonge', after(backAt) === 'show 62 · show 65' && lit() === '43 60 62 65', `${after(backAt)} | ${lit()}`);
+  check('Pédale remise en pause : Sol et Do restent allumés en silence', after(backAt) === '' && lit() === '43 60', `${after(backAt)} | ${lit()}`);
   const stopAt = t + 1;
   advance(1);
   player.stop();
-  check('Arrêter en pause : les touches figées s\'éteignent', after(stopAt) === 'hide 43 · hide 60 · hide 62 · hide 65' && lit() === '' && player.shownVelocity(60) === null, `${after(stopAt)} | ${lit()}`);
+  check('Arrêter en pause : les touches figées s\'éteignent', after(stopAt) === 'hide 43 · hide 60' && lit() === '' && player.shownVelocity(60) === null, `${after(stopAt)} | ${lit()}`);
   player.play({ events, beats: 28 }, { tempo: 60 });
   advance(80 + 24500);
   player.pause();

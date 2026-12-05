@@ -177,20 +177,17 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
   }
 
   /**
-   * [Claude] — 2026-10-04 — Montre, sans le son, les touches de l'instant `at` : celles qui
-   * n'y sonnent plus s'éteignent, celles qui y sonnent s'allument. Rien ne s'accumule.
+   * Montre en silence les touches enfoncées à l'instant `at`, comme pendant le rejeu.
    */
   function showAt(at) {
-    const { held: down, sustained, lastStep } = stateAt(demo.events, at, { inclusive: true });
+    const { held: down, lastStep } = stateAt(demo.events, at, { inclusive: true });
     if (lastStep) onStep?.(lastStep.step);
-    const wanted = new Map(sustained);
-    for (const [note, d] of down) wanted.set(note, d.velocity);
     for (const note of [...shown.keys()].sort((a, b) => a - b)) {
-      if (wanted.has(note)) continue;
+      if (down.has(note)) continue;
       send('hide', note);
       shown.delete(note);
     }
-    for (const [note, velocity] of [...wanted].sort((a, b) => a[0] - b[0])) {
+    for (const [note, { velocity }] of [...down].sort((a, b) => a[0] - b[0])) {
       if (shown.has(note)) continue;
       send('show', note, velocity);
       shown.set(note, velocity);
@@ -249,7 +246,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
     const current = token;
     const { events, endBeat } = demo;
     const at = Math.max(0, Math.min(Number(beat) || 0, endBeat));
-    const { held: down, sustained, pedal: sustain, lastStep } = stateAt(events, at);
+    const { held: down, pedal: sustain, lastStep } = stateAt(events, at);
     fromBeat = at;
     startedAt = now() + delayMs;
     playing = true;
@@ -260,12 +257,6 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
       if (token !== current) return;
       if (lastStep) fire(lastStep);
       if (sustain) fire({ type: 'sustain', value: true });
-      // [Claude] — 2026-10-04 — Les notes que la pédale prolongeait restent allumées (sans
-      // être rejouées) jusqu'à la remontée de la pédale, comme pendant la lecture.
-      for (const [note, velocity] of [...sustained].sort((a, b) => a[0] - b[0])) {
-        send('show', note, velocity);
-        send('hide', note);
-      }
       // Une seule attaque par note tenue, même tenue deux fois.
       for (const [note, d] of down) {
         send('noteOn', note, d.velocity);
@@ -375,7 +366,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
    * [Claude] — 2026-10-04 — Avec ou sans la pédale (Narcisse : « avec la pédale, il y a une
    * telle flopée de notes qu'on ne distingue pas bien le jeu du prof »). Sans elle, chaque
    * note s'arrête quand le doigt se lève. La lecture continue du même instant ; en pause, le
-   * clavier montre ce qui sonne alors. (Chaque play() dit le sien, avec la pédale par défaut.)
+   * clavier montre les touches enfoncées. (Chaque play() dit le sien, avec la pédale par défaut.)
    */
   function setPedal(on) {
     withPedal = on !== false;
