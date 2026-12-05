@@ -103,7 +103,7 @@ export function mountNowPlayingDock(dock, nowPlaying) {
           <span class="vk-now-art" aria-hidden="true"><svg class="vk-now-icon" viewBox="0 0 24 24" width="15" height="15" fill="none"
             stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${SOURCE[sourceKey(item.kind)]}</svg>
             <span class="vk-now-eq"><i></i><i></i><i></i></span></span>
-          <button type="button" class="vk-now-meta" data-row-action="goto" title="Aller à ${escapeText(item.label)}">
+          <button type="button" class="vk-now-meta" data-row-action="goto" title="${escapeText(item.title || item.label || 'Lecture')}">
             <span class="vk-now-title">${escapeText(item.title || item.label || 'Lecture')}</span>
             <span class="vk-now-sub">${escapeText(item.label || '')}<span class="vk-now-time" data-role="row-time"></span></span>
           </button>
@@ -146,8 +146,8 @@ export function mountNowPlayingDock(dock, nowPlaying) {
       el('[data-role="title"]').textContent = now.title || now.label || 'Lecture';
       el('[data-role="source"]').textContent = now.label || '';
       const go = el('[data-action="goto"]');
-      go.title = now.label ? `Aller à ${now.label} : ${now.title || ''}` : 'Aller à la source';
-      go.setAttribute('aria-label', go.title);
+      go.title = now.title || now.label || 'Lecture';
+      go.setAttribute('aria-label', now.label ? `Aller à ${now.label} : ${go.title}` : `Aller à la source : ${go.title}`);
       main.innerHTML = paused ? ICON.play : ICON.pause;
       main.setAttribute('aria-label', paused ? 'Reprendre la lecture' : 'Mettre la lecture en pause');
       main.title = paused ? 'Reprendre' : 'Pause';
@@ -166,7 +166,7 @@ export function mountNowPlayingDock(dock, nowPlaying) {
   function place() {
     const box = dock.getBoundingClientRect();
     panel.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - panel.offsetWidth - 8))}px`;
-    panel.style.bottom = `${Math.max(8, window.innerHeight - box.top + 8)}px`;
+    panel.style.bottom = `${Math.max(8, Math.min(window.innerHeight - box.top + 8, window.innerHeight - panel.offsetHeight - 8))}px`;
   }
   main.addEventListener('click', () => { nowPlaying.toggle?.(); render(); });
   el('[data-action="stop"]').addEventListener('click', () => { nowPlaying.stop?.(); render(); });
