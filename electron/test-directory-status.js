@@ -20,8 +20,9 @@ try {
   await fs.symlink(outside, path.join(data, 'escape'));
   let statCalls = 0;
   const approved = new Set(), handlers = new Map();
+  // APP_LOOP_ROOTS (5b829ac, boucles du métronome) : vide ici, le garde-fou en a besoin.
   const context = vm.createContext({
-    path, APP_DATA_ROOT: data, APP_ASSETS_ROOT: assets, externallyApprovedPaths: approved,
+    path, APP_DATA_ROOT: data, APP_ASSETS_ROOT: assets, APP_LOOP_ROOTS: [], externallyApprovedPaths: approved,
     fs: { ...fs, stat: async p => { statCalls++; return fs.stat(p); } },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
   });
