@@ -76,6 +76,7 @@ import { parseTutorialRequest } from './tutorial-questions.js';
 import { structureLines, structureMomentLines } from './song-structure.js';
 import { lineMoves, movesLines } from './melodic-moves.js';
 import { teacherVoicingLines } from './teacher-voicings.js';
+import { decodedLines } from './tutorial-decoder.js';
 import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITIONS } from './copilot-scale.js';
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
@@ -1594,6 +1595,11 @@ function formatContext(context, options = {}) {
     // [Claude] — 2026-10-04 — … et ce qu'y font ses lignes : lick, approche, remplacement
     // (melodic-moves.js ; Narcisse : « à quel moment il lick, à quel moment il fait un
     // mouvement pour arriver à une destination, ou pour remplacer un accord structurel »).
+    // [Claude] — 2026-12-05 — Narcisse : « le but de Copilote, c'est de compléter les explications du pianiste,
+    // de les simplifier » : le nom de l'idée (gamme d'une ligne, type de voicing et sa recette), pas les notes.
+    if (context?.moment && context?.noteEvents?.length) {
+      lines.push(...decodedLines({ notes: context.noteEvents, chords: context.chords, start: context.moment.start, end: context.moment.end }));
+    }
     if (context?.moment && context?.noteEvents?.length && !options.focusedTutorial) {
       lines.push(...movesLines(lineMoves({ notes: context.noteEvents, chords: context.chords, structure: context.structure, start: context.moment.start, end: context.moment.end })));
       // [Claude] — 2026-11-01 — Narcisse : « j'aimerais comprendre ce que joue le prof dans sa

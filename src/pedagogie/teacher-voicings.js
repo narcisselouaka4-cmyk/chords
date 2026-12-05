@@ -84,7 +84,7 @@ export function teacherVoicingLines({ notes = [], chords = [], start = 0, end = 
   // Le rôle de chaque note est calculé par accord : on retrouve la forme à son instant.
   const shapeAt = (t) => shapes.find((s) => Number.isFinite(s?.time) && Math.abs(s.time - t) < 0.75) || null;
 
-  const lines = ['', '## Ce qu\'il joue ici, note par note (calculé par l\'application d\'après ses notes : rôles, voix intérieures, conduite des voix)'];
+  const lines = ['', '## Détail de ses accords (calculé par l\'application d\'après ses notes : rôles, voix intérieures, conduite des voix ; à utiliser pour répondre, pas à recopier)'];
   const shown = voicings.slice(0, max);
   for (let i = 0; i < shown.length; i += 1) {
     const v = shown[i];
