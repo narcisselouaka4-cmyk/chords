@@ -1752,7 +1752,7 @@ export function getPedagogieCopilotContext() {
   const sourceLabel = analysis.source === 'v2n' ? `lu à l'image (vrai clavier filmé, V2N)${heardToo}`
     : analysis.source === 'video' ? `lu à l'image (clavier dessiné)${heardToo}`
       : `lu au son (accords)${analysis.notesSource === 'son' ? ' ; notes transcrites depuis le son' : ''}`;
-  const transcript = narrationView.map((n) => ({ start: n.start, text: n.text }));
+  const transcript = narrationView.map(({ start, end, text }) => ({ start, end, text }));
   const video = els.videoPlayer;
   return {
     type: 'tutorial',

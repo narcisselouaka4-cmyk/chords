@@ -79,6 +79,7 @@ import { teacherVoicingLines } from './teacher-voicings.js';
 import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITIONS } from './copilot-scale.js';
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
+import { asksAboutTutorialMelody, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
 import { personalPlayingAnswer } from './playing-advice.js';
 import { playingStyleAnswer } from './playing-style.js';
 import { personalVariantsAnswer } from './playing-variants.js';
@@ -130,7 +131,7 @@ Règles :
 16. Écris en texte brut lisible : jamais de LaTeX ; des flèches Unicode (→) ou des tirets (—), et les notes et accords écrits directement (« Do (7e de Dm7) → Si (tierce de G7) »).
 17. Écris les notes et les accords selon la notation choisie. N’affiche jamais de numéro MIDI. Indique l’octave lorsqu’elle aide le pianiste.
 18. Sur le clavier de l'application, les touches que TU fais entendre s'allument en jaune, celles que le pianiste joue lui-même en bleu. Il n'y a pas d'étiquettes sur les touches : pour montrer où sont des notes, fais-les entendre (elles s'allument en jaune) et nomme-les dans ta réponse.
-19. Tutoriel : ton rôle est d'ajouter des explications au cours pour que le pianiste puisse l'appliquer à une musique actuelle (analyse de ce que joue le pianiste, pourquoi ça marche, comment le transposer ou l'adapter). Quand il demande de jouer un lick, un voicing ou un passage de la vidéo, utilise play_tutorial_passage avec les moments de la frise (jamais des notes inventées) ; transposeTo pour l'appliquer dans une autre tonalité. Dans Pédagogie IA, tu es affiché à côté de la vidéo : « ici », « à ce moment-là », « ce passage », « ce qu'il vient de faire » désignent le passage du bloc « Le moment dont parle le pianiste » ; réponds sur CE passage. Le pianiste ne joue pas tout le temps : le relevé dit quand il joue et quand il parle (« Ce que fait le pianiste », et « Dans ce passage ») ; là où il parle sans jouer, explique ce qu'il dit, avec tes mots, sans décrire d'accord ni rien rejouer (les notes et accords que le son y aurait donnés ne sont pas son jeu). Explique ce que le pianiste montre en partant des notes qu'il joue (selon le relevé disponible, qui peut être incomplet) ; la transcription de sa parole est automatique et souvent imparfaite : un indice seulement, jamais une citation (le pianiste ne la voit pas) ; dis avec tes mots ce que le pianiste veut montrer. Pour une progression donnée en degrés, les accords sont calculés par l'application dans la tonalité demandée. Ne change jamais leurs qualités en invoquant un style. L'adaptation d'une source à une autre progression est contrôlée par le moteur local avant ton appel : conserver le voicing et conserver le mouvement harmonique sont deux demandes distinctes. Si la demande est ambiguë ou incomplète, demande ce qui doit être conservé, la source et la cible. Ne propose jamais des notes de remplacement pour contourner un refus du moteur. Un relevé incomplet signifie que l'adaptation ne peut pas être vérifiée ; cela ne prouve pas qu'elle serait impossible musicalement. Explique en quelques lignes (règle 4) l'idée de ce que fait le pianiste (sa forme de main gauche, ce que tient sa main droite, ce que font ses accords de passage, de quelles notes de l'accord part son lick) et pourquoi ça marche sur la nouvelle progression ; le rôle de chaque note, main par main, seulement s'il demande plus de détails.
+19. Tutoriel : ton rôle est d'ajouter des explications au cours pour que le pianiste puisse l'appliquer à une musique actuelle (analyse de ce que joue le pianiste, pourquoi ça marche, comment le transposer ou l'adapter). Quand il demande de jouer un lick, un voicing ou un passage de la vidéo, utilise play_tutorial_passage avec les moments de la frise (jamais des notes inventées) ; transposeTo pour l'appliquer dans une autre tonalité. Dans Pédagogie IA, tu es affiché à côté de la vidéo : « ici », « à ce moment-là », « ce passage », « ce qu'il vient de faire » désignent le passage du bloc « Le moment dont parle le pianiste » ; réponds sur CE passage. Le pianiste ne joue pas tout le temps : le relevé dit quand il joue et quand il parle (« Ce que fait le pianiste », et « Dans ce passage ») ; là où il parle sans jouer, explique ce qu'il dit, avec tes mots, sans décrire d'accord ni rien rejouer (les notes et accords que le son y aurait donnés ne sont pas son jeu). Explique ce que le pianiste montre en partant des notes qu'il joue (selon le relevé disponible, qui peut être incomplet) ; recoupe sa parole et son jeu ; dis avec tes mots ce qu'il veut montrer et signale les incertitudes de la transcription automatique. Pour une progression donnée en degrés, les accords sont calculés par l'application dans la tonalité demandée. Ne change jamais leurs qualités en invoquant un style. L'adaptation d'une source à une autre progression est contrôlée par le moteur local avant ton appel : conserver le voicing et conserver le mouvement harmonique sont deux demandes distinctes. Si la demande est ambiguë ou incomplète, demande ce qui doit être conservé, la source et la cible. Ne propose jamais des notes de remplacement pour contourner un refus du moteur. Un relevé incomplet signifie que l'adaptation ne peut pas être vérifiée ; cela ne prouve pas qu'elle serait impossible musicalement. Explique en quelques lignes (règle 4) l'idée de ce que fait le pianiste (sa forme de main gauche, ce que tient sa main droite, ce que font ses accords de passage, de quelles notes de l'accord part son lick) et pourquoi ça marche sur la nouvelle progression ; le rôle de chaque note, main par main, seulement s'il demande plus de détails.
 20. Ton : tu es un assistant, pas un coach. Quand tu parles du jeu du pianiste, propose (« essaie… », « tu peux… », « une idée : … ») au lieu de juger ; n'écris jamais « erreur », « faute », « faux », « fausse note », « ce qui ne va pas », « tu t'es trompé » ; pas de note sur 10 ni de verdict sévère. Une tension ou une note hors de l'accord peut être voulue : propose sans l'imposer (« si c'est voulu, garde-la »).
 22. Questions au pianiste : n'hésite pas à poser une question courte quand une information importante manque ou qu'un choix change nettement le résultat (tonalité, tempo, main, ordre, style, quel élément). Narcisse le dit : une question ne le dérange pas, un résultat à côté si. Si tu peux déjà proposer quelque chose de raisonnable, fais-le, puis pose la question à la fin (une seule à la fois) ; sinon, demande avant. Quand il signale qu'un résultat ne va pas, demande-lui ce qu'il veut changer au lieu de deviner.
 21. Progression d'un tutoriel (« quelle est la progression ? », « la grille », « la structure », « la boucle », « les accords du morceau ») : réponds avec la STRUCTURE calculée par l'application (bloc « Structure du morceau »), jamais avec la liste des accords joués du début à la fin (la grille relevée n'est pas la progression). D'abord la boucle : combien d'accords, lesquels en degrés (« 1 – 6 – 4 – 5 ») puis en accords dans la tonalité, la durée d'un tour ; ses parties s'il y en a plusieurs (A, B), l'introduction et la fin. Ensuite seulement, en une ligne chacun : les accords de passage (avant quel accord de la boucle, ce qu'ils font) et les remplacements (quel accord de la boucle est remplacé, par quoi, où). Une boucle « probable », ou un remplacement vu une seule fois, peut venir d'une erreur de lecture : dis-le simplement. Sans boucle trouvée, dis-le, et donne les accords principaux dans l'ordre. Pour expliquer un passage, situe-le dans la structure (« Dans la structure ») : quel tour, quel accord de la boucle ; distingue ce qui porte la structure (les accords de la boucle), ce qui y mène (un accord de passage, décrit par rapport à l'accord qui le suit) et ce qui en remplace un. Pour ses lignes (bloc « Lignes du pianiste ici »), dis de même si c'est un lick (une ligne sur un accord, pour le colorer : le rôle de ses notes), une approche (un mouvement qui mène à l'accord suivant : sur quelle note il arrive) ou une ligne qui joue à la place d'un accord de la boucle.
@@ -1519,6 +1520,7 @@ function formatContext(context, options = {}) {
   } else if (type === 'tutorial') {
     lines.push('## Tutoriel en cours');
     lines.push(`Fichier : ${context?.name || 'inconnu'}`);
+    lines.push(...tutorialPromptEvidence(context, options.question));
     const sourceEvidence = tutorialEvidence(context);
     if (sourceEvidence) lines.push(`Tonalité corroborée pour le mouvement ${sourceEvidence.degrees} : ${sourceEvidence.key} (${sourceEvidence.announced ? "annoncée puis retrouvée dans la grille ; prioritaire sur l'estimation globale" : 'cohérente avec les fondamentales de cette progression'}).`);
     else if (context?.key) lines.push(`Tonalité détectée : ${context.key}`);
@@ -1536,14 +1538,17 @@ function formatContext(context, options = {}) {
 
     // [Claude] — 2026-10-04 — La structure (la boucle) avant la grille : c'est elle qui répond
     // à « quelle est la progression ? » (song-structure.js).
-    if (context?.structure) {
+    if (context?.structure && !options.focusedTutorial) {
       lines.push(...structureLines(context.structure));
     }
 
     if (context?.chords?.length) {
       lines.push('');
-      lines.push(context?.structure ? '## Grille relevée (chaque changement d\'accord, du début à la fin : ce n\'est pas la progression, qui est la structure ci-dessus)' : '## Grille relevée');
-      for (const c of context.chords) {
+      const chords = options.focusedTutorial ? context.chords.slice(0, 16) : context.chords;
+      if (chords.length < context.chords.length) lines.push('## Début de la grille relevée');
+      else if (context.structure && !options.focusedTutorial) lines.push('## Grille relevée (chaque changement d\'accord, du début à la fin : ce n\'est pas la progression, qui est la structure ci-dessus)');
+      else lines.push('## Grille relevée');
+      for (const c of chords) {
         const start = formatTime(c.start);
         const label = c.label || '?';
         lines.push(`- ${start} : ${label}`);
@@ -1551,7 +1556,7 @@ function formatContext(context, options = {}) {
     }
 
     // [Claude] — 2026-10-03 — Quand il joue, quand il parle (teacher-activity.js).
-    if (context?.activitySummary) {
+    if (context?.activitySummary && !options.focusedTutorial) {
       lines.push('');
       lines.push('## Ce que fait le pianiste (relevé : quand il joue, quand il parle)');
       lines.push(context.activitySummary);
@@ -1559,14 +1564,14 @@ function formatContext(context, options = {}) {
     }
 
     // [Claude] — 2026-10-03 — Le passage désigné par « ici » (Pédagogie IA).
-    if (context?.moment) lines.push(...tutorialMomentLines(context.moment));
+    if (context?.moment && !options.focusedTutorial) lines.push(...tutorialMomentLines({ ...context.moment, transcript: [], transcriptMore: 0 }));
     // [Claude] — 2026-10-04 — … situé dans la structure : quel tour, chaque accord à sa place,
     // les accords de passage et les remplacements qui y tombent.
-    if (context?.moment && context?.structure) lines.push(...structureMomentLines(context.structure, context.moment));
+    if (context?.moment && context?.structure && !options.focusedTutorial) lines.push(...structureMomentLines(context.structure, context.moment));
     // [Claude] — 2026-10-04 — … et ce qu'y font ses lignes : lick, approche, remplacement
     // (melodic-moves.js ; Narcisse : « à quel moment il lick, à quel moment il fait un
     // mouvement pour arriver à une destination, ou pour remplacer un accord structurel »).
-    if (context?.moment && context?.noteEvents?.length) {
+    if (context?.moment && context?.noteEvents?.length && !options.focusedTutorial) {
       lines.push(...movesLines(lineMoves({ notes: context.noteEvents, chords: context.chords, structure: context.structure, start: context.moment.start, end: context.moment.end })));
       // [Claude] — 2026-11-01 — Narcisse : « j'aimerais comprendre ce que joue le prof dans sa
       // cover […] les inner voicings, les mouvements entre deux accords principaux, les voicings
@@ -1576,16 +1581,10 @@ function formatContext(context, options = {}) {
       lines.push(...teacherVoicingLines({ notes: context.noteEvents, chords: context.chords, start: context.moment.start, end: context.moment.end }));
     }
 
-    if (context?.transcript?.length) {
-      lines.push('');
-      lines.push('## Transcription automatique de la parole (souvent imparfaite : un indice, pas une source sûre ; le pianiste ne la voit pas)');
-      for (const line of context.transcript) {
-        const time = formatTime(line.start);
-        lines.push(`[${time}] ${line.text || ''}`);
-      }
-    }
     lines.push('');
-    if (context?.notesTimeline?.length || context?.noteEvents?.length) {
+    if (options.focusedTutorial) {
+      if (context.notesUnavailable) lines.push(`Limite du relevé : ${context.notesUnavailable}`);
+    } else if (context?.notesTimeline?.length || context?.noteEvents?.length) {
       lines.push('## Notes jouées par le pianiste (moment accord : main gauche | main droite · puis la ligne jouée)');
       if (context.notesTimeline?.length) lines.push(...context.notesTimeline);
       else lines.push(`${context.noteEvents.length} événements de notes sont disponibles pour le lecteur du passage. N'invente pas de répartition des mains ni de notes absentes du relevé.`);
@@ -1621,14 +1620,14 @@ function formatContext(context, options = {}) {
   if (type === 'tutorial') lines.push(...evidenceLines(tutorialEvidence(context)));
 
   // [Claude] — 2026-09-25 — « Qu'en penses-tu ? » : portrait du passage joué.
-  if (Array.isArray(context?.take) && context.take.length) {
+  if (!options.focusedTutorial && Array.isArray(context?.take) && context.take.length) {
     lines.push('');
     lines.push(...context.take);
     if (context.playing?.passage?.events?.length) lines.push('Pour lui faire réentendre ce passage (ou une partie : sa mélodie, une main, un moment) : play_my_playing (source « passage »).');
     lines.push('');
   }
 
-  lines.push(...playingHarmonyFacts(context?.playing?.passage||context?.playing?.session));
+  if (!options.focusedTutorial) lines.push(...playingHarmonyFacts(context?.playing?.passage||context?.playing?.session));
 
   if (options.attachment) return lines.join('\n');
 
@@ -1637,12 +1636,13 @@ function formatContext(context, options = {}) {
       'Distingue les faits de chaque source par son titre. '
       + 'Pour une relecture, identifie la source que le pianiste demande à entendre.');
     for (const source of context.sources) {
+      if (options.focusedTutorial && source.context && source.context.type !== 'tutorial') continue;
       lines.push(`### ${source.title} (${source.kind})`);
       if (source.status === 'processing') {
         const progress = Number.isFinite(source.progress) ? ` (${Math.round(source.progress * 100)} %)` : '';
         lines.push(`En cours d’analyse${progress}. Réponds avec les pièces prêtes et signale que celle-ci est en cours d’analyse.`);
       } else {
-        const text = source.context ? formatContext(source.context, { attachment: true }) : '';
+        const text = source.context ? formatContext(source.context, { ...options, attachment: true }) : '';
         lines.push(text || 'Le contenu de cette pièce n’est pas disponible pour ce tour.');
       }
     }
@@ -1754,7 +1754,7 @@ N'écris jamais d'appel d'outil dans ta réponse (suggest_actions(…), play_pro
 le pianiste le verrait tel quel.
 `;
 
-function buildChatCompletionPayload(config, payloadMessages, { includeTools = true, useMaxTokens = false, tutorialTools = false, exerciseTools = false, playingTools = false, consultTool = false, rememberTool = false, harmonizeTool = false, libraryTools = false, maxTokens = 1200, reasoningEffort = null } = {}) {
+function buildChatCompletionPayload(config, payloadMessages, { includeTools = true, useMaxTokens = false, tutorialTools = false, exerciseTools = false, playingTools = false, consultTool = false, rememberTool = false, harmonizeTool = false, libraryTools = false, tutorialExplanation = false, maxTokens = 1200, reasoningEffort = null } = {}) {
   const body = {
     model: config.model,
     messages: payloadMessages,
@@ -1787,7 +1787,10 @@ function buildChatCompletionPayload(config, payloadMessages, { includeTools = tr
   } else {
     body.max_completion_tokens = room;
   }
-  if (includeTools) {
+  if (includeTools && tutorialExplanation) {
+    body.tools = consultTool ? [SUGGEST_ACTIONS_TOOL, CONSULT_CONVERSATION_TOOL] : [SUGGEST_ACTIONS_TOOL];
+    body.tool_choice = 'auto';
+  } else if (includeTools) {
     body.tools = [PLAY_NOTE_TOOL, SUGGEST_ACTIONS_TOOL, PLAY_VOICING_TOOL, PLAY_LICK_TOOL, PLAY_SCALE_TOOL, PLAY_PROGRESSION_TOOL, PLAY_MELODY_CHORDS_TOOL];
     // Outils du tutoriel seulement quand ses notes sont connues.
     if (tutorialTools) body.tools.push(PLAY_TUTORIAL_PASSAGE_TOOL);
@@ -2134,7 +2137,7 @@ function normalizePayloadMessages(messages) {
     .filter((m) => m.role === 'system' || m.role === 'user' || m.role === 'assistant');
 }
 
-async function retryWithInternalReminder(config, payloadMessages, originalAssistantContent, reminderText, { includeTools = true, tutorialTools = false, exerciseTools = false, playingTools = false, consultTool = false, rememberTool = false, harmonizeTool = false, libraryTools = false, maxTokens = 1200 } = {}) {
+async function retryWithInternalReminder(config, payloadMessages, originalAssistantContent, reminderText, { includeTools = true, tutorialTools = false, exerciseTools = false, playingTools = false, consultTool = false, rememberTool = false, harmonizeTool = false, libraryTools = false, tutorialExplanation = false, maxTokens = 1200 } = {}) {
   const retryMessages = normalizePayloadMessages([
     ...payloadMessages,
     { role: 'assistant', content: originalAssistantContent },
@@ -2142,7 +2145,7 @@ async function retryWithInternalReminder(config, payloadMessages, originalAssist
   ]);
   const ollamaCloud = !includeTools && isOllamaCloudUrl(config.baseUrl);
   // [Claude] — 2026-09-25 — La relance garde les outils du tutoriel (rejouer un passage du professeur).
-  const result = await callChatCompletionOnce(config, buildChatCompletionPayload(config, retryMessages, { includeTools, useMaxTokens: ollamaCloud, maxTokens, tutorialTools: includeTools && tutorialTools, exerciseTools: includeTools && exerciseTools, playingTools: includeTools && playingTools, consultTool: includeTools && consultTool, rememberTool: includeTools && rememberTool, harmonizeTool: includeTools && harmonizeTool, libraryTools: includeTools && libraryTools }));
+  const result = await callChatCompletionOnce(config, buildChatCompletionPayload(config, retryMessages, { includeTools, useMaxTokens: ollamaCloud, maxTokens, tutorialExplanation, tutorialTools: includeTools && tutorialTools, exerciseTools: includeTools && exerciseTools, playingTools: includeTools && playingTools, consultTool: includeTools && consultTool, rememberTool: includeTools && rememberTool, harmonizeTool: includeTools && harmonizeTool, libraryTools: includeTools && libraryTools }));
   // Un contrôle de validation ne doit pas effacer une réponse existante si sa relance est vide.
   return result.ok && !hasCompletionOutput(result.choice) ? completionFailure(result, 'retry') : result;
 }
@@ -2353,10 +2356,23 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     // Le contexte du tour d'écoute suit la source demandée, même si d'autres cartes sont ouvertes.
     context = { ...replay.context, playing, sources: restored.sources };
   } else context = personalContext(restored);
+  const tutorials = [
+    ...(context?.type === 'tutorial' ? [context] : []),
+    ...(context?.sources || []).map((source) => source.context).filter((source) => source?.type === 'tutorial'),
+  ];
+  // Une question sur la ligne de la vidéo ne porte pas sur la provenance de l'exemple MIDI précédent.
+  const tutorialLineQuestion = !review && !replay && !asksForExample(message) && !explicitPlaybackRequest(message)
+    && asksAboutTutorialMelody(message)
+    && (isExplanationQuestion(message) || /\?|\b(?:quel|quelles?|which|what)\b/i.test(message))
+    && (TUTORIAL_REFERENCE.test(message) || (tutorials.length && /\b(?:la ligne|la m[ée]lodie|les notes? du dessus|la voix)\b/i.test(message)));
+  if (tutorialLineQuestion && !tutorials.some((t) => t.noteEvents?.length || tutorialSpeech(t).length)) {
+    return { ok: true, content: 'Je ne sais pas quelle est la ligne mélodique : je n’ai ni les notes relevées ni la parole du professeur pour cette vidéo.',
+      toolResult: { played: [], ignored: 0, suggestions: [], example: null, voicing: null }, suggestedActions: [], autoplay: false };
+  }
   const memory=buildConversationMemory(messages,{take:context?.playing?.passage,conversationId});
   const command = await memoryCommandAnswer(message, { memory, messages });
   if (command) return command;
-  if(!skipHarmonyBrief&&!review&&!replay){
+  if(!skipHarmonyBrief&&!review&&!replay&&!tutorialLineQuestion){
     const guided=harmonyBriefTurn({message,messages,context});
     if(guided?.reply)return guided.reply;
     if(guided?.request){
@@ -2410,14 +2426,14 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     if(next.pattern==='block'&&!/\b(?:plaque\w*|block|en bloc)\b/.test(text))delete next.pattern;
     return {...call,function:{...call.function,arguments:JSON.stringify(next)}};
   };
-  const personalScope=review||scope.kind==='personal';
+  const personalScope=!tutorialLineQuestion&&(review||scope.kind==='personal');
   // « Joue-moi un Cmaj7 en position fermée », « … ma mélodie en melody chords » : ni l'un ni
   // l'autre ne demande de convertir la prise dans un style (« en <mots> » était lu comme tel).
   const ownMelodyChords=wantsMelodyChords(message);
   const capability=personalScope&&!ownMelodyChords?personalStyleCapabilityAnswer({message,context,messages}):null;if(capability)return capability;
-  const style = playingStyleAnswer({ message, messages, context });
+  const style = !tutorialLineQuestion && playingStyleAnswer({ message, messages, context });
   if (style) return style;
-  const explained=proposalExplanationAnswer({message,memory});if(explained)return explained;
+  const explained=!tutorialLineQuestion && proposalExplanationAnswer({message,memory});if(explained)return explained;
   const { profile } = await loadProfile();
   const preferences = [
     ...(profile?.text.split('\n').filter((line) => !line.startsWith('Proposition de référence (')) || []),
@@ -2468,16 +2484,16 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   }
   // La compatibilité et les notes d'une adaptation ne dépendent jamais du modèle.
   // Un refus ne déclenche aucune génération de secours, même sans clé ou réseau.
-  const continuation = !review ? tutorialConversation(message, context, messages) : null;
+  const continuation = !review && !tutorialLineQuestion ? tutorialConversation(message, context, messages) : null;
   if (continuation?.answer) return { ok: true, content: continuation.answer, toolResult: { played: [], ignored: 0, suggestions: [], example: null, voicing: null }, suggestedActions: [], autoplay: false };
   const evidence = !review ? tutorialEvidence(context) : null;
-  const meaning = !review ? tutorialMeaningAnswer(message, context, evidence) : null;
+  const meaning = !review && !tutorialLineQuestion ? tutorialMeaningAnswer(message, context, evidence) : null;
   if (meaning) {
     const hear = `Fais-moi entendre le ${evidence.degrees} de la vidéo.`;
     return { ok: true, content: meaning, toolResult: { played: [], ignored: 0, suggestions: [], example: null, voicing: null }, suggestedActions: [{ label: hear, message: hear }], autoplay: false };
   }
-  const followup = !review ? continuation?.transfer || insertionFollowup(message, messages, context) || transferFollowup(message, messages) : null;
-  const transfer = !review ? sourceTransferRequest(message, context || {}, followup || {}) : null;
+  const followup = !review && !tutorialLineQuestion ? continuation?.transfer || insertionFollowup(message, messages, context) || transferFollowup(message, messages) : null;
+  const transfer = !review && !tutorialLineQuestion ? sourceTransferRequest(message, context || {}, followup || {}) : null;
   if (transfer) {
     const content = transfer.example
       ? `${transfer.summary}\n\n${transfer.text}`
@@ -2543,11 +2559,15 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   // [Claude] — 2026-11-11 — Tout l'échange reste accessible au modèle (conversation-recall.js) : une
   // chronologie numérotée, les versions, la demande en attente et les extraits anciens utiles, puis
   // les derniers messages tels quels. Avant : vingt messages et un rappel par mots communs.
-  const recall = composeConversationRecall(Array.isArray(messages) ? messages : [], message, { mode: usesCompactPrompt(config.baseUrl) ? 'compact' : 'full', currentModel: config.model });
+  const compactPrompt = usesCompactPrompt(config.baseUrl);
+  const focusedTutorial = compactPrompt && tutorialLineQuestion;
+  const recall = composeConversationRecall(Array.isArray(messages) ? messages : [], message, { mode: compactPrompt ? 'compact' : 'full', currentModel: config.model });
   const consultTool = recall.stats.total > recall.stats.recent + 1;
-  const rememberTool = Boolean(profile?.auto.enabled);
+  const rememberTool = !tutorialLineQuestion && Boolean(profile?.auto.enabled);
   const contextText = [
-    profileForPrompt(profile), formatContext(context || {}, { copilotStyleId }), conversationMemoryContext(memory),
+    tutorials.length || tutorialLineQuestion ? TUTORIAL_EVIDENCE_GUIDANCE : '',
+    formatContext(context || {}, { copilotStyleId, question: message, focusedTutorial }),
+    profileForPrompt(profile), focusedTutorial ? '' : conversationMemoryContext(memory),
     recall.context, rememberTool ? REMEMBER_GUIDANCE : '',
   ].filter(Boolean).join('\n\n');
   // [Claude] — 2026-09-25 — Notes du professeur (tutoriel) : pour ses outils, pas pour le texte.
@@ -2571,7 +2591,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   // ses évènements exacts, pour play_my_playing ; jamais dans le texte envoyé.
   const playingData = context?.playing?.session?.events?.length || context?.playing?.passage?.events?.length ? context.playing : null;
   // Proposé seulement quand une prise est là et que le modèle peut vraiment recevoir ses notes.
-  const harmonizeTool = !review && generationMode !== 'local' && Boolean(playingData?.passage?.events?.length);
+  const harmonizeTool = !review && !tutorialLineQuestion && generationMode !== 'local' && Boolean(playingData?.passage?.events?.length);
   // [Claude] — 2026-11-12 — Toute la bibliothèque (Narcisse : « que Copilote ait accès à toute la
   // bibliothèque pour réutiliser leurs contenus et faire des combinaisons ») : exercices et
   // tutoriels relevés. Catalogue dans les consignes ; avec les petits budgets (Groq, OpenRouter),
@@ -2585,9 +2605,9 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   const libraryAsked = usesCompactPrompt(config.baseUrl)
     ? Boolean(libraryPartsFromText(message, libraryTutorials) || libraryCombination(message) || /biblioth/i.test(message || '') || recentLibrary)
     : libraryRequest(message, messages) || recentLibrary;
-  const libraryTools = !review && (libraryAsked || !usesCompactPrompt(config.baseUrl));
+  const libraryTools = !review && !tutorialLineQuestion && (libraryAsked || !compactPrompt);
   const library = libraryTools ? { tutorials: libraryTutorials } : null;
-  const toolOptions = { tutorialTools: Boolean(tutorialData), exerciseTools: Boolean(exerciseData), playingTools: Boolean(playingData), consultTool, rememberTool, harmonizeTool, libraryTools };
+  const toolOptions = { tutorialTools: Boolean(tutorialData), exerciseTools: Boolean(exerciseData), playingTools: Boolean(playingData), consultTool, rememberTool, harmonizeTool, libraryTools, tutorialExplanation: tutorialLineQuestion };
   const toolContext = { styleId: copilotStyleId, tutorial: tutorialData, exercise: exerciseData, playing: playingData, library, tutorials: libraryTutorials };
   // Groq rejette tout champ inconnu dans les messages (timestamp, toolResult,
   // etc.). On ne garde que role et content pour la requête réseau.
@@ -2599,7 +2619,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   const knownScale = scaleRequest ? buildScaleNotes(scaleRequest) : null;
   const scaleFacts = knownScale ? `\n\nRéférence calculée par l'application pour cette question : ${knownScale.title}, ${knownScale.names.join(' – ')}. Ces notes priment sur toute supposition. Pour une gamme demandée, utiliser play_scale, pas play_lick.` : '';
   const payloadMessages = normalizePayloadMessages([
-    { role: 'system', content: `${usesCompactPrompt(config.baseUrl) ? COMPACT_COPILOT_SYSTEM_PROMPT : COPILOT_SYSTEM_PROMPT}\n\nInstrument de cette application : PIANO. Décris le clavier et les touches, pas un manche, des frettes ou des positions de guitare. Ne propose pas de doigté précis sans données pour le justifier. Ne recopie aucune instruction de génération de suggestions dans ta réponse.${usesCompactPrompt(config.baseUrl) ? `\n\n${LEVEL_GUIDANCE_COMPACT}` : ''}\n\n## Bibliothèque de mouvements de référence\n${usesCompactPrompt(config.baseUrl) ? compactMovementsReference(movementsLibrary.movements) : MOVEMENTS_REFERENCE}\n\n${library ? (usesCompactPrompt(config.baseUrl) ? `${COMPACT_LIBRARY_GUIDANCE}\n${libraryCatalogue(library.tutorials, { compact: true })}\n\n` : `${LIBRARY_GUIDANCE}\n${libraryCatalogue(library.tutorials)}\n\n`) : ''}${contextText}${scaleFacts}` },
+    { role: 'system', content: `${usesCompactPrompt(config.baseUrl) ? COMPACT_COPILOT_SYSTEM_PROMPT : COPILOT_SYSTEM_PROMPT}\n\nInstrument de cette application : PIANO. Décris le clavier et les touches, pas un manche, des frettes ou des positions de guitare. Ne propose pas de doigté précis sans données pour le justifier. Ne recopie aucune instruction de génération de suggestions dans ta réponse.${usesCompactPrompt(config.baseUrl) ? `\n\n${LEVEL_GUIDANCE_COMPACT}` : ''}\n\n${focusedTutorial ? '' : `## Bibliothèque de mouvements de référence\n${compactPrompt ? compactMovementsReference(movementsLibrary.movements) : MOVEMENTS_REFERENCE}\n\n`}${library ? (usesCompactPrompt(config.baseUrl) ? `${COMPACT_LIBRARY_GUIDANCE}\n${libraryCatalogue(library.tutorials, { compact: true })}\n\n` : `${LIBRARY_GUIDANCE}\n${libraryCatalogue(library.tutorials)}\n\n`) : ''}${contextText}${scaleFacts}` },
     ...sanitized,
   ]);
   // [Claude] — 2026-10-09 — « Fais-le-moi entendre » renvoie à la question et à la réponse d'avant.
@@ -2611,7 +2631,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
       ? `\n\n${structureFocus(context.structure || null, { hear: asksForExample(message) })}`
       : '';
     // « Fait la 2 alors » : l'option choisie est rendue explicite (le modèle ne la retrouvait pas).
-    const choice = numberedChoice(message, messages);
+    const choice = !tutorialLineQuestion && numberedChoice(message, messages);
     // (Même résolution plus bas pour décider si l'écoute préparée est due.)
     const chosen = choice ? `\n\n(Le pianiste choisit l’option ${choice.number} de ta réponse précédente : « ${choice.text} ». Réalise-la maintenant, ou dis simplement pourquoi tu ne peux pas.)` : '';
     payloadMessages.push({ role: 'user', content: `${message}${focus}${chosen}` });
@@ -2767,7 +2787,9 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
       && /(?:septième|7e)[\s\S]{0,100}(?:tierce|3ce)[\s\S]{0,100}(?:sixième|6te)|(?:sur|à) n[’']importe quel accord/i.test(content)) {
       return { ok: true, content: tutorialMeaningAnswer('Il raconte quoi ?', context, evidence), toolResult: { played: [], ignored: 0, suggestions: [], example: null, voicing: null }, suggestedActions: [], autoplay: false };
     }
-    const rawToolCalls = toolsMode ? first.choice.tool_calls : undefined;
+    const rawToolCalls = toolsMode ? (tutorialLineQuestion
+      ? first.choice.tool_calls?.filter((call) => call?.function?.name === 'suggest_actions')
+      : first.choice.tool_calls) : undefined;
     if ([...(rawToolCalls || []), ...extractTextToolCalls(content).calls].some((c) => c?.function?.name === 'apply_tutorial_passage')) {
       // Les demandes reconnues ont déjà été traitées au-dessus. Le modèle ne
       // peut pas autoriser lui-même une adaptation ni en choisir la cible.
@@ -2905,7 +2927,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
       exampleHeldBack = kept.length !== effectiveToolCalls.length;
       effectiveToolCalls = kept;
     }
-    let toolResult = personalFocus && !toolsMode ? { played: [], ignored: 0, suggestions: [], example: null, voicing: null } : toolsMode
+    let toolResult = (personalFocus || tutorialLineQuestion) && !toolsMode ? { played: [], ignored: 0, suggestions: [], example: null, voicing: null } : toolsMode
       ? executeToolCalls(effectiveToolCalls, content, takeAsk ? { ...toolContext, variation: takeAsk.variation } : toolContext)
       : parsePlayNoteAnnotations(content);
     if (toolResult.content) content = toolResult.content;

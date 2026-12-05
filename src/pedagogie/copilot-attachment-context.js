@@ -46,14 +46,11 @@ export function compactAttachmentContext(kind, title, raw) {
   const partial = raw.chords?.length > MAX_CHORDS ? 'Relevé résumé : ' + MAX_CHORDS + ' accords sur ' + raw.chords.length + ', au début.' : '';
   const chords = compactChords(raw.chords);
   if (type === 'tutorial') {
-    const allTranscript = Array.isArray(raw.transcript) ? raw.transcript : [];
-    const transcript = allTranscript.slice(0, 12).map((line) => ({ start: line?.start || 0, text: text(line?.text) }));
     const summary = [
       text(raw.summary), partial,
-      allTranscript.length > 12 ? 'Extrait de la parole : 12 passages sur ' + allTranscript.length + '.' : '',
     ].filter(Boolean).join(' ');
     return {
-      type, name, key, duration, path: raw.path, chords, transcript, summary,
+      type, name, key, duration, path: raw.path, chords, transcript: raw.transcript, summary,
       notesTimeline: linesOf(raw.notesTimeline, 16), sourceLabel: text(raw.sourceLabel), notesUnavailable: text(raw.notesUnavailable),
       // Données du lecteur. Le prompt lit notesTimeline ; il ne sérialise pas ces événements.
       noteEvents: raw.noteEvents, pedals: raw.pedals, keyboard: raw.keyboard, moment: raw.moment, activity: raw.activity,

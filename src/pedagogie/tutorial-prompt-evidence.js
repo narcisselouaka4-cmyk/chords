@@ -1,0 +1,113 @@
+import { frenchNoteName } from './example-guide.js';
+
+const SHORT_TUTORIAL_SECONDS = 90;
+const LONG_SPEECH_CHARS = 2200;
+const ATTACK_WINDOW = 0.06;
+const PHRASE_GAP = 0.6;
+const MAX_ATTACKS = 112;
+const MELODY = /\b(?:m[ée]lodi\w*|melod\w*|ligne(?! de basse)|dessus|voix (?:haute|sup[ée]rieure)|top notes?)\b/i;
+export const TUTORIAL_REFERENCE = /\b(?:vid[ée]o|tutos?|tutoriels?|prof(?:esseur)?|cover|pianiste|video|teacher)\b/i;
+const LOCAL_REFERENCE = /\b(?:ici|ce passage|ce moment|l[àa]-dessus|qu['’]a-t-il voulu dire)\b/i;
+const MELODY_CUE = /m[ée]lodi|melody|top (?:line|notes?)|voix (?:du dessus|sup[ée]rieure)|ligne (?:du dessus|de notes)/i;
+
+export const asksAboutTutorialMelody = (question) => MELODY.test(question)
+  && !/\b(?:ma|mon|mes)\s+(?:m[ée]lodie|ligne|dessus|jeu|session)\b/i.test(question);
+
+function stamp(seconds) {
+  const tenths = Math.round(seconds * 10);
+  const whole = Math.floor(tenths / 10);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')},${tenths % 10}`;
+}
+
+function datedRange(start, end) {
+  return `[${stamp(start)}${Number.isFinite(end) && end > start ? `–${stamp(end)}` : ''}]`;
+}
+
+function questionWindow(question, moment) {
+  const times = [...question.matchAll(/\b(\d{1,3}):([0-5]\d)(?:[,.](\d+))?\b/g)]
+    .map(([, m, s, fraction]) => Number(m) * 60 + Number(s) + Number(`0.${fraction || 0}`));
+  if (times.length) return { start: times[0], end: times[1] > times[0] ? times[1] : times[0] + 8 };
+  return moment?.chosen || LOCAL_REFERENCE.test(question) ? moment : null;
+}
+
+function speechScore(line, window, terms, melody) {
+  const end = line.end ?? line.start;
+  const near = window && line.start <= window.end + 4 && end >= window.start - 4;
+  const words = line.text.toLowerCase();
+  return Number(Boolean(near)) * 20 + Number(melody && MELODY_CUE.test(line.text)) * 12
+    + terms.filter((word) => words.includes(word)).length;
+}
+
+export function tutorialSpeech(context) {
+  const transcript = context.transcript?.length ? context.transcript : context.moment?.transcript;
+  return (Array.isArray(transcript) ? transcript : []).filter((line) => Number.isFinite(line?.start)
+    && line.start >= 0 && typeof line.text === 'string' && line.text.trim());
+}
+
+export function tutorialPromptEvidence(context, question = '') {
+  const speech = tutorialSpeech(context).sort((a, b) => a.start - b.start);
+  const short = Number.isFinite(context.duration) && context.duration > 0 && context.duration <= SHORT_TUTORIAL_SECONDS;
+  const melody = asksAboutTutorialMelody(question);
+  const window = questionWindow(question, context.moment);
+  const terms = question.toLowerCase().match(/[\p{L}]{5,}/gu) || [];
+  const ranked = speech.map((line) => ({ line, score: speechScore(line, window, terms, melody) }))
+    .sort((a, b) => b.score - a.score);
+  let room = LONG_SPEECH_CHARS;
+  const excerpt = short ? speech : ranked.flatMap(({ line }) => {
+    if (room < 80) return [];
+    const cueIndex = melody ? line.text.search(MELODY_CUE) : -1;
+    const from = line.text.length > room && cueIndex >= room - 80 ? Math.max(0, cueIndex - 160) : 0;
+    const text = line.text.length <= room ? line.text
+      : `${from ? '…' : ''}${line.text.slice(from, from + room - 2)}…`;
+    room -= text.length + 24;
+    return [{ ...line, text }];
+  }).sort((a, b) => a.start - b.start);
+  const complete = excerpt.length === speech.length && excerpt.every((line, i) => line.text === speech[i].text)
+    && (context.transcript?.length || !context.moment?.transcriptMore);
+  const lines = excerpt.length ? [
+    '',
+    `## Parole du professeur (${complete ? 'transcription intégrale disponible' : 'extraits pertinents'} ; transcription automatique, noms de notes parfois mal reconnus)`,
+    ...excerpt.map((line) => `${datedRange(line.start, line.end)} ${line.text}`),
+  ] : [];
+  if (melody) {
+    const cue = ranked.find(({ line }) => MELODY_CUE.test(line.text))?.line;
+    const start = window ? window.start : short ? 0 : Math.max(0, (cue?.start ?? 0) - 4);
+    const end = window ? window.end : short ? Infinity : start + 40;
+    const notes = upperAttacks(context.noteEvents, start, end);
+    lines.push('', '## Voix du dessus relevée (note la plus aiguë par groupe d’attaques ; à recouper avec la démonstration décrite)');
+    if (notes.length) {
+      lines.push(...phraseLines(notes.slice(0, MAX_ATTACKS)));
+      if (notes.length > MAX_ATTACKS || (!short && !window)) lines.push('Extrait du relevé. Pour la suite, préciser le passage.');
+    } else {
+      lines.push('Aucune voix du dessus exploitable dans ce passage du relevé.');
+    }
+  }
+  return lines;
+}
+
+/** Une attaque de basse seule ou un ornement peut apparaître dans ce relevé brut. */
+function upperAttacks(noteEvents, start, end) {
+  const sorted = (Array.isArray(noteEvents) ? noteEvents : []).filter((note) =>
+    Number.isInteger(note?.midi) && note.midi >= 21 && note.midi <= 108
+    && Number.isFinite(note.start) && note.start >= start && note.start < end)
+    .sort((a, b) => a.start - b.start);
+  const attacks = [];
+  for (const note of sorted) {
+    const attack = attacks.at(-1);
+    if (attack && note.start - attack.start <= ATTACK_WINDOW) attack.midi = Math.max(attack.midi, note.midi);
+    else attacks.push({ start: note.start, midi: note.midi });
+  }
+  return attacks;
+}
+
+function phraseLines(attacks) {
+  const phrases = [];
+  for (const attack of attacks) {
+    const phrase = phrases.at(-1);
+    if (phrase && attack.start - phrase.at(-1).start <= PHRASE_GAP && phrase.length < 16) phrase.push(attack);
+    else phrases.push([attack]);
+  }
+  return phrases.map((phrase) => `${datedRange(phrase[0].start, phrase.at(-1).start)} ${phrase.map(({ midi }) => frenchNoteName(midi)).join(' → ')}`);
+}
+
+export const TUTORIAL_EVIDENCE_GUIDANCE = "Pour expliquer le tutoriel, croise la parole datée du professeur et ce qu'il joue. Ses explications priment pour comprendre son intention. Si la parole et le relevé divergent, signale le désaccord et l'incertitude de la transcription ou du relevé. La voix du dessus est calculée à partir des attaques relevées : relie-la au passage montré et distingue-la de la basse, des noms d'accords et du jeu MIDI de l'utilisateur. Si les données ne permettent pas d'identifier les notes ou le passage, dis que tu ne sais pas. N'invente aucune note ni parole.";
