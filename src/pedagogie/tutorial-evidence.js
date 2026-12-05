@@ -124,8 +124,11 @@ export function tutorialPlayback(message, context, { messages = [] } = {}) {
   if (Number.isFinite(ask?.at)) {
     if (context.moment?.chosen && (ask.at < context.moment.start || ask.at >= context.moment.end)) return { example: null, error: 'Le moment demandé est en dehors de la région sélectionnée. Modifie la région pour écouter ce passage.' };
     window = { start: ask.at, end: context.moment?.chosen ? Math.min(context.moment.end, ask.at + 8) : Math.min(context.duration || Infinity, ask.at + 8) };
+    // [Claude] — 2026-12-05 — « de 0:40 à 1:10 » : la fin dite est respectée (avant, 8 s depuis le début seulement).
+    const times = [...String(message || '').matchAll(/\b(\d{1,2}):(\d{2})\b/g)].map((m) => Number(m[1]) * 60 + Number(m[2]));
+    if (times.length >= 2 && times[1] > times[0] && times[0] === ask.at) window = { start: times[0], end: Math.min(context.duration || Infinity, times[1]) };
   }
-  if (!window || !Number.isFinite(window.start) || !Number.isFinite(window.end) || window.end <= window.start) return { example: null, error: 'Sélectionne le passage complet de la vidéo à rejouer. Je ne remplace pas les notes de cette source par un exemple généré.' };
+  if (!window || !Number.isFinite(window.start) || !Number.isFinite(window.end) || window.end <= window.start) return { example: null, error: 'Sélectionne le passage complet de la vidéo à rejouer. Je ne remplace pas les notes de cette source par un exemple généré. Dans « Vue tuto », trace-le sur la barre sous la vidéo, ou donne-moi ses minutes (par exemple « de 0:40 à 1:10 »).' };
   if (named && evidence && !occurrence) return { example: null, error: `La région sélectionnée ne contient pas un ${evidence.degrees} complet. Élargis-la jusqu’à son accord d’arrivée.` };
   // La transposition reste contrôlée dans le client commun, avec la tonalité corroborée.
   const previous = [...messages].reverse().find((m) => m.role === 'assistant' && !m.isError);

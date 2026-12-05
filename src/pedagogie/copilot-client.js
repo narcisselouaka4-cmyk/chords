@@ -1205,6 +1205,10 @@ export function executeToolCalls(toolCalls, assistantContent = '', { styleId = '
       if (!example) {
         ignored += 1;
         addNote(`_(Aucune note du pianiste n'a été lue entre ${formatTime(Number(args.start))} et ${formatTime(Number(args.end))}.)_`);
+      } else if (!example.source) {
+        // [Claude] — 2026-12-05 — Sans source, le passage rejoué par le modèle s'affichait en liste brute « Notes jouées »
+        // (vu par Narcisse avec un Short joint) au lieu de sa carte d'écoute.
+        example.source = { kind: 'passage vidéo', path: tutorial.path, start: Number(args.start), end: Number(args.end), key: tutorial.key || null };
       }
     } else if (fn === 'apply_tutorial_passage') {
       // [Claude] — 2026-10-03 — Ce que fait le prof, reconstruit sur la progression demandée.

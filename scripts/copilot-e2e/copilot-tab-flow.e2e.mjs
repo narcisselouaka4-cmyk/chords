@@ -70,6 +70,17 @@ try {
   const kept = await p.evaluate(async () => (await import('/pedagogie/copilot-tab.js')).getConversationAttachments());
   assert.equal(kept.filter((a) => a.status === 'ready').length, 1, 'La vidéo reste jointe');
 
+  // 05/12 : la pièce jointe part avec le message (comme une image) : elle quitte le champ et vit dans la bulle.
+  assert.ok(await p.$('.copilot-attachments .copilot-attachment .copilot-attachment-remove'), 'croix de retrait dans le champ');
+  mock.enqueue({ text: 'Le pianiste joue un accord de Do.' });
+  await p.evaluate(() => document.getElementById('copilot-send-btn').click());
+  await p.waitForSelector('.copilot-message.is-user .copilot-message-attachments .copilot-attachment', { timeout: 20000 });
+  assert.equal(await p.$eval('.copilot-attachments', (n) => n.hidden), true, 'le champ est vidé de la pièce envoyée');
+  const bubble = await p.$eval('.copilot-message.is-user .tr-message-content', (n) => n.textContent);
+  assert.ok(!/Je t’envoie/.test(bubble), 'la bulle montre la carte, sans phrase répétée');
+  assert.ok(/Cours de test/.test(JSON.stringify(mock.requests.at(-1)?.body || {})), 'le modèle reçoit la pièce jointe');
+  if (shots) await p.screenshot({ path: `${shots}/flow-2b-envoye.png` });
+
   // Exercices → « Demander au Copilote » : l'onglet Copilote IA s'ouvre.
   await p.click('.tab-btn[data-tab="practice"]');
   await p.evaluate(() => document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'exercise' } })));

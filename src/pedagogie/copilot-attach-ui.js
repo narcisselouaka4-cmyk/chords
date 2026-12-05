@@ -10,23 +10,9 @@ import {
   listAnalysisGrids, listAnalyzedTutorials, listMyPlaying, listStudioTracks, sendToAnalysis, sendToStudio,
 } from './copilot-attach.js';
 import { getConversationAttachments, removeConversationAttachment } from './copilot-tab.js';
+import { ICONS, attachmentCard, attachmentPath } from './attachment-card.js';
+export { attachmentPath };
 
-const svg = (d, size = 16) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const ICONS = {
-  plus: svg('<path d="M12 5v14M5 12h14"/>', 17),
-  video: svg('<rect x="2" y="5" width="15" height="14" rx="2"/><path d="m17 10 5-3v10l-5-3"/>'),
-  youtube: svg('<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>'),
-  tutos: svg('<path d="M4 4h6v16H4zM14 4h6v16h-6z"/>'),
-  session: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v8M12 5v8M16 5v8"/>'),
-  studio: svg('<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>'),
-  analysis: svg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>'),
-  take: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
-  exercise: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>'),
-  back: svg('<path d="M15 18l-6-6 6-6"/>'),
-  close: svg('<path d="M6 6l12 12M18 6 6 18"/>', 14),
-  chevron: svg('<path d="m6 9 6 6 6-6"/>', 14),
-};
-const KIND_ICON = { tutorial: 'video', youtube: 'youtube', session: 'session', take: 'take', studio: 'studio', analysis: 'analysis', exercise: 'exercise' };
 
 // Les entrées du « + », dans l'ordre des maquettes. « Jouer maintenant » reste le bouton « Qu'en penses-tu ? » du champ :
 // pas de seconde entrée pour la même chose.
@@ -79,21 +65,8 @@ function iconButton(className, icon, label) {
   return button;
 }
 
-/** Chemin d'une vidéo jointe, s'il est connu (pièce jointe récente ou ancienne conversation d'un tuto). */
-export function attachmentPath(attachment) {
-  const ref = attachment?.ref;
-  const candidate = typeof ref === 'string' ? ref : ref?.path || ref?.key;
-  return typeof candidate === 'string' && /[/\\]/.test(candidate) && /\.mp4$/i.test(candidate) ? candidate : null;
-}
 const isTuto = (a) => ['tutorial', 'youtube'].includes(a?.kind) && a.status === 'ready' && attachmentPath(a);
 
-function statusText(a) {
-  if (a.status === 'failed') return a.error || 'Échec';
-  if (a.status === 'ready') return a.keyboard?.readable === false ? 'Pas de clavier lumineux à l’écran · lu par le son' : 'Prêt';
-  const pct = Number.isFinite(a.progress) && a.progress > 0 ? ` ${Math.round(a.progress * 100)} %` : '';
-  if (a.kind === 'youtube' && /t[ée]l[ée]charg|download/i.test(String(a.step || ''))) return `Téléchargement${pct}`;
-  return `${a.step && !/^Prêt$/.test(a.step) ? a.step : 'Analyse en cours'}${pct}`;
-}
 
 export function mountCopilotAttachUi(root = document.getElementById('practice-view-copilot')) {
   const composer = root?.querySelector('.tr-composer');
@@ -217,23 +190,11 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
   function renderStrip(attachments) {
     strip.replaceChildren();
     const routesAfter = [];
-    const shown = (attachments || []).filter((a) => a && !String(a.id || '').startsWith('legacy:'));
+    // Une pièce envoyée avec un message vit dans sa bulle ; le champ ne garde que celles à envoyer.
+    const shown = (attachments || []).filter((a) => a && !a.sentWith && !String(a.id || '').startsWith('legacy:'));
     strip.hidden = !shown.length;
     for (const a of shown) {
-      const tutoKind = ['tutorial', 'youtube'].includes(a.kind) ? ' is-tuto' : '';
-      const chip = el('div', `copilot-attachment is-${a.status || 'pending'}${tutoKind}`);
-      const icon = el('span', 'copilot-attachment-icon');
-      icon.innerHTML = ICONS[KIND_ICON[a.kind] || 'video'];
-      const text = el('span', 'copilot-attachment-text');
-      text.append(el('span', 'copilot-attachment-title', a.title || 'Pièce jointe'), el('span', 'copilot-attachment-status', statusText(a)));
-      const remove = iconButton('copilot-attachment-remove', ICONS.close, `Retirer ${a.title || 'la pièce jointe'}`);
-      remove.onclick = () => { void removeConversationAttachment(a.id); };
-      chip.append(icon, text, remove);
-      if (a.status === 'processing' && Number.isFinite(a.progress)) {
-        const bar = el('span', 'copilot-attachment-progress');
-        bar.style.setProperty('--progress', `${Math.max(0.04, Math.min(1, a.progress)) * 100}%`);
-        chip.append(bar);
-      }
+      const chip = attachmentCard(a, { onRemove: () => { void removeConversationAttachment(a.id); } });
       strip.append(chip);
       // Vidéo sans clavier lumineux : les deux chemins, directement (Narcisse, 04/12).
       const path = attachmentPath(a);

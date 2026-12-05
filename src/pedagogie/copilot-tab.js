@@ -35,6 +35,7 @@ import {
 } from './conversation-continuity.js';
 import { addAttachment, attachmentKey, contextSourcesOf, matchesAttachmentSource, removeAttachment, updateAttachment } from './conversation-attachments.js';
 import { editUserMessage, regenerateLastResponse, selectVersion, versionInfo } from './message-versions.js';
+import { attachmentCard } from './attachment-card.js';
 import { sendCopilotMessage, extractTextToolCalls, wantsToHear, cancelCopilotRequest } from './copilot-client.js';
 import { copilotErrorText } from './copilot-errors.js';
 import { undoAutoMemory, memoryNoticeText } from './auto-memory.js';
@@ -1326,6 +1327,11 @@ function publishAttachments(entry) {
   }));
 }
 
+/** Pièces jointes encore dans le champ (pas encore parties avec un message). */
+function unsentAttachments(entry) {
+  return (entry?.attachments || []).filter((a) => !a.sentWith && !String(a.id || '').startsWith('legacy:'));
+}
+
 export function getConversationAttachments() {
   return structuredClone(keeper.current()?.attachments || []);
 }
@@ -1604,7 +1610,16 @@ function renderOneMessage(msg, { last = false } = {}) {
   const { text, notes } = isUser ? { text: msg.content, notes: '' } : splitAnswerNotes(extractTextToolCalls(msg.content).content, msg.toolResult?.transferText);
   const visibleText = !isUser && !String(text || '').trim() && !msg.toolResult?.example
     ? 'Cette réponse enregistrée est vide. Repose ta question pour obtenir une nouvelle réponse.' : text;
-  renderMessageText(content, visibleText);
+  if (isUser && msg.attachmentIds?.length) {
+    const known = keeper.current()?.attachments || [];
+    const box = el('div', { className: 'copilot-message-attachments' });
+    for (const id of msg.attachmentIds) {
+      const attachment = known.find((a) => a.id === id);
+      if (attachment) box.appendChild(attachmentCard(attachment));
+    }
+    if (box.childElementCount) content.appendChild(box);
+  }
+  if (!(isUser && msg.attachmentOnly && msg.attachmentIds?.length)) renderMessageText(content, visibleText);
   if (isUser && msg.take?.events?.length) content.append(createTakePlayer(msg.take, { id: msg.take.id || `take-${msg.timestamp}` }));
   if (isUser) {
     const tools = renderQuestionTools(msg, content);
@@ -2285,13 +2300,17 @@ async function sendUserMessage() {
   if (liveTake.isCapturing()) { renderReviewButton('Arrête la prise pour pouvoir la réécouter et l’envoyer.'); return; }
   if (dictation && dictation.state() !== 'idle') return;
   if (draftTake) return reviewPassage(draftTake);
-  const text = els.input.value.trim();
+  // [Claude] — 2026-12-05 — Comme une image dans ChatGPT : une pièce jointe seule peut partir, avec une phrase simple.
+  const pending = unsentAttachments(keeper.current());
+  const text = els.input.value.trim() || (pending.length === 1 ? `Je t’envoie « ${pending[0].title} ».`
+    : pending.length ? `Je t’envoie ${pending.length} pièces jointes : ${pending.map((a) => `« ${a.title} »`).join(', ')}.` : '');
   if (!text) return;
+  const attachmentOnly = !els.input.value.trim();
   els.input.value = '';
   autoGrowInput();
   // Envoyé depuis la case (Entrée) : le choix ouvert se referme.
   if (els.chooser) closeChooser({ restore: false });
-  await runCopilotTurn(text);
+  await runCopilotTurn(text, { attachmentOnly });
 }
 
 // [Claude] — 2026-11-11 — Les messages d'erreur vivent dans copilot-errors.js (une phrase par
@@ -2351,7 +2370,7 @@ async function conversationTurnContext(entry) {
  * @param {string} text
  * @param {{review?: boolean, take?: object|null, revisedEntry?: object|null}} [options]
  */
-async function runCopilotTurn(text, { review = false, take = null, revisedEntry = null } = {}) {
+async function runCopilotTurn(text, { review = false, take = null, revisedEntry = null, attachmentOnly = false } = {}) {
   if (turnBusy) return;
   // [Claude] — 2026-09-26 — Narcisse : « on ne peut plus converser avec l'IA, la case
   // ne réagit plus, même en rechargeant ». La case était désactivée pendant chaque
@@ -2380,7 +2399,17 @@ async function runCopilotTurn(text, { review = false, take = null, revisedEntry 
     const userMessage = revisedEntry ? turnMessages.at(-1) : {
       role: 'user', content: text, ...(take ? { take } : {}), ...(review ? { review } : {}), timestamp: new Date().toISOString(),
     };
-    if (!revisedEntry) turnMessages.push(userMessage);
+    if (!revisedEntry) {
+      const pending = unsentAttachments(entry);
+      if (pending.length) {
+        userMessage.attachmentIds = pending.map((a) => a.id);
+        // La phrase écrite à sa place sert au modèle ; la bulle ne montre que la carte (aucune répétition).
+        if (attachmentOnly) userMessage.attachmentOnly = true;
+        entry.attachments = entry.attachments.map((a) => (userMessage.attachmentIds.includes(a.id) ? { ...a, sentWith: userMessage.timestamp } : a));
+        publishAttachments(entry);
+      }
+      turnMessages.push(userMessage);
+    }
     keeper.beginTurn(entry);
     // Ce qui vient de partir n'est plus un brouillon.
     keeper.setDraft(els.input ? els.input.value : '', entry);
