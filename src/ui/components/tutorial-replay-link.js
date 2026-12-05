@@ -26,9 +26,18 @@ export function replayTimeAt(example, seconds) {
   return map.at(-1)[0] + seconds - map.at(-1)[1];
 }
 
-export function bindTutorialReplayLink({ video, getPath }) {
+// [Claude] — 2026-12-05 — Narcisse entend et voit un décalage entre le clavier de la vidéo et le rejeu. Le relevé est calé
+// sur le son réel à 20 ms près (mesuré sur son Short) : le décalage naît à la lecture. Le lecteur d'exemples avance sur
+// l'horloge du système, mais le son sort ensuite avec le retard de la sortie audio (quelques dizaines de ms en filaire,
+// souvent 150 à 300 ms en Bluetooth). L'image se cale donc sur ce qu'on ENTEND : position moins ce retard.
+export function heardPosition(position, latencySec) {
+  const latency = Number.isFinite(latencySec) && latencySec > 0 ? Math.min(latencySec, 0.6) : 0;
+  return Math.max(0, (Number(position) || 0) - latency);
+}
+
+export function bindTutorialReplayLink({ video, getPath, getLatency = () => 0 }) {
   let replay = null, linked = false, active = false, paused = true, position = 0, rate = 1;
-  let saved = null, lastSeek = -Infinity, internalSeek = false, internalRate = false, videoOrigin = false;
+  let saved = null, lastSeek = -Infinity, internalSeek = false, internalRate = false, videoOrigin = false, reported = false;
   const emit = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
   const control = (action, extra = {}) => emit('copilot-example-control', { id: replay?.id, action, ...extra });
   const valid = () => linked && replay?.path === getPath();
@@ -42,8 +51,14 @@ export function bindTutorialReplayLink({ video, getPath }) {
   }
   function sync(force = false) {
     if (!valid() || videoOrigin) return;
-    const target = videoTimeAt(replay.example, position);
+    const latency = Number(getLatency()) || 0;
+    const target = videoTimeAt(replay.example, heardPosition(position, latency));
     const now = performance.now();
+    // Une ligne par rejeu lié, une seconde après le départ : de quoi vérifier sur la machine de Narcisse.
+    if (active && !paused && !reported && position > 1) {
+      reported = true;
+      console.info(`[Rejeu lié] sortie audio ${Math.round(latency * 1000)} ms ; image ${Math.round((video.currentTime - target) * 1000)} ms par rapport au son entendu`);
+    }
     if (!video.seeking && (force || (Math.abs(video.currentTime - target) > .12 && now - lastSeek >= 800))) {
       internalSeek = true; video.currentTime = target; lastSeek = now;
     }
@@ -67,6 +82,7 @@ export function bindTutorialReplayLink({ video, getPath }) {
   });
   document.addEventListener('copilot-play-example', ({ detail }) => {
     if (detail.id !== replay?.id) return;
+    reported = false;
     rate = Number(detail.rate) || 1; position = Number(detail.position) || 0;
   });
   document.addEventListener('copilot-example-state', ({ detail }) => {

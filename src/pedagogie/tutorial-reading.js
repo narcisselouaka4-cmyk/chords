@@ -280,6 +280,7 @@ export async function readTutorial({ api, path, duration, signal, report }) {
     if (piano?.available && piano.notes?.length) {
       const merged = reconcileWithSound(built.noteEvents, piano.notes, {
         ...(sampled ? { spans: windowsToSpans(windows) } : {}),
+        speech: (narration?.segments || []).map((p) => ({ start: Number(p.start), end: Number(p.end) })),
         refineDurations: built.source === 'video',
         refineTiming: built.source === 'video',
         refineLinks: built.source === 'video',

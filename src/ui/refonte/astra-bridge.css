@@ -2939,3 +2939,7 @@
 .copilot-attachment { padding: 7px 16px 7px 8px; }
 .copilot-attachment .copilot-attachment-remove { top: -10px; right: -10px; }
 .copilot-message-attachments .copilot-attachment { padding-right: 14px; }
+/* 05/12 : quand une vidéo jointe devient prête, « Vue tuto » s'annonce une fois (trois pulsations). */
+@keyframes copilot-tuto-ready { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 4px var(--tr-accent-soft); border-color: var(--tr-accent); } }
+.copilot-tuto-btn.is-new { animation: copilot-tuto-ready 1s ease-in-out 3; }
+@media (prefers-reduced-motion: reduce) { .copilot-tuto-btn.is-new { animation: none; border-color: var(--tr-accent); } }

@@ -269,7 +269,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
   const sound = normalizeSoundNotes(soundList, o);
   const report = {
     reliable: false, reason: null, imageNotes: image.length, soundNotes: sound.length,
-    confirmed: 0, octaveFixed: 0, addedGap: 0, addedSlide: 0, heardOnly: 0, unsupported: 0,
+    confirmed: 0, octaveFixed: 0, addedGap: 0, addedSlide: 0, heardOnly: 0, unsupported: 0, speechSkipped: 0,
     globalShift: 0, octaveInferred: 0, studied: image.length, sampled: false,
     durationExtended: 0, durationAlignment: null,
     velocityMeasured: 0, timingRefined: 0, performanceAlignment: null,
@@ -363,6 +363,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
 
   // 3. Notes entendues sans équivalent à l'image : lacune, glissando, ou simple « entendu ».
   const seen = coverage(image, o.blindGap);
+  const speech = (o.speech || []).filter((p) => Number.isFinite(p?.start) && Number.isFinite(p?.end) && p.end > p.start);
   const runs = findRuns(image, o);
   const added = [];
   for (let k = 0; k < sound.length; k += 1) {
@@ -370,6 +371,10 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
     const s = sound[k];
     let kind = null;
     if (!covered(seen, s.start)) kind = 'gap';
+    // [Claude] — 2026-12-05 — Pendant que le pianiste parle, sa voix est transcrite comme du piano : sur le Short de
+    // Narcisse, les 316 « lacunes » comblées tombaient toutes dans sa parole (notes de 50–80 ms, chromatiques) et le
+    // rejeu de 0:20–0:33 n'avait « rien à voir avec la vidéo ». Une note entendue seule n'est pas ajoutée là.
+    if (kind === 'gap' && speech.some((p) => s.start >= p.start - 0.2 && s.start <= p.end + 0.2)) { report.speechSkipped += 1; continue; }
     else if (runs.some((r) => s.start >= r.start - 0.05 && s.start <= r.end + 0.1 && s.midi >= r.lo - 2 && s.midi <= r.hi + 2)) kind = 'slide';
     if (!kind) { report.heardOnly += 1; continue; }
     // La main d'une note de glissando : celle de la note vue la plus proche.

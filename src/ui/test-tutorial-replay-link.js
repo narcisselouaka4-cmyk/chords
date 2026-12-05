@@ -1,6 +1,6 @@
 // Deux lecteurs indépendants, liaison explicite et correspondance inverse des pauses.
 import assert from 'node:assert/strict';
-import { bindTutorialReplayLink, replayTimeAt, replayLinkReason } from './components/tutorial-replay-link.js';
+import { bindTutorialReplayLink, heardPosition, replayTimeAt, replayLinkReason } from './components/tutorial-replay-link.js';
 class Video extends EventTarget {
   paused = true; muted = false; volume = .45; playbackRate = 1; seeking = false; currentTime = 0;
   play() { this.paused = false; this.dispatchEvent(new Event('play')); return Promise.resolve(); }
@@ -42,5 +42,10 @@ try {
   assert.match(replayLinkReason({ ...example, tutorialTranspose: 2 }, path), /transposé/);
   assert.match(replayLinkReason({ ...example, tutorialPath: '/autre' }, path), /autre vidéo/);
   link.reset(); assert.equal(link.isReplay(), false);
+  // 05/12 : l'image suit le son ENTENDU (position moins le retard de sortie audio, borné à 0,6 s).
+  assert.equal(heardPosition(2, 0.2), 1.8);
+  assert.equal(heardPosition(0.1, 0.25), 0);
+  assert.equal(heardPosition(3, 2), 2.4);
+  assert.equal(heardPosition(3, NaN), 3);
   console.log('Liaison : indépendance, activation, deux sens, pause, son restauré et provenance vérifiés.');
 } finally { globalThis.document = previous; }

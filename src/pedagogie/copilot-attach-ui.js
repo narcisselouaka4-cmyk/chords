@@ -240,9 +240,18 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
     const { openTutorialAnywhere } = await import('../ui/pedagogie-tab.js');
     openTutorialAnywhere(path);
   };
+  const announced = new Set();
   function renderTutoButton(attachments) {
     const tutos = (attachments || []).filter(isTuto);
     tutoWrap.hidden = !tutos.length;
+    // Une vidéo qui vient d'être prête : « Vue tuto » s'annonce une fois (Narcisse : un nouvel utilisateur ne saurait pas).
+    const fresh = tutos.filter((t) => !announced.has(t.id));
+    fresh.forEach((t) => announced.add(t.id));
+    if (fresh.length && tutos.length) {
+      tutoButton.classList.remove('is-new');
+      void tutoButton.offsetWidth;
+      tutoButton.classList.add('is-new');
+    }
     tutoButton.innerHTML = `${ICONS.video}<span>Vue tuto</span>`;
     if (tutos.length > 1) {
       tutoButton.insertAdjacentHTML('beforeend', `<span class="tr-count">${tutos.length}</span>${ICONS.chevron}`);

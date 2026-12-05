@@ -65,7 +65,9 @@ export const MEMORY_VERSION = 1;
 //       au son ; le volume global ne remplace plus les vélocités transcrites.
 //  11 : [Codex] — 2026-11-16 — Quasi-contacts de phrase corroborés image/son,
 //       précision des fins à la milliseconde, vraies tenues longues préservées.
-export const READING_REVISION = 11;
+// 12 : [Claude] — 2026-12-05 — Pendant la parole, aucune note n'est ajoutée au seul son (sa voix était transcrite
+//      comme du piano : 316 notes fausses sur un Short de Narcisse).
+export const READING_REVISION = 12;
 /** Version du lecteur d'images chargé dans le processus principal Electron. */
 export const IMAGE_READER_REVISION = 1;
 

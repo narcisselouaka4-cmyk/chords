@@ -1447,6 +1447,10 @@ function formatContext(context, options = {}) {
     else if (context?.key) lines.push(`Tonalité détectée : ${context.key}`);
     // [Claude] — 2026-09-25 — D'où vient le relevé, et ce que le Copilote peut en faire.
     if (context?.sourceLabel) lines.push(`Relevé : ${context.sourceLabel}`);
+    // [Claude] — 2026-12-05 — Le Copilote affirmait « aucune note avant 0:03 » en lisant la grille d'accords, qui ne
+    // commençait qu'à 0:03, alors que le pianiste jouait dès 0:00 (Short de Narcisse) : les notes font foi.
+    const firstNote = (context?.noteEvents || []).reduce((min, n) => (Number.isFinite(n?.start) && n.start < min ? n.start : min), Infinity);
+    if (Number.isFinite(firstNote)) lines.push(`Le pianiste joue dès ${formatTime(firstNote)} (première note du relevé ; la grille d'accords peut commencer plus tard).`);
     if (context?.summary) {
       lines.push('');
       lines.push("## Résumé du cours (déjà montré au pianiste)");

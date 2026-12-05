@@ -235,5 +235,16 @@ const heard = () => Array.from({ length: 10 }, (_, i) => snd(60 + (i % 5) * 2, 1
     reread.notes.slice(0, -1).every((n, i) => n.end < reread.notes[i + 1].start));
 }
 
+{
+  // [Claude] — 2026-12-05 — Short de Narcisse : pendant qu'il parle, sa voix était transcrite comme du piano et comblait
+  // les « lacunes ». Même lacune qu'au-dessus : pendant la parole, rien n'est ajouté ; hors parole, rien ne change.
+  const imageNotes = [img(60, 1), img(62, 1.6), img(64, 2.2), img(65, 9), img(67, 9.6)];
+  const soundNotes = [snd(60, 1.02), snd(62, 1.62), snd(64, 2.22), snd(72, 5), snd(71, 5.5), snd(69, 6), snd(65, 9.02), snd(67, 9.62)];
+  const talking = reconcileWithSound(imageNotes, soundNotes, { speech: [{ start: 4.5, end: 7 }] });
+  check('pendant la parole : aucune note ajoutée au seul son', talking.report.addedGap === 0 && talking.report.speechSkipped === 3 && talking.notes.length === 5);
+  const silent = reconcileWithSound(imageNotes, soundNotes, { speech: [{ start: 10, end: 12 }] });
+  check('hors de la parole : la lacune est comblée comme avant', silent.report.addedGap === 3 && silent.report.speechSkipped === 0);
+}
+
 console.log(`\n${pass} réussis, ${fail} échoués`);
 if (fail) process.exit(1);

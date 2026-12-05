@@ -77,7 +77,7 @@ import { createSpeedMenu, setSpeedMenuValue, clampSpeed } from './components/spe
 import { createMetronomeMenu, setMetronomeMenuState, flashMetronomeBeat, triggerMetronomeDetect, clampBpm } from './components/metronome-menu.js';
 import { createMetronome } from '../audio/metronome.js';
 import { estimateTempo } from '../pedagogie/tempo-estimate.js';
-import { getAudioContext } from '../audio/simple-synth.js';
+import { getAudioContext, getAudioLatency } from '../audio/simple-synth.js';
 import { bindTutorialVideoZoom } from './components/tutorial-video-zoom.js';
 
 const els = {};
@@ -1926,7 +1926,8 @@ export function initPedagogieTab() {
   copilotRail = bindTutorialCopilotRail({
     root: els.root, split: els.split, panel: els.copilotPanel, getPath: () => selectedPath,
   });
-  tutorialTransport = bindTutorialReplayLink({ root: els.root, video: els.videoPlayer, getPath: () => selectedPath });
+  tutorialTransport = bindTutorialReplayLink({ root: els.root, video: els.videoPlayer, getPath: () => selectedPath,
+    getLatency: () => (getAudioLatency()?.total || 0) / 1000 });
   // TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
   devSuperposition = bindDevSuperposition({ root: els.root, video: els.videoPlayer,
     getPath: () => selectedPath, unlink: () => tutorialTransport.videoMode(),
