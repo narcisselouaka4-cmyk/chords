@@ -1143,3 +1143,21 @@
 /* [Claude] — 2026-11-27 — Le plein écran natif (désactivé) restait affiché grisé : masqué, le seul agrandissement est
    le bouton en haut à droite de la vidéo. */
 #pedagogie-video-player::-webkit-media-controls-fullscreen-button { display: none; }
+
+/* [Claude] — 2026-12-05 — Extrait de la vidéo cité par le Copilote (« ▶ 0:33–0:44 ») : il joue ce passage. */
+.copilot-message .copilot-extract {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 2px;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--tr-accent) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tr-accent) 10%, transparent);
+  color: var(--tr-text);
+  font: 600 12px/1.6 var(--tr-mono, monospace);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.copilot-message .copilot-extract:hover { background: color-mix(in srgb, var(--tr-accent) 20%, transparent); }
+.copilot-message .copilot-extract:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 1px; }

@@ -1600,12 +1600,15 @@ function formatContext(context, options = {}) {
     // mouvement pour arriver à une destination, ou pour remplacer un accord structurel »).
     // [Claude] — 2026-12-05 — Narcisse : « le but de Copilote, c'est de compléter les explications du pianiste,
     // de les simplifier » : le nom de l'idée (gamme d'une ligne, type de voicing et sa recette), pas les notes.
-    if (context?.moment && context?.noteEvents?.length) {
-      lines.push(...decodedLines({ notes: context.noteEvents, chords: context.chords, start: context.moment.start, end: context.moment.end }));
+    // Sans passage choisi (tuto seulement joint), un tuto court est décodé en entier.
+    const lastNote = context?.noteEvents?.length ? Math.max(...context.noteEvents.map((n) => Number(n.end ?? n.start) || 0)) : 0;
+    const decodeWindow = context?.moment || (context?.noteEvents?.length && (Number(context.duration) || lastNote) <= 600 ? { start: 0, end: Infinity } : null);
+    if (decodeWindow && context?.noteEvents?.length) {
+      lines.push(...decodedLines({ notes: context.noteEvents, chords: context.chords, start: decodeWindow.start, end: decodeWindow.end }));
       // Techniques du pianiste (upper structure, enclosure…) : rien quand les notes viennent du son seul.
       const fromSound = /^lu au son/.test(context.sourceLabel || '');
       const keyPc = parseChordName(String(context.key || '').replace(/\s.*$/, ''))?.rootPc ?? null;
-      lines.push(...techniqueLines(detectTechniques({ notes: context.noteEvents, chords: context.chords, start: context.moment.start, end: context.moment.end, keyPc, fromSound }), { fromSound }));
+      lines.push(...techniqueLines(detectTechniques({ notes: context.noteEvents, chords: context.chords, start: decodeWindow.start, end: decodeWindow.end, keyPc, fromSound }), { fromSound }));
     }
     if (context?.moment && context?.noteEvents?.length && !options.focusedTutorial) {
       lines.push(...movesLines(lineMoves({ notes: context.noteEvents, chords: context.chords, structure: context.structure, start: context.moment.start, end: context.moment.end })));

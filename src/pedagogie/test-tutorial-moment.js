@@ -131,5 +131,15 @@ check('La demande de transposition reste déterministe', parseTutorialRequest('T
 check('Le vocabulaire historique reste reconnu', parseTutorialRequest('Comment le prof joue ce voicing ?').kind === 'voicing');
 check('Le nouveau vocabulaire est reconnu', parseTutorialRequest('Comment le pianiste joue ce voicing ?').kind === 'voicing');
 
+// [Claude] — 2026-12-05 — Un passage cité devient un extrait ; une minute seule reste un lien.
+{
+  const { linkClockExtracts } = await import('./tutorial-moment.js');
+  const html = linkClockExtracts('Voicing drop 2 (0:33–0:44), puis de 0:47 à 0:49 ; voir aussi 0:55.', { path: '/t/v.mp4', maxSeconds: 60 });
+  check('« 0:33–0:44 » → extrait de 33 à 44 s', /class="copilot-extract" data-start="33" data-end="44" data-path="\/t\/v\.mp4"/.test(html), html);
+  check('« de 0:47 à 0:49 » → extrait', /data-start="47" data-end="49"/.test(html), html);
+  check('Minute seule → lien simple, pas d\'extrait imbriqué', /class="copilot-time" data-seconds="55"/.test(html) && !/copilot-extract"[^>]*>[^<]*<button/.test(html), html);
+  check('Passage hors de la vidéo → laissé en texte', !/copilot-extract/.test(linkClockExtracts('de 5:00 à 5:10', { maxSeconds: 60 })));
+}
+
 console.log(`\n=== Résultat : ${passed}/${passed + failed} contrôles passés ===`);
 if (failed) process.exit(1);

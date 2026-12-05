@@ -124,3 +124,23 @@ export function linkClockTimes(html, { maxSeconds = Infinity } = {}) {
     return `${before}<button type="button" class="copilot-time" data-seconds="${seconds}" title="Aller à ${text} dans la vidéo">${text}</button>`;
   });
 }
+
+/**
+ * [Claude] — 2026-12-05 — Un passage cité « 0:12–0:18 » (ou « de 0:12 à 0:18 ») devient un extrait à
+ * écouter dans la vidéo (Narcisse : « moins d'écriture et plus d'extraits issus de la vidéo »). Les
+ * minutes seules restent des liens qui placent la vidéo (linkClockTimes).
+ */
+const RANGE_PATTERN = /(?:\bde\s+)?((?:\d{1,2}:)?\d{1,3}:[0-5]\d)\s*(?:[–—-]|\s+à\s+)\s*((?:\d{1,2}:)?\d{1,3}:[0-5]\d)(?![\d:])/g;
+const toSeconds = (text) => text.split(':').map(Number).reduce((total, part) => total * 60 + part, 0);
+
+export function linkClockExtracts(html, { maxSeconds = Infinity, path = '' } = {}) {
+  const extracts = [];
+  const marked = String(html || '').replace(RANGE_PATTERN, (match, from, to) => {
+    const start = toSeconds(from);
+    const end = toSeconds(to);
+    if (!(end > start) || end - start > 600 || start > maxSeconds + 1) return match;
+    extracts.push(`<button type="button" class="copilot-extract" data-start="${start}" data-end="${end}" data-path="${path.replace(/"/g, '&quot;')}" title="Écouter ce passage de la vidéo">▶ ${from}–${to}</button>`);
+    return `\u0000${extracts.length - 1}\u0000`;
+  });
+  return linkClockTimes(marked, { maxSeconds }).replace(/\u0000(\d+)\u0000/g, (_, i) => extracts[Number(i)]);
+}

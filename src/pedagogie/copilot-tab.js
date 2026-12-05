@@ -51,7 +51,7 @@ import {
   hisProgression, compatibleProgressions,
   otherKeyQuestion, applyQuestion, keyIdFrom, keyLabel,
 } from './tutorial-questions.js';
-import { linkClockTimes, clock } from './tutorial-moment.js';
+import { linkClockExtracts, linkClockTimes, clock } from './tutorial-moment.js';
 import { gridFromExample, favoritesFromExample } from './example-export.js';
 import {
   BACK_SECONDS, exampleSeconds, videoTimeAt, markerAt, markerNote, markerSpans, timeLabel,
@@ -629,6 +629,10 @@ function renderMessageText(container, content) {
   // [Claude] — 2026-10-03 — Tutoriel : chaque moment cité (« à 1:31 ») place la vidéo.
   const tutorial = currentMode === 'tutorial' ? readCopilotContext('tutorial') : null;
   const maxSeconds = Number.isFinite(tutorial?.duration) ? tutorial.duration : Infinity;
+  // [Claude] — 2026-12-05 — Un tuto joint à la conversation (sans être ouvert) : ses passages cités
+  // deviennent aussi des extraits, qui l'ouvrent dans « Vue tuto ».
+  const attachedTutorial = (keeper.current()?.attachments || []).filter((a) => ['tutorial', 'youtube'].includes(a.kind) && a.status === 'ready' && a.ref?.path).at(-1);
+  const extractPath = tutorial?.path || attachedTutorial?.ref?.path || '';
   for (const line of lines) {
     if (!line.trim()) continue;
     const p = document.createElement('p');
@@ -637,7 +641,8 @@ function renderMessageText(container, content) {
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       // [Claude] — 2026-10-03 — « _(remarque)_ » s'affichait avec ses soulignés.
       .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s).,;:!?])/g, '$1<em>$2</em>');
-    if (currentMode === 'tutorial') html = linkClockTimes(html, { maxSeconds });
+    if (extractPath) html = linkClockExtracts(html, { maxSeconds, path: extractPath });
+    else if (currentMode === 'tutorial') html = linkClockTimes(html, { maxSeconds });
     p.innerHTML = html;
     container.appendChild(p);
   }
@@ -2701,6 +2706,12 @@ export async function initCopilotTab() {
   // [Claude] — 2026-10-03 — Un moment cité dans une réponse (« à 1:31 ») place la
   // vidéo de Pédagogie IA (pedagogie-tab.js écoute « pedagogie-seek »).
   els.messages?.addEventListener('click', (e) => {
+    const extract = e.target.closest?.('.copilot-extract');
+    if (extract) {
+      document.dispatchEvent(new CustomEvent('pedagogie-play-extract', { detail: {
+        path: extract.dataset.path, start: Number(extract.dataset.start), end: Number(extract.dataset.end) } }));
+      return;
+    }
     const time = e.target.closest?.('.copilot-time');
     if (!time) return;
     document.dispatchEvent(new CustomEvent('pedagogie-seek', { detail: { seconds: Number(time.dataset.seconds) } }));

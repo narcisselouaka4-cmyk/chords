@@ -2226,6 +2226,31 @@ export function initPedagogieTab() {
     if (e.target?.closest?.('.copilot-chip, .tr-prompt-options button, .copilot-chooser button, #copilot-send-btn')) pauseVideo();
   }, true);
 
+  // [Claude] — 2026-12-05 — Un extrait cité par le Copilote (« 0:12–0:18 ») : la vidéo s'ouvre, joue ce
+  // passage et s'arrête à sa fin.
+  let extractStop = null;
+  document.addEventListener('pedagogie-play-extract', async (e) => {
+    const { path, start, end } = e.detail || {};
+    if (!Number.isFinite(start) || !(end > start)) return;
+    if (path) openTutorialAnywhere(path);
+    else if (!viewActive) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'pedagogie' } }));
+    const video = els.videoPlayer;
+    if (!video) return;
+    for (let i = 0; i < 50 && ((path && selectedPath !== path) || video.readyState < 1); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (extractStop) video.removeEventListener('timeupdate', extractStop);
+    extractStop = () => {
+      if (video.currentTime < end) return;
+      video.pause();
+      video.removeEventListener('timeupdate', extractStop);
+      extractStop = null;
+    };
+    video.addEventListener('timeupdate', extractStop);
+    seekVideo(start);
+    video.play()?.catch?.(() => {});
+  });
+
   // Un moment cité par le Copilote (« à 1:31 ») place la vidéo.
   document.addEventListener('pedagogie-seek', (e) => {
     const seconds = Number(e.detail?.seconds);
