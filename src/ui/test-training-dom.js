@@ -403,7 +403,12 @@ function testLectureEnDirect() {
   check(/grid-auto-columns: 1fr/.test(navCss), 'Navigation — trois onglets principaux de même largeur');
   const indexHtml = readText('src/index.html');
   const navHtml = indexHtml.slice(indexHtml.indexOf('id="tab-nav"'), indexHtml.indexOf('</nav>', indexHtml.indexOf('id="tab-nav"')));
-  check((navHtml.match(/<svg/g) || []).length === 3, 'Navigation — un logo sur chacun des trois onglets principaux');
+  // [OpenCode] — 2026-12-05 — 2b8931f : le Copilote IA devient un onglet
+  // principal (quatre onglets). On vérifie un <svg> par .tab-btn plutôt qu'un
+  // nombre fixe de trois.
+  const tabCount = (navHtml.match(/class="tab-btn/g) || []).length;
+  check(tabCount >= 4 && (navHtml.match(/<svg/g) || []).length === tabCount,
+    'Navigation — un logo sur chacun des onglets principaux');
 }
 
 testDomContract();

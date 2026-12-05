@@ -106,10 +106,12 @@ runTest('Réharmonisation et Masterclass sont retirées', () => {
   assertTrue(!indexHtml.includes('data-section="reharm"'), 'le panneau Réharmonisation doit être retiré');
 });
 
-// 7. Message compact des futurs outils — la grande grille a disparu.
-runTest('Zone « Outils » remplacée par le message compact', () => {
-  assertTrue(indexHtml.includes("D'autres outils d'analyse seront ajoutés prochainement."),
-    'le message compact doit être présent');
+// 7. La zone « Outils » a disparu : la grille d'outils puis son message compact
+// ont été retirés quand le panneau est devenu « Corriger ».
+// [OpenCode] — 2026-12-05 — f49c404 : le message compact « D'autres outils
+// d'analyse… » a été retiré avec la réécriture du panneau Corriger ; il n'a
+// plus d'objet. On garde la vérification que l'ancienne grille ne revient pas.
+runTest('Zone « Outils » : ancienne grille d’outils absente', () => {
   assertTrue(!indexHtml.includes('Aperçu audio'), 'l’ancienne grille d’outils doit avoir disparu');
   assertTrue(!indexHtml.includes('Écoute isolée des accords détectés'), 'les cartes « à venir » détaillées doivent avoir disparu');
 });
@@ -126,13 +128,13 @@ runTest('Les contrôles fonctionnels existants restent présents', () => {
     'id="analyzer-import-btn"',
     'id="analyzer-play-btn"',
     'id="analyzer-prev-btn"',
-    'id="analyzer-back-btn"',
+    // [OpenCode] — 2026-12-05 — 4787af7 : l'ancien bouton « Importer »
+    // (#analyzer-back-btn) est remplacé par « Nouvelle analyse »
+    // (#analyzer-back-to-import-btn) lors de la fusion de la vue d'analyse.
+    'id="analyzer-back-to-import-btn"',
     'id="analyzer-progress-track"',
     'id="analyzer-chord-timeline"',
     'id="analyzer-zoom"',
-    'id="analyzer-export-midi-btn"',
-    'id="analyzer-export-json-btn"',
-    'id="analyzer-copy-text-btn"',
     'id="analyzer-section-tabs"',
     'data-section="grid"',
     'data-section="corriger"',
@@ -143,6 +145,16 @@ runTest('Les contrôles fonctionnels existants restent présents', () => {
   ];
   for (const token of required) {
     assertTrue(indexHtml.includes(token), `contrôle manquant dans index.html : ${token}`);
+  }
+  // [OpenCode] — 2026-12-05 — f49c404 : les exports MIDI/JSON et « Copier le
+  // texte » ont quitté index.html pour le rendu de src/ui/corriger-panel.js.
+  const corrigerSource = readSource('src/ui/corriger-panel.js');
+  for (const token of [
+    'id="analyzer-export-midi-btn"',
+    'id="analyzer-export-json-btn"',
+    'id="analyzer-copy-text-btn"',
+  ]) {
+    assertTrue(corrigerSource.includes(token), `contrôle manquant dans corriger-panel.js : ${token}`);
   }
 });
 
