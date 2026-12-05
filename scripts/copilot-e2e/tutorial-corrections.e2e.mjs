@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { memoryKey, packAnalysis } from '../../src/pedagogie/tutorial-memory.js';
-import { launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
+import { createTestRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
 import { startMockProvider } from './mock-provider.mjs';
-const root = process.argv[2] || `/tmp/pjc-e2e-task4-${Date.now()}`;
+const root = createTestRoot('task4', process.argv[2]);
 const home = path.join(root, 'home');
 const dir = path.join(home, 'PianoJazzChords', 'Pedagogie');
 fs.mkdirSync(path.join(dir, 'bibliotheque'), { recursive: true });
@@ -31,7 +31,10 @@ fs.writeFileSync(path.join(conv, 'conv_8001_transpose.json'), JSON.stringify({ v
     { role: 'assistant', content: 'Voici le passage transposé.', toolResult: { example: { ...example,
       tutorialTranspose: 5, subtitle: '30 notes jouées par le pianiste · transposées de +5 demi-tons' } } }] }));
 const mock = await startMockProvider();
-const app = await launchIsolatedApp({ root, width: 1920, height: 1022, debugPort: 9368 });
+const app = await launchIsolatedApp({ root, width: 1920, height: 1022 }).catch(async (error) => {
+  await mock.close();
+  throw error;
+});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, detail) => { results.push({ name, ok, detail }); console.log(name, ok, detail || ''); };
@@ -95,4 +98,4 @@ try {
   await app.page.screenshot({ path: path.join(root, 'transpose.png') });
 } catch (e) { check('Parcours terminé', false, e.stack); await app.page.screenshot({ path: path.join(root, 'failure.png') }); }
 finally { fs.writeFileSync(path.join(root, 'results.json'), JSON.stringify(results, null, 2)); await app.stop(); await mock.close(); }
-console.log('Rapport', root); process.exitCode = results.every((r) => r.ok) ? 0 : 1;
+process.exitCode = results.every((r) => r.ok) ? 0 : 1;

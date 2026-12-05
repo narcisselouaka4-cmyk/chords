@@ -1,5 +1,5 @@
 // [Claude] — 2026-11-12 — Essai MANUEL avec les vraies clés de l'utilisateur (autorisé par Narcisse le
-// 12/11/2026). Coûte de vrais appels chez les fournisseurs : ne pas lancer dans une suite automatique.
+// 12/11/2026). PJC_E2E_KEEP=1 pour conserver le rapport. Coûte de vrais appels chez les fournisseurs : ne pas lancer dans une suite automatique.
 //
 // Travaille sur une COPIE du profil Electron (les clés y restent chiffrées et ne sont jamais lues par
 // ce script) et dans un dossier de données isolé. Pour chaque modèle : la même demande
@@ -10,11 +10,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { launchIsolatedApp } from './isolated-electron.mjs';
+import { createTestRoot, launchIsolatedApp } from './isolated-electron.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const [root, sessionDir, ...targets] = process.argv.slice(2);
-if (!root || !sessionDir || !targets.length) throw new Error('Usage : node scripts/copilot-e2e/real-models.mjs DOSSIER SESSION_DIR "baseUrl|modèle" …');
+const [requestedRoot, sessionDir, ...targets] = process.argv.slice(2);
+if (!requestedRoot || !sessionDir || !targets.length) throw new Error('Usage : node scripts/copilot-e2e/real-models.mjs DOSSIER SESSION_DIR "baseUrl|modèle" …');
+const root = createTestRoot('manuel', requestedRoot);
 const REQUEST = 'Rends mes accords plus beaux.';
 const events = JSON.parse(fs.readFileSync(path.join(sessionDir, 'events.json'), 'utf8'));
 const take = { id: 'prise-essai', name: path.basename(sessionDir), duration: Math.max(...events.map((e) => e.time)), events };
@@ -43,7 +44,7 @@ try {
     if (!switched) { report.push({ baseUrl, model, resultat: 'pas de clé enregistrée pour ce fournisseur' }); save(); continue; }
     await app.page.reload({ waitUntil: 'load' });
     await app.page.waitForFunction(() => Boolean(window.electronAPI?.files?.homeDir), { timeout: 30000 });
-    await app.page.click('button[data-view="copilot"]');
+    await app.page.click('.tab-btn[data-tab="copilot"]');
     await sleep(1200);
     await app.page.click('#copilot-input');
     await app.page.keyboard.type(REQUEST, { delay: 3 });
@@ -71,5 +72,4 @@ try {
 } finally {
   await app.stop();
   save();
-  console.log(`Rapport : ${out}`);
 }

@@ -1,7 +1,10 @@
-import {launchIsolatedApp} from "./isolated-electron.mjs";
+import path from "node:path";
+import { createTestRoot, launchIsolatedApp } from "./isolated-electron.mjs";
 import fs from "node:fs";
 const tag=process.argv[2]||"before";
-const app=await launchIsolatedApp({root:"/tmp/pjc-e2e-spec6-"+tag,debugPort:9386,width:1920,height:1022});
+if (!/^[\w-]+$/.test(tag)) throw new Error("Nom de mesure invalide.");
+const root = createTestRoot("spec6");
+const app=await launchIsolatedApp({root,width:1920,height:1022});
 try {
  const p=app.page;
  await p.waitForSelector("#exercise-library-btn");
@@ -36,7 +39,7 @@ try {
  await p.click(`[data-study-select="${id}"]`);
  const movement=await measure("#exercise-demo-transport [data-pause]");
  await p.click("#exercise-demo-transport [data-stop]");
- await p.screenshot({path:`/tmp/spec6-${tag}.png`});
- fs.writeFileSync(`/tmp/spec6-${tag}.json`,JSON.stringify({id,preview,movement},null,2));
+ await p.screenshot({path:path.join(root, `spec6-${tag}.png`)});
+ fs.writeFileSync(path.join(root, `spec6-${tag}.json`),JSON.stringify({id,preview,movement},null,2));
  console.log(JSON.stringify({id,preview,movement}));
 }finally{await app.stop();}

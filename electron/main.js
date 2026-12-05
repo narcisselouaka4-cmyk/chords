@@ -749,9 +749,11 @@ async function createWorkDir(prefix) {
 async function purgeWorkDirs(keepDir = null) {
   const root = getWorkRoot();
   try {
-    const entries = await fs.readdir(root);
-    await Promise.all(entries.map(async (name) => {
-      const full = path.join(root, name);
+    const entries = await fs.readdir(root, { withFileTypes: true });
+    await Promise.all(entries.map(async (entry) => {
+      // Le dossier e2e héberge des profils d'essai indépendants de ce morceau.
+      if (!entry.isDirectory() || !/^(analyze|playback|region)-\d+$/.test(entry.name)) return;
+      const full = path.join(root, entry.name);
       if (keepDir && full === keepDir) return;
       await fs.rm(full, { recursive: true, force: true }).catch(() => {});
     }));

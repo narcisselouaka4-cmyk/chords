@@ -15,44 +15,33 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import electron from 'electron';
 import puppeteer from 'puppeteer-core';
+import { assertIsolatedRoot, checkDirectory, realHome } from './test-root.mjs';
+
+export { assertIsolatedRoot, createTestRoot } from './test-root.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const REAL_HOME = os.userInfo().homedir;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Refuse tout dossier qui pourrait être, contenir ou toucher les données réelles. */
-export function assertIsolatedRoot(root) {
-  // Chemin réel (revue indépendante) : un lien symbolique vers les données réelles est détecté.
-  let resolved = path.resolve(root);
-  let existing = resolved;
-  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
-  try { resolved = path.join(fs.realpathSync(existing), path.relative(existing, resolved)); } catch (_) { /* chemin tel quel */ }
-  const forbidden = [
-    REAL_HOME,
-    path.join(REAL_HOME, 'PianoJazzChords'),
-    path.join(REAL_HOME, '.config'),
-    path.join(REAL_HOME, '.config', 'piano-jazz-chords'),
-    path.join(REAL_HOME, 'Documents'),
-    REPO,
-  ];
-  for (const real of forbidden) {
-    if (resolved === real) throw new Error(`Dossier d'essai refusé (dossier réel) : ${resolved}`);
+async function waitForActivePort(file, child) {
+  for (let i = 0; i < 160; i += 1) {
+    if (child.exitCode !== null || child.signalCode !== null) break;
+    if (fs.existsSync(file)) {
+      const port = Number(fs.readFileSync(file, 'utf8').split('\n')[0]);
+      if (port > 0) return port;
+    }
+    await sleep(250);
   }
-  for (const real of [path.join(REAL_HOME, 'PianoJazzChords'), path.join(REAL_HOME, '.config'), path.join(REAL_HOME, 'Documents'), REPO]) {
-    if (resolved.startsWith(`${real}${path.sep}`)) throw new Error(`Dossier d'essai refusé (dans ${real}) : ${resolved}`);
-  }
-  if (!path.basename(resolved).startsWith('pjc-e2e')) throw new Error(`Le dossier d'essai doit s'appeler pjc-e2e… : ${resolved}`);
-  return resolved;
+  throw new Error('Electron n’a pas publié son port de débogage.');
 }
 
 async function waitForDebugger(port, child, timeoutMs = 40000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    if (child.exitCode !== null) throw new Error(`Electron s'est arrêté au lancement (code ${child.exitCode}).`);
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`Electron s'est arrêté au lancement (code ${child.exitCode ?? child.signalCode}).`);
     try {
       const res = await fetch(`http://127.0.0.1:${port}/json/version`);
       if (res.ok) return;
@@ -69,31 +58,55 @@ async function startVirtualDisplay({ base, width, height }) {
   const socket = `pjc-e2e-${process.pid}-${Date.now() % 100000}`;
   const out = fs.openSync(path.join(base, 'weston.log'), 'a');
   const weston = spawn('weston', ['--backend=headless', '--renderer=pixman', `--socket=${socket}`, `--width=${width}`, `--height=${height}`, '--idle-time=0'], { stdio: ['ignore', out, out] });
-  const started = Date.now();
-  while (!fs.existsSync(path.join(runtime, socket))) {
-    if (weston.exitCode !== null) throw new Error(`L'affichage virtuel s'est arrêté (code ${weston.exitCode}) : voir weston.log.`);
-    if (Date.now() - started > 10000) { weston.kill('SIGKILL'); throw new Error('L\'affichage virtuel ne démarre pas.'); }
-    await sleep(100);
+  fs.closeSync(out);
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    process.removeListener('exit', stop);
+    weston.kill('SIGTERM');
+  };
+  process.prependOnceListener('exit', stop);
+  let spawnError;
+  weston.once('error', (error) => { spawnError = error; });
+  try {
+    const started = Date.now();
+    while (!fs.existsSync(path.join(runtime, socket))) {
+      if (spawnError) throw spawnError;
+      if (weston.exitCode !== null) throw new Error(`L'affichage virtuel s'est arrêté (code ${weston.exitCode}) : voir weston.log.`);
+      if (Date.now() - started > 10000) throw new Error('L\'affichage virtuel ne démarre pas.');
+      await sleep(100);
+    }
+    return { socket, stop };
+  } catch (error) {
+    stop();
+    throw error;
   }
-  return { socket, stop: () => { if (weston.exitCode === null) weston.kill('SIGTERM'); fs.closeSync(out); } };
 }
 
 /**
  * Lance Electron isolé et rend la page de l'application.
- * @param {{root: string, debugPort?: number, headless?: boolean, width?: number, height?: number}} options
+ * @param {{root: string, debugPort?: number, headless?: boolean, width?: number, height?: number, profileCopyFrom?: string, devServer?: boolean, devUrl?: string, onSpawn?: Function}} options
  *   headless : vrai (défaut) = affichage virtuel, aucune fenêtre sur le bureau ; faux = fenêtre réelle.
  */
-export async function launchIsolatedApp({ root, debugPort = 9357, headless = true, width = 1920, height = 1080, profileCopyFrom = null, devServer = false } = {}) {
+export async function launchIsolatedApp({ root, debugPort = 0, headless = true, width = 1920, height = 1080, profileCopyFrom = null, devServer = false, devUrl, onSpawn } = {}) {
   const base = assertIsolatedRoot(root);
   const home = path.join(base, 'home');
   const profile = path.join(base, 'profile');
+  const tmp = path.join(base, 'tmp');
+  for (const dir of [home, profile, tmp]) checkDirectory(dir);
   fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(tmp, { recursive: true });
   // [Claude] — 2026-11-12 — Essais avec les vraies clés, autorisés par Narcisse : on travaille sur une
   // COPIE de son profil (lecture seule de l'original), jamais sur le profil lui-même. Les clés y
   // restent chiffrées ; l'application les déchiffre par le trousseau du système, comme d'habitude.
   if (profileCopyFrom && !fs.existsSync(path.join(profile, 'Local Storage'))) {
     const skip = new Set(['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Crashpad', 'blob_storage', 'Shared Dictionary']);
-    fs.cpSync(profileCopyFrom, profile, { recursive: true, filter: (src) => !skip.has(path.basename(src)) && !/Singleton/.test(path.basename(src)) });
+    fs.cpSync(profileCopyFrom, profile, {
+      recursive: true,
+      filter: (src) => !skip.has(path.basename(src)) && !/Singleton/.test(path.basename(src))
+        && !fs.lstatSync(src).isSymbolicLink(),
+    });
     fs.writeFileSync(path.join(base, '.config-ecrite-par-essai'), 'copie du profil réel');
     fs.writeFileSync(path.join(base, '.copie-de-profil'), new Date().toISOString());
   }
@@ -104,14 +117,19 @@ export async function launchIsolatedApp({ root, debugPort = 9357, headless = tru
   const env = {
     ...process.env,
     HOME: home,
+    TMPDIR: tmp,
+    TMP: tmp,
+    TEMP: tmp,
     XDG_CONFIG_HOME: path.join(home, '.config'),
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
+    XDG_STATE_HOME: path.join(home, '.local', 'state'),
     XDG_CACHE_HOME: path.join(home, '.cache'),
     // L'affichage reste celui de la session ; son autorisation se lit dans le vrai dossier personnel.
-    XAUTHORITY: process.env.XAUTHORITY || path.join(REAL_HOME, '.Xauthority'),
+    XAUTHORITY: process.env.XAUTHORITY || path.join(realHome, '.Xauthority'),
     // devServer : pages servies par Vite (http://localhost:5173), l'origine où l'application de
     // développement range ses réglages ; nécessaire pour retrouver ceux d'une copie de profil.
     NODE_ENV: devServer ? 'development' : 'production',
+    ...(devUrl ? { PJC_DEV_URL: devUrl } : {}),
     PJC_E2E: '1',
   };
   const display = headless ? await startVirtualDisplay({ base, width, height }) : null;
@@ -125,31 +143,50 @@ export async function launchIsolatedApp({ root, debugPort = 9357, headless = tru
     '--no-first-run',
     ...(display ? ['--ozone-platform=wayland', '--disable-gpu'] : []),
   ];
-  const log = fs.createWriteStream(path.join(base, 'electron.log'), { flags: 'a' });
-  const child = spawn(path.join(REPO, 'node_modules', '.bin', 'electron'), args, { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  child.stdout.pipe(log);
-  child.stderr.pipe(log);
-
-  const stop = async () => {
-    if (child.exitCode === null) {
-      child.kill('SIGTERM');
-      for (let i = 0; i < 20 && child.exitCode === null; i += 1) await sleep(150);
-      if (child.exitCode === null) child.kill('SIGKILL');
+  const activePortFile = path.join(profile, 'DevToolsActivePort');
+  if (!debugPort) fs.rmSync(activePortFile, { force: true });
+  const log = fs.openSync(path.join(base, 'electron.log'), 'a');
+  const child = spawn(electron, args, { cwd: REPO, env, detached: process.platform !== 'win32', stdio: ['ignore', log, log] });
+  fs.closeSync(log);
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const failed = new Promise((_, reject) => child.once('error', reject));
+  let browser;
+  const signalGroup = (signal) => {
+    if (!child.pid) return;
+    if (process.platform === 'win32') child.kill(signal);
+    else {
+      try { process.kill(-child.pid, signal); } catch (error) { if (error.code !== 'ESRCH') throw error; }
     }
-    display?.stop();
-    log.end();
   };
-  // Si le script d'essai est interrompu, l'application d'essai ne reste pas ouverte.
-  const onExit = () => { try { child.kill('SIGKILL'); } catch (_) { /* déjà arrêtée */ } try { display?.stop(); } catch (_) { /* idem */ } };
-  process.once('exit', onExit);
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { onExit(); process.exit(1); });
+  const onExit = () => {
+    try { signalGroup('SIGKILL'); } finally { display?.stop(); }
+  };
+  process.prependOnceListener('exit', onExit);
+
+  const stopApp = async () => {
+    browser?.disconnect();
+    try {
+      if (child.pid && child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGTERM');
+        await Promise.race([exited, sleep(3000)]);
+      }
+    } finally {
+      onExit();
+      process.removeListener('exit', onExit);
+    }
+    if (child.pid) await exited;
+  };
+  let stopping;
+  const stop = () => stopping ??= stopApp();
 
   try {
-    await waitForDebugger(debugPort, child);
-    const browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${debugPort}`, defaultViewport: null });
+    onSpawn?.(child);
+    const port = debugPort || await Promise.race([failed, waitForActivePort(activePortFile, child)]);
+    await Promise.race([failed, waitForDebugger(port, child)]);
+    browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: null });
     let page = null;
     for (let i = 0; i < 80 && !page; i += 1) {
-      page = (await browser.pages()).find((p) => /index\.html|localhost:\d+/.test(p.url())) || null;
+      page = (await browser.pages()).find((p) => /index\.html|(?:localhost|127\.0\.0\.1):\d+/.test(p.url())) || null;
       if (!page) await sleep(250);
     }
     if (!page) throw new Error('Fenêtre de l\'application introuvable.');

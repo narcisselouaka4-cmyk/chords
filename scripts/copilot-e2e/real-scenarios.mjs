@@ -4,19 +4,20 @@
 //
 // Narcisse : « je suis sûr que je vais poser d'autres demandes, ça va encore poser problème ».
 // Ce banc mesure un TAUX de réussite sur des familles de demandes, au lieu de corriger phrase par
-// phrase. ESSAI MANUEL : vrais appels payants avec les clés de l'utilisateur (copie de profil,
+// phrase. PJC_E2E_KEEP=1 pour conserver le rapport. ESSAI MANUEL : vrais appels payants avec les clés de l'utilisateur (copie de profil,
 // clés jamais lues en clair). Ne pas lancer dans une suite automatique.
 //
 //   node scripts/copilot-e2e/real-scenarios.mjs DOSSIER_pjc-e2e-… "baseUrl-contient|modèle" [filtre]
-//   ex. node scripts/copilot-e2e/real-scenarios.mjs /tmp/pjc-e2e-banc anthropic\|claude-sonnet-5
+//   ex. node scripts/copilot-e2e/real-scenarios.mjs pjc-e2e-banc anthropic\|claude-sonnet-5
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { launchIsolatedApp } from './isolated-electron.mjs';
+import { createTestRoot, launchIsolatedApp } from './isolated-electron.mjs';
 
-const [root, target, filter = ''] = process.argv.slice(2);
-if (!root || !target) throw new Error('Usage : node scripts/copilot-e2e/real-scenarios.mjs DOSSIER "hôte|modèle" [filtre]');
+const [requestedRoot, target, filter = ''] = process.argv.slice(2);
+if (!requestedRoot || !target) throw new Error('Usage : node scripts/copilot-e2e/real-scenarios.mjs DOSSIER "hôte|modèle" [filtre]');
+const root = createTestRoot('manuel', requestedRoot);
 const [host, model] = target.split('|');
 const home = os.userInfo().homedir;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -140,5 +141,4 @@ try {
   await app.stop();
   const ok = results.filter((r) => r.reussi).length;
   console.log(`\n=== Banc réel ${target} : ${ok}/${results.length} scénarios réussis ===`);
-  console.log(`Rapport : ${path.join(root, 'banc-scenarios.json')}`);
 }

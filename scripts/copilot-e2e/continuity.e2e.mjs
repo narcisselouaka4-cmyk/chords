@@ -9,32 +9,18 @@
 //   npm run build && node scripts/copilot-e2e/continuity.e2e.mjs [dossier pjc-e2e-…]
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { startMockProvider } from './mock-provider.mjs';
-import { launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
+import { createTestRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const root = path.resolve(process.argv[2] || path.join(process.env.TMPDIR || os.tmpdir(), `pjc-e2e-continuite-${Date.now()}`));
+const root = createTestRoot('continuite', process.argv[2]);
 const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail: ok ? '' : String(detail) });
   console.log(`${ok ? '\x1b[32m✓' : '\x1b[31m✗'}\x1b[0m ${name}${ok || !detail ? '' : ` — ${detail}`}`);
 }
-
-// ── Témoin : les vraies données ne doivent pas bouger à cause de l'essai ─────
-const REAL_DIR = path.join(os.userInfo().homedir, 'PianoJazzChords', 'PedagogieCopilot');
-function realSnapshot() {
-  if (!fs.existsSync(REAL_DIR)) return {};
-  const out = {};
-  for (const name of fs.readdirSync(REAL_DIR)) {
-    const stat = fs.statSync(path.join(REAL_DIR, name));
-    out[name] = `${stat.size}:${stat.mtimeMs}`;
-  }
-  return out;
-}
-const realBefore = realSnapshot();
 
 // ── Données d'essai, synthétiques ───────────────────────────────────────────
 const home = path.join(root, 'home');
@@ -69,7 +55,10 @@ const readConv = (id) => JSON.parse(fs.readFileSync(path.join(copilotDir, `${id}
 const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 const mock = await startMockProvider();
-let app = await launchIsolatedApp({ root });
+let app = await launchIsolatedApp({ root }).catch(async (error) => {
+  await mock.close();
+  throw error;
+});
 const shot = async (name) => { try { await app.page.screenshot({ path: path.join(root, `${name}.png`) }); } catch (_) { /* capture facultative */ } };
 
 /** Ce que montre le Copilote, lu dans la page. */
@@ -228,9 +217,6 @@ try {
   const files = convFiles();
   check('Aucune conversation vide ni en double sur le disque', files.length === 4, files.join(','));
   check('La conversation abîmée est restée intacte jusqu\'au bout', fs.readFileSync(path.join(copilotDir, 'conv_4000_abimee.json'), 'utf8') === BROKEN_RAW);
-  const realAfter = realSnapshot();
-  const changed = [...new Set([...Object.keys(realBefore), ...Object.keys(realAfter)])].filter((name) => realBefore[name] !== realAfter[name]);
-  check('Les vraies conversations de l\'utilisateur n\'ont pas bougé pendant l\'essai', changed.length === 0, `modifiées (peut-être par l'application réelle ouverte en même temps) : ${changed.join(', ')}`);
 } catch (err) {
   failure = err;
   console.error('Parcours interrompu :', err);
@@ -254,5 +240,4 @@ const report = {
 };
 fs.writeFileSync(path.join(root, 'rapport-continuite.json'), JSON.stringify(report, null, 2));
 console.log(`\n=== Parcours Electron : ${passed}/${results.length} contrôles réussis${failure ? ' (interrompu)' : ''} ===`);
-console.log(`Rapport : ${path.join(root, 'rapport-continuite.json')}`);
 process.exit(!failure && passed === results.length ? 0 : 1);

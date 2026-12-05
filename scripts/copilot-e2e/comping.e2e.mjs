@@ -7,13 +7,12 @@
 //   npm run build && node scripts/copilot-e2e/comping.e2e.mjs [dossier pjc-e2e-…] [dossier de relevés]
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { startMockProvider } from './mock-provider.mjs';
-import { launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
+import { createTestRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const root = path.resolve(process.argv[2] || path.join(process.env.TMPDIR || os.tmpdir(), `pjc-e2e-comping-${Date.now()}`));
+const root = createTestRoot('comping', process.argv[2]);
 const realDir = process.argv[3] ? path.resolve(process.argv[3]) : null;
 const results = [];
 function check(name, ok, detail = '') {
@@ -46,7 +45,10 @@ if (realDir) {
 }
 
 const mock = await startMockProvider();
-const app = await launchIsolatedApp({ root });
+const app = await launchIsolatedApp({ root }).catch(async (error) => {
+  await mock.close();
+  throw error;
+});
 const errors = [];
 app.page.on('pageerror', (err) => errors.push(String(err?.message || err)));
 app.page.on('console', (msg) => { if (msg.type() === 'error' && !/favicon|net::ERR/.test(msg.text())) errors.push(msg.text()); });
@@ -70,7 +72,7 @@ async function ask(text) {
 let failure = null;
 try {
   await configureMockProvider(app, { baseUrl: mock.url });
-  await app.page.click('button[data-view="copilot"]');
+  await app.page.click('.tab-btn[data-tab="copilot"]');
   await sleep(500);
 
   const progression = realDir ? ['C', 'E7', 'Am7', 'Dm7', 'G7', 'C'] : ['C', 'Am7', 'Dm7', 'G7', 'C'];
@@ -129,7 +131,7 @@ try {
   failure = err;
 } finally {
   await app.stop();
-  await mock.stop?.();
+  await mock.close();
 }
 const ok = results.filter((r) => r.ok).length;
 console.log(`\n=== Jeu repris des tutoriels : ${ok}/${results.length} contrôles réussis ===`);

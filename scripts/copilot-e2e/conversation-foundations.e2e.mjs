@@ -1,18 +1,17 @@
 // Parcours du Copilote avec un profil neuf, des relevés synthétiques et un fournisseur local.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { memoryDir, memoryKey, packAnalysis } from '../../src/pedagogie/tutorial-memory.js';
-import { configureMockProvider, launchIsolatedApp } from './isolated-electron.mjs';
+import { createTestRoot, configureMockProvider, launchIsolatedApp } from './isolated-electron.mjs';
 import { startMockProvider } from './mock-provider.mjs';
 
-const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pjc-e2e-conversations-'));
+const root = createTestRoot('conversations');
 const mock = await startMockProvider();
 let app;
 try {
-  app = await launchIsolatedApp({ root, debugPort: 9368 });
+  app = await launchIsolatedApp({ root });
   const { page, home } = app;
   await page.setRequestInterception(true);
   page.on('request', (request) => {
@@ -20,7 +19,7 @@ try {
     else void request.abort();
   });
   await configureMockProvider(app, { baseUrl: mock.url });
-  await page.click('button[data-view="copilot"]');
+  await page.click('.tab-btn[data-tab="copilot"]');
   await page.waitForSelector('#copilot-input', { visible: true });
   assert.equal(await page.$('#copilot-mode-toggle-btn'), null);
   const currentId = () => page.evaluate(() => JSON.parse(localStorage.getItem('pjc.copilot.conversations')).lastId);
@@ -127,7 +126,7 @@ try {
   await ctrlTab();
   await waitForId(second);
   await waitForText('Réponse de la deuxième conversation.');
-  await page.focus('button[data-view="copilot"]');
+  await page.focus('.tab-btn[data-tab="copilot"]');
   const swallowed = await page.evaluate(() => !document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
     key: 'Tab', ctrlKey: true, bubbles: true, cancelable: true,
   })));

@@ -7,13 +7,12 @@
 //   npm run build && node scripts/copilot-e2e/errors.e2e.mjs [dossier pjc-e2e-…]
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { startMockProvider } from './mock-provider.mjs';
-import { launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
+import { createTestRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const root = path.resolve(process.argv[2] || path.join(process.env.TMPDIR || os.tmpdir(), `pjc-e2e-erreurs-${Date.now()}`));
+const root = createTestRoot('erreurs', process.argv[2]);
 const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail: ok ? '' : String(detail) });
@@ -22,7 +21,10 @@ function check(name, ok, detail = '') {
 
 const copilotDir = path.join(root, 'home', 'PianoJazzChords', 'PedagogieCopilot');
 const mock = await startMockProvider();
-const app = await launchIsolatedApp({ root });
+const app = await launchIsolatedApp({ root }).catch(async (error) => {
+  await mock.close();
+  throw error;
+});
 const view = () => app.page.evaluate(() => {
   let stored = {};
   try { stored = JSON.parse(localStorage.getItem('pjc.copilot.conversations') || '{}'); } catch (_) { stored = {}; }
@@ -66,7 +68,7 @@ const CASES = [
 let failure = null;
 try {
   await configureMockProvider(app, { baseUrl: mock.url });
-  await app.page.click('button[data-view="copilot"]');
+  await app.page.click('.tab-btn[data-tab="copilot"]');
   await sleep(500);
   let turn = 0;
   for (const [name, scenario, expected, requests] of CASES) {

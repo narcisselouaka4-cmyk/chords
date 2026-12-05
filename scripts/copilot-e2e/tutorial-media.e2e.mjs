@@ -3,21 +3,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { createServer } from 'vite';
-import { launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
+import { createTestServer } from './dev-server.mjs';
+import { createTestRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
 import { startMockProvider } from './mock-provider.mjs';
 
-const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pjc-e2e-media-'));
+const root = createTestRoot('media');
 process.env.PYTHONDONTWRITEBYTECODE = '1';
 process.env.HF_HUB_OFFLINE = '1';
-const server = await createServer({ server: { host: 'localhost', port: 5173, strictPort: true, hmr: false } });
+let server;
 const mock = await startMockProvider();
 let app;
 try {
-  await server.listen();
-  app = await launchIsolatedApp({ root, devServer: true, debugPort: 9391 });
+  server = await createTestServer(root);
+  app = await launchIsolatedApp({ root, devServer: true, devUrl: server.url });
   const { page, home } = app;
   await page.setRequestInterception(true);
   page.on('request', (req) => {
@@ -122,9 +121,9 @@ try {
   assert.ok(list.every((item) => item.title && item.duration === 6 && item.thumbnail?.startsWith('data:image/jpeg')));
   assert.equal(mock.requests.length, 0);
   console.log(`Import Pédagogie, repli audio (${baseline.segments.length} segment), renommage, tâche hors onglet et Mes tutos validés.`);
-  console.log(root);
+
 } finally {
   await app?.stop();
   await mock.close();
-  await server.close();
+  await server?.close();
 }

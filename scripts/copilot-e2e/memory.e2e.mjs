@@ -6,13 +6,12 @@
 //   npm run build && node scripts/copilot-e2e/memory.e2e.mjs [dossier pjc-e2e-…]
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { startMockProvider } from './mock-provider.mjs';
-import { assertIsolatedRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
+import { createTestRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const root = assertIsolatedRoot(process.argv[2] || path.join(process.env.TMPDIR || os.tmpdir(), `pjc-e2e-memoire-${Date.now()}`));
+const root = createTestRoot('memoire', process.argv[2]);
 const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail: ok ? '' : String(detail) });
@@ -45,7 +44,10 @@ async function waitForProfile(predicate) {
 }
 
 const mock = await startMockProvider();
-let app = await launchIsolatedApp({ root });
+let app = await launchIsolatedApp({ root }).catch(async (error) => {
+  await mock.close();
+  throw error;
+});
 const view = () => app.page.evaluate(() => {
   let stored = {};
   try { stored = JSON.parse(localStorage.getItem('pjc.copilot.conversations') || '{}'); } catch (_) { stored = {}; }
@@ -77,7 +79,7 @@ const newConversation = async () => { await app.page.click('#copilot-new-conv-bt
 let failure = null;
 try {
   await configureMockProvider(app, { baseUrl: mock.url });
-  await app.page.click('button[data-view="copilot"]');
+  await app.page.click('.tab-btn[data-tab="copilot"]');
   await sleep(500);
 
   // ── Le profil de conversation se règle par le panneau existant. ──
@@ -161,7 +163,7 @@ try {
   await app.stop();
   await sleep(800);
   app = await launchIsolatedApp({ root });
-  await app.page.click('button[data-view="copilot"]');
+  await app.page.click('.tab-btn[data-tab="copilot"]');
   await sleep(600);
   await newConversation();
   mock.reset();

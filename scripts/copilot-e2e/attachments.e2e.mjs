@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { createServer } from 'vite';
-import { launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
+import { createTestServer } from './dev-server.mjs';
+import { createTestRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
 import { startMockProvider } from './mock-provider.mjs';
 
 // Le Python de l'application doit disposer des dépendances de l'analyse audio locale. Le HOME isolé masque les paquets
 // installés pour l'utilisateur : lancer avec PYTHONPATH=~/.local/lib/python3.13/site-packages (sinon l'analyse échoue).
-const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pjc-e2e-attach-'));
+const root = createTestRoot('attach');
 process.env.PYTHONDONTWRITEBYTECODE = '1';
 process.env.HF_HUB_OFFLINE = '1';
 const fakeBin = path.join(root, 'bin');
@@ -17,12 +16,12 @@ await fs.mkdir(fakeBin);
 await fs.writeFile(path.join(fakeBin, 'yt-dlp'), '#!' + process.execPath
   + '\nconsole.error("ERROR: Private video"); process.exit(1);\n', { mode: 0o755 });
 process.env.PATH = fakeBin + path.delimiter + process.env.PATH;
-const server = await createServer({ server: { host: 'localhost', port: 5173, strictPort: true, hmr: false } });
+let server;
 const mock = await startMockProvider();
 let app;
 try {
-  await server.listen();
-  app = await launchIsolatedApp({ root, devServer: true, debugPort: 9392 });
+  server = await createTestServer(root);
+  app = await launchIsolatedApp({ root, devServer: true, devUrl: server.url });
   const { page, home } = app;
   await page.setRequestInterception(true);
   page.on('request', (req) => {
@@ -40,8 +39,8 @@ try {
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', video,
   ]);
 
-  await page.waitForSelector('button[data-view="copilot"]');
-  await page.$eval('button[data-view="copilot"]', (button) => button.click());
+  await page.waitForSelector('.tab-btn[data-tab="copilot"]');
+  await page.$eval('.tab-btn[data-tab="copilot"]', (button) => button.click());
   const currentId = () => page.evaluate(() => JSON.parse(localStorage.getItem('pjc.copilot.conversations') || '{}').lastId);
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('pjc.copilot.conversations') || '{}').lastId);
   const original = await currentId();
@@ -98,9 +97,9 @@ try {
   await page.waitForFunction((id) => window.testAttachments.some((x) => x.attachments.some((a) =>
     a.id === id && a.status === 'failed' && /privée ou réservée/.test(a.error))), {}, youtube.id);
   console.log('Pièce jointe prête dans sa conversation d’origine, relevé reçu par le fournisseur factice et erreur du faux yt-dlp validés.');
-  console.log(root);
+
 } finally {
   await app?.stop();
   await mock.close();
-  await server.close();
+  await server?.close();
 }

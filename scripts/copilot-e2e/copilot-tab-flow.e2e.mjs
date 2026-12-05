@@ -5,14 +5,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { createServer } from 'vite';
-import { launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
+import { createTestServer } from './dev-server.mjs';
+import { createTestRoot, launchIsolatedApp, configureMockProvider } from './isolated-electron.mjs';
 import { startMockProvider } from './mock-provider.mjs';
 
-const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pjc-e2e-copilot-tab-'));
-const shots = process.argv[2] || null;
+const root = createTestRoot('copilot-tab', process.argv[2]);
+const shots = process.env.PJC_E2E_KEEP === '1' ? root : null;
 // Faux yt-dlp : la panne vue chez Narcisse le 05/12 (yt-dlp trop ancien pour YouTube).
 const fakeBin = path.join(root, 'bin');
 await fs.mkdir(fakeBin);
@@ -22,15 +21,13 @@ await fs.writeFile(path.join(fakeBin, 'yt-dlp'), '#!' + process.execPath
 process.env.PATH = fakeBin + path.delimiter + process.env.PATH;
 process.env.PJC_YTDLP_NO_UPDATE = '1';
 // Port distinct de celui de `npm run dev` : l'essai tourne même si l'application de Narcisse est ouverte.
-const port = Number(process.env.PJC_E2E_PORT) || 5174;
-process.env.PJC_DEV_URL = `http://localhost:${port}/`;
-const server = await createServer({ server: { host: 'localhost', port, strictPort: true, hmr: false } });
+let server;
 const mock = await startMockProvider();
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 let app;
 try {
-  await server.listen();
-  app = await launchIsolatedApp({ root, devServer: true, debugPort: 9395, width: 1920, height: 1022 });
+  server = await createTestServer(root);
+  app = await launchIsolatedApp({ root, devServer: true, devUrl: server.url, width: 1920, height: 1022 });
   const p = app.page;
   const saveWarnings = [];
   p.on('console', (m) => { if (/CopilotHistory/.test(m.text())) saveWarnings.push(m.text()); });
@@ -78,6 +75,8 @@ try {
   assert.equal(await p.$eval('.copilot-attachments', (n) => n.hidden), true, 'le champ est vidé de la pièce envoyée');
   const bubble = await p.$eval('.copilot-message.is-user .tr-message-content', (n) => n.textContent);
   assert.ok(!/Je t’envoie/.test(bubble), 'la bulle montre la carte, sans phrase répétée');
+  await p.waitForFunction(() => [...document.querySelectorAll('.copilot-message.is-assistant')]
+    .some((message) => message.textContent.includes('Le pianiste joue un accord de Do.')), { timeout: 20000 });
   assert.ok(/Cours de test/.test(JSON.stringify(mock.requests.at(-1)?.body || {})), 'le modèle reçoit la pièce jointe');
   if (shots) await p.screenshot({ path: `${shots}/flow-2b-envoye.png` });
 
@@ -101,5 +100,5 @@ try {
   assert.deepEqual(saveWarnings, [], `sauvegardes de l’historique : ${saveWarnings.join(' | ')}`);
   console.log(`✓ Copilote IA : vidéo jointe et analysée, Vue tuto dans la même conversation sans offre parasite, retour au chat, bouton d’Exercices.`);
 } finally {
-  await app?.stop(); await mock.close(); await server.close();
+  await app?.stop(); await mock.close(); await server?.close();
 }
