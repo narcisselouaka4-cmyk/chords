@@ -24,6 +24,7 @@ import {
 import { thumbnailTime, thumbnailArgs, IMAGE_READER_REVISION } from '../src/pedagogie/tutorial-memory.js';
 import { LIBRARY_SUBDIR } from '../src/pedagogie/tutorial-library.js';
 import { downloadYoutube, fingerprintMedia } from './tutorial-media.js';
+import { transcribeTutorialAudio } from './tutorial-transcription.js';
 // [Claude] — 2026-10-02 — Suivi des entrées MIDI par NOM (pur, testé : src/midi-ports.test.js).
 import { createInputWatcher, OWN_PORT_NAME } from '../src/midi-ports.js';
 
@@ -1250,14 +1251,16 @@ function runTranscriber(args, { timeoutMs = 0 } = {}) {
     ], { shell: false }));
 
     const timeout = timeoutMs ? setTimeout(() => { proc.kill(); reject(new Error('Transcription trop longue.')); }, timeoutMs) : null;
-    proc.once('close', () => clearTimeout(timeout));
-
     let stdout = '';
     let stderr = '';
-    proc.stdout.on('data', (d) => { stdout += d.toString(); });
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
-    proc.on('error', (err) => reject(err));
-    proc.on('exit', (code) => {
+    proc.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+    proc.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+    proc.once('error', (err) => {
+      clearTimeout(timeout);
+      reject(err);
+    });
+    proc.once('close', (code) => {
+      clearTimeout(timeout);
       const line = stdout.trim().split('\n').filter(Boolean).pop();
       if (!line) {
         reject(new Error(stderr || `transcriber exited with code ${code}`));
@@ -2018,35 +2021,8 @@ function setupStudioIPC() {
       workDir = await createTranscribeDir();
       const wavPath = path.join(workDir, 'speech.wav');
       await extractTrackAudio(filePath, wavPath);
-
-      const args = ['transcribe', wavPath];
-      if (options.model) args.push(`--model=${options.model}`);
-      if (options.language) args.push(`--language=${options.language}`);
-      const raw = await runTranscriber(args);
-
-      if (!raw?.ok) {
-        // Le script sait lui aussi dire que la dépendance manque : ce cas ne
-        // devrait pas arriver après le contrôle ci-dessus, mais s'il arrive on
-        // garde la bonne raison plutôt que de la ranger dans « échec ».
-        const reason = raw?.reason === 'MissingDependency' ? 'dependency-missing' : 'failed';
-        return { available: false, reason, detail: raw?.message || null };
-      }
-
-      if (!Array.isArray(raw.segments) || raw.segments.length === 0) {
-        return {
-          available: false,
-          reason: 'no-speech',
-          language: raw.language ?? null,
-          model: raw.model ?? null,
-        };
-      }
-
-      return {
-        available: true,
-        segments: raw.segments,
-        language: raw.language ?? null,
-        model: raw.model ?? null,
-      };
+      const { size } = await fs.stat(wavPath);
+      return await transcribeTutorialAudio(wavPath, { size, model: options.model, runTranscriber });
     } catch (err) {
       console.error('[Pedagogie] transcription échouée :', err);
       return { available: false, reason: 'failed', detail: err.message };

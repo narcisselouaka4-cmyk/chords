@@ -25,7 +25,7 @@ export const MEMORY_VERSION = 1;
 // lick de « Gospel Piano Harmony Secrets » (0:20–0:22) : « Copilot ne joue que 4 ou 5 des 19 à 26
 // notes ». Un tuto déjà lu revient de la mémoire sans relire la vidéo : son relevé à 8 images/s,
 // fait avant la relecture fine des passages rapides, revenait tel quel. Un relevé lu à l'image
-// d'une révision plus ancienne est donc relu (une fois) ; les relevés au son, inchangés, restent.
+// d'une révision plus ancienne est donc relu (une fois). Certaines révisions s'appliquent à tous les relevés.
 //   1 : 8 images/s
 //   2 : + relecture à 30 images/s des passages rapides (fine-reading.js)
 //   3 : [Claude] — 2026-10-14 — clavier sous les mains du prof, touches allumées seulement à la
@@ -67,23 +67,22 @@ export const MEMORY_VERSION = 1;
 //       précision des fins à la milliseconde, vraies tenues longues préservées.
 // 12 : [Claude] — 2026-12-05 — Pendant la parole, aucune note n'est ajoutée au seul son (sa voix était transcrite
 //      comme du piano : 316 notes fausses sur un Short de Narcisse).
-export const READING_REVISION = 12;
+// 13 : Langue et confiance de la transcription parlée, sur tous les types de relevé.
+export const READING_REVISION = 13;
+const SPEECH_READING_REVISION = 13;
 /** Version du lecteur d'images chargé dans le processus principal Electron. */
 export const IMAGE_READER_REVISION = 1;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION;
 }
-/** Révision à partir de laquelle un relevé au son (clavier non reconnu) n'est plus relu. */
-const AUDIO_RECHECK_REVISION = 3;
-
-/** Lu à l'image (clavier dessiné), ou au son faute de clavier, avec une lecture plus ancienne. */
+/** Relit les anciens relevés et vérifie aussi la version du lecteur de clavier dessiné. */
 export function staleImageReading(analysis) {
   if (!analysis) return false;
   const drawn = analysis.source === 'video' || /clavier dessiné/.test(String(analysis.notesSource || ''));
   const revision = Number(analysis.readingRevision) || 1;
   if (drawn) return revision < READING_REVISION || analysis.imageReaderRevision !== IMAGE_READER_REVISION;
-  return analysis.source === 'audio' && revision < AUDIO_RECHECK_REVISION;
+  return (analysis.source === 'audio' || analysis.source === 'v2n') && revision < SPEECH_READING_REVISION;
 }
 
 /** Ancienne clé de chemin et identifiant historique du catalogue : FNV-1a 32 bits. */

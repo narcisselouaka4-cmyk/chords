@@ -1761,6 +1761,7 @@ export function getPedagogieCopilotContext() {
     key: detectedKey,
     chords,
     transcript,
+    narration: analysis.narration,
     sourceLabel,
     notesTimeline: compactTimeline(noteEvents, chords),
     noteEvents,

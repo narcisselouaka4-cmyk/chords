@@ -70,9 +70,10 @@ check('cache rev 9 avec volume global et attaques visuelles : relu pour les nuan
   unpackAnalysis({ ...drawnNew, analysis: { ...drawnNew.analysis, readingRevision: 9 } }, STAT) === null);
 check('cache rev 10 sans raccords de phrase : relu pour l’articulation',
   unpackAnalysis({ ...drawnNew, analysis: { ...drawnNew.analysis, readingRevision: 10 } }, STAT) === null);
-check('relevé V2N : gardé (lecture inchangée)', unpackAnalysis(packed, STAT) !== null && !staleImageReading({ source: 'v2n', notesSource: 'image (V2N)' }));
-// [Claude] — 2026-10-14 — Relevé au son faute de clavier reconnu : relu une fois (révision 3), puis gardé.
-check('relevé au son d\'avant la révision 3 : relu (son clavier peut être reconnu)', staleImageReading({ source: 'audio' }) && !staleImageReading({ source: 'audio', readingRevision: READING_REVISION }));
+for (const source of ['audio', 'v2n']) {
+  check(`relevé ${source} sans langue détectée : relu en révision 13`,
+    staleImageReading({ source, readingRevision: 12 }) && !staleImageReading({ source, readingRevision: READING_REVISION }));
+}
 check('autre version de la mémoire ou contenu illisible : relu', unpackAnalysis({ ...packed, version: 0 }, STAT) === null && unpackAnalysis({ version: MEMORY_VERSION }, STAT) === null && unpackAnalysis(null) === null);
 
 console.log('Sur le disque');

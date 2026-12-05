@@ -3,6 +3,7 @@ import { createCopilotAttachments, tutorialAttachmentRoutes } from './copilot-at
 import { resolveAttachmentContext } from './copilot-context.js';
 import { addAttachment, removeAttachment, updateAttachment } from './conversation-attachments.js';
 import { getTutorialMemory } from './tutorial-jobs.js';
+import { READING_REVISION } from './tutorial-memory.js';
 import { analysisGridContext, readAnalysisGrids, readMyPlayingList, readStudioTrack, readStudioTracks } from './copilot-attachment-sources.js';
 
 const bus = new EventTarget();
@@ -145,12 +146,16 @@ const chord = { start: 0, end: 3, chord: { resolved: true, label: 'C' } };
 for (const [kind, mediaKey] of [['tutorial', key], ['youtube', 'youtube:AbCdE_0-123']]) {
   await memory.saveAnalysis({
     path: '/ancien.mp4', keyboard,
-    analysis: { source: 'audio', readingRevision: 11, segments: [chord] },
+    analysis: {
+      source: 'audio', readingRevision: READING_REVISION, segments: [chord],
+      narration: { available: false, reason: 'failed' },
+    },
     media: { key: mediaKey, fingerprint: key, duration: 3 }, key: 'Do',
   });
   const result = await resolveAttachmentContext({ kind, status: 'ready', title: 'Tutoriel', ref: { key: mediaKey, path: '/renommé.mp4' } });
   assert.equal(result.type, 'tutorial');
   assert.equal(result.chords[0].label, 'C');
+  assert.equal(result.narration.reason, 'failed');
   assert.equal(result.path, '/renommé.mp4');
 }
 const exercise = await resolveAttachmentContext({

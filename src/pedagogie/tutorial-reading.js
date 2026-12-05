@@ -10,6 +10,7 @@ import { buildDrawnVideoAnalysis } from './drawn-video-analysis.js';
 import { withMeasuredVelocity } from './dynamics.js';
 import { READING_REVISION, isCurrentImageReader } from './tutorial-memory.js';
 import { cleanTeacherNotes } from './teacher-activity.js';
+import { NARRATION_REASON } from './glossary.js';
 
 // [Claude] — 2026-09-25 — Pourquoi l'image n'a pas été lue (Narcisse : « l'application
 // ne peut pas analyser l'image, et je ne sais pas pourquoi ») : dit en clair.
@@ -60,15 +61,19 @@ export function saveV2nCorners(path, corners) {
  * Ce que l'écran dit de la lecture du clavier, en clair ; le détail technique est
  * replié (« Détails techniques »). Null s'il n'y a rien à dire.
  * @param {string[]} technical - raisons techniques (format, V2N, outils)
- * @param {{fromSound?: boolean, calibrateHint?: boolean}} what
+ * @param {{fromSound?: boolean, calibrateHint?: boolean, narration?: object}} what
  * @returns {{message: string, tone: string, details: string}|null}
  */
-function readingStatus(technical, { keyboard, fromSound = false, calibrateHint = false } = {}) {
+function readingStatus(technical, { keyboard, fromSound = false, calibrateHint = false, narration } = {}) {
   const parts = [];
   if (fromSound) parts.push(keyboard.kind === 'no-lit-keyboard'
     ? 'Pas de clavier lumineux à l’écran (un clavier graphique dont les touches s’allument). Le relevé s’appuie sur le son.'
     : 'Lecture du clavier lumineux indisponible. Le relevé s’appuie sur le son.');
   if (calibrateHint) parts.push('Si le pianiste joue sur un vrai clavier filmé du dessus : « Calibrer le clavier », puis clique ses 4 coins sur la vidéo.');
+  if (narration?.reason === NARRATION_REASON.FAILED || narration?.reason === NARRATION_REASON.DEPENDENCY) {
+    parts.push('La parole du pianiste n’a pas pu être transcrite.');
+    technical = [...technical, narration.detail?.split('\n')[0] || narration.message];
+  }
   if (!parts.length && !technical.length) return null;
   return { message: parts.join(' ') || 'Lecture du clavier incomplète.', tone: 'info', details: technical.join('\n') };
 }
@@ -224,12 +229,11 @@ export async function readTutorial({ api, path, duration, signal, report }) {
         technical.push(`Notes du pianiste : ${job.notesUnavailable}.`);
       }
     }
-    // Relevé au son faute de clavier : relu une fois si la lecture de l'image change (tutorial-memory.js).
     built.readingRevision = READING_REVISION;
     checkpoint();
     job.analysis = built;
     step('Son analysé', 'listening', 0.92);
-    note(readingStatus(technical, { keyboard: job.keyboard, fromSound: true, calibrateHint }));
+    note(readingStatus(technical, { keyboard: job.keyboard, fromSound: true, calibrateHint, narration }));
     return job;
   }
 
@@ -258,11 +262,9 @@ export async function readTutorial({ api, path, duration, signal, report }) {
     });
     built.imageReaderRevision = result.readerRevision;
     built.notesSource = 'image (clavier dessiné)';
-    // [Claude] — 2026-10-09 — Révision de la lecture (relecture fine comprise) : un relevé plus
-    // ancien est relu à la réouverture du tuto (tutorial-memory.js, staleImageReading).
-    built.readingRevision = READING_REVISION;
     built.fineReading = result.fineReading || null;
   }
+  built.readingRevision = READING_REVISION;
   // [Claude] — 2026-10-14 — Le SON recoupe l'image (sound-reconcile.js) : une octave fausse est
   // corrigée, les notes qu'une image brouillée n'a pas vues et celles d'un glissando sont ajoutées.
   // Si le son et l'image ne se recoupent pas (musique de fond…), rien n'est changé.
@@ -336,7 +338,8 @@ export async function readTutorial({ api, path, duration, signal, report }) {
   }
   job.analysis = built;
   step('Son recoupé', 'listening', 0.92);
-  if (technical.length || calibrateHint) note(readingStatus(technical, { calibrateHint }));
+  const status = readingStatus(technical, { calibrateHint, narration });
+  if (status) note(status);
   return job;
 }
 

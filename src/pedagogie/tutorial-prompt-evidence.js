@@ -1,5 +1,7 @@
 import { frenchNoteName } from './example-guide.js';
+import { NARRATION_REASON } from './glossary.js';
 
+const LANGUAGES_IN_FRENCH = new Intl.DisplayNames(['fr'], { type: 'language' });
 const SHORT_TUTORIAL_SECONDS = 90;
 const LONG_SPEECH_CHARS = 2200;
 const ATTACK_WINDOW = 0.06;
@@ -44,6 +46,26 @@ export function tutorialSpeech(context) {
     && line.start >= 0 && typeof line.text === 'string' && line.text.trim());
 }
 
+function speechStatus(narration) {
+  if (narration?.available === false) {
+    if (narration.reason === NARRATION_REASON.NO_SPEECH) return 'La transcription n’a détecté aucune parole exploitable.';
+    const reason = narration.reason === NARRATION_REASON.FAILED ? 'La transcription a échoué.'
+      : narration.reason === NARRATION_REASON.DEPENDENCY ? 'La reconnaissance vocale est indisponible.'
+        : 'La parole n’a pas été transcrite.';
+    return `${reason} Si on te demande ce qu’il dit, précise : « Je n’ai pas pu entendre ce qu’il dit. »`;
+  }
+  if (narration?.available && /^[a-z]{2,3}$/.test(narration.language ?? '')) {
+    if (narration.languageProbability != null && narration.languageProbability < 0.6) {
+      const guess = /^[a-z]{2,3}$/.test(narration.detectedLanguage ?? '')
+        ? ` (${LANGUAGES_IN_FRENCH.of(narration.detectedLanguage)} suggéré par Whisper)`
+        : '';
+      return `Détection de la langue incertaine${guess}. La transcription a été retentée en français.`;
+    }
+    return `Le professeur parle en ${LANGUAGES_IN_FRENCH.of(narration.language)} (langue détectée).`;
+  }
+  return null;
+}
+
 export function tutorialPromptEvidence(context, question = '') {
   const speech = tutorialSpeech(context).sort((a, b) => a.start - b.start);
   const short = Number.isFinite(context.duration) && context.duration > 0 && context.duration <= SHORT_TUTORIAL_SECONDS;
@@ -64,11 +86,12 @@ export function tutorialPromptEvidence(context, question = '') {
   }).sort((a, b) => a.start - b.start);
   const complete = excerpt.length === speech.length && excerpt.every((line, i) => line.text === speech[i].text)
     && (context.transcript?.length || !context.moment?.transcriptMore);
-  const lines = excerpt.length ? [
-    '',
+  const status = speechStatus(context.narration);
+  const lines = status ? ['', status] : [];
+  if (excerpt.length) lines.push('',
     `## Parole du professeur (${complete ? 'transcription intégrale disponible' : 'extraits pertinents'} ; transcription automatique, noms de notes parfois mal reconnus)`,
     ...excerpt.map((line) => `${datedRange(line.start, line.end)} ${line.text}`),
-  ] : [];
+  );
   if (melody) {
     const cue = ranked.find(({ line }) => MELODY_CUE.test(line.text))?.line;
     const start = window ? window.start : short ? 0 : Math.max(0, (cue?.start ?? 0) - 4);
@@ -110,4 +133,4 @@ function phraseLines(attacks) {
   return phrases.map((phrase) => `${datedRange(phrase[0].start, phrase.at(-1).start)} ${phrase.map(({ midi }) => frenchNoteName(midi)).join(' → ')}`);
 }
 
-export const TUTORIAL_EVIDENCE_GUIDANCE = "Pour expliquer le tutoriel, croise la parole datée du professeur et ce qu'il joue. Ses explications priment pour comprendre son intention. Si la parole et le relevé divergent, signale le désaccord et l'incertitude de la transcription ou du relevé. La voix du dessus est calculée à partir des attaques relevées : relie-la au passage montré et distingue-la de la basse, des noms d'accords et du jeu MIDI de l'utilisateur. Si les données ne permettent pas d'identifier les notes ou le passage, dis que tu ne sais pas. N'invente aucune note ni parole.";
+export const TUTORIAL_EVIDENCE_GUIDANCE = "Pour expliquer le tutoriel, croise la parole datée du professeur et ce qu'il joue. Réponds en français et conserve les citations dans la langue d’origine. Ses explications priment pour comprendre son intention. Si la parole et le relevé divergent, signale le désaccord et l'incertitude de la transcription ou du relevé. La voix du dessus est calculée à partir des attaques relevées : relie-la au passage montré et distingue-la de la basse, des noms d'accords et du jeu MIDI de l'utilisateur. Si les données ne permettent pas d'identifier les notes ou le passage, dis que tu ne sais pas. N'invente aucune note ni parole.";

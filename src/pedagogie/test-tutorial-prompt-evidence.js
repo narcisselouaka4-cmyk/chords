@@ -92,4 +92,15 @@ assert.ok(missing.ok);
 assert.match(missing.content, /Je ne sais pas/);
 assert.equal(missing.toolResult.example, null);
 assert.equal(requests.length, before);
+
+const failed = { type: 'tutorial', name: 'Vidéo analysée', narration: { available: false, reason: 'failed' } };
+const failedWithoutNotes = await sendCopilotMessage({ message: question, context: failed });
+assert.match(failedWithoutNotes.content, /je n’ai pas pu entendre ce que dit le professeur/);
+assert.equal(requests.length, before);
+
+const failedAttachment = compactAttachmentContext('youtube', failed.name, { ...failed, noteEvents: notes() });
+await sendCopilotMessage({ message: question, context: {
+  type: 'autonomous', sources: [{ kind: 'youtube', status: 'ready', title: failed.name, context: failedAttachment }],
+} });
+assert.match(requests.at(-1).messages[0].content, /La transcription a échoué.*Je n’ai pas pu entendre ce qu’il dit/);
 console.log('Voix du dessus et parole horodatée vérifiées pour les deux prompts, en Vue tuto et pièce jointe, avec un tuto long et un relevé absent.');

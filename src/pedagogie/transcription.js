@@ -75,24 +75,25 @@ function cleanSegments(segments) {
 export function normalizeTranscription(raw) {
   if (!raw || typeof raw !== 'object') return narrationNotAttemptedState();
 
+  const metadata = {
+    language: raw.language ?? null,
+    detectedLanguage: raw.detectedLanguage ?? null,
+    languageProbability: Number.isFinite(raw.languageProbability) ? raw.languageProbability : null,
+    model: raw.model ?? null,
+  };
   if (raw.available === true) {
     const segments = cleanSegments(raw.segments);
     // Le processus principal a répondu « disponible » mais n'a rien retenu :
     // c'est bien un constat sur le contenu, la bande son a été écoutée.
-    if (segments.length === 0) return noNarrationState();
-    return {
-      available: true,
-      segments,
-      language: raw.language ?? null,
-      model: raw.model ?? null,
-    };
+    if (segments.length === 0) return { ...noNarrationState(), ...metadata };
+    return { available: true, segments, ...metadata };
   }
 
   switch (raw.reason) {
     case NARRATION_REASON.DEPENDENCY: return transcriptionUnavailableState();
-    case NARRATION_REASON.NO_SPEECH: return noNarrationState();
+    case NARRATION_REASON.NO_SPEECH: return { ...noNarrationState(), ...metadata };
     case NARRATION_REASON.NOT_ATTEMPTED: return narrationNotAttemptedState();
-    case NARRATION_REASON.FAILED: return transcriptionFailedState(raw.detail);
+    case NARRATION_REASON.FAILED: return { ...transcriptionFailedState(raw.detail), ...metadata };
     // Une raison inconnue est un échec, pas une absence de parole : on ne
     // laisse pas une réponse mal formée se faire passer pour « vidéo muette ».
     default: return transcriptionFailedState(raw.detail ?? null);

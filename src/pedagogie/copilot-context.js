@@ -69,6 +69,7 @@ async function savedTutorialContext(ref, title) {
     : 'Relevé gardé dans Pédagogie IA.';
   return {
     path: path || saved.path, name: title, duration: saved.duration, key: saved.key, chords, transcript: narration,
+    narration: analysis.narration,
     notesUnavailable: notesUnavailable || (keyboard.kind === 'no-lit-keyboard' ? 'Pas de clavier lumineux à l’écran.' : null), keyboard,
     sourceLabel,
     notesTimeline: compactTimeline(view.played, chords, { maxLines: 17 }),

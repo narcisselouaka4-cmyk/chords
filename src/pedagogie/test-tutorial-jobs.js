@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createTutorialJobs } from './tutorial-jobs.js';
-import { createTutorialMemory } from './tutorial-memory.js';
+import { createTutorialMemory, READING_REVISION } from './tutorial-memory.js';
 import { keyboardReading, readTutorial } from './tutorial-reading.js';
 
 const disk = new Map();
@@ -20,7 +20,7 @@ const api = {
     fingerprint: async (path) => ({ ...stamp, key: fingerprint(path === first || path === renamed ? 'a' : 'b') }),
   },
 };
-const result = { analysis: { source: 'audio', readingRevision: 11, segments: [] }, narrationView: [], keyboard: { readable: false, kind: 'no-lit-keyboard' } };
+const result = { analysis: { source: 'audio', readingRevision: READING_REVISION, segments: [] }, narrationView: [], keyboard: { readable: false, kind: 'no-lit-keyboard' } };
 const eventTarget = new EventTarget();
 const changes = [];
 eventTarget.addEventListener('tutorial-job-change', ({ detail }) => changes.push(detail));

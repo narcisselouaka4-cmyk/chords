@@ -80,6 +80,7 @@ import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITI
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
 import { asksAboutTutorialMelody, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
+import { NARRATION_REASON } from './glossary.js';
 import { personalPlayingAnswer } from './playing-advice.js';
 import { playingStyleAnswer } from './playing-style.js';
 import { personalVariantsAnswer } from './playing-variants.js';
@@ -2366,7 +2367,12 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     && (isExplanationQuestion(message) || /\?|\b(?:quel|quelles?|which|what)\b/i.test(message))
     && (TUTORIAL_REFERENCE.test(message) || (tutorials.length && /\b(?:la ligne|la m[ée]lodie|les notes? du dessus|la voix)\b/i.test(message)));
   if (tutorialLineQuestion && !tutorials.some((t) => t.noteEvents?.length || tutorialSpeech(t).length)) {
-    return { ok: true, content: 'Je ne sais pas quelle est la ligne mélodique : je n’ai ni les notes relevées ni la parole du professeur pour cette vidéo.',
+    const speechFailed = tutorials.some((t) => t.narration?.reason === NARRATION_REASON.FAILED
+      || t.narration?.reason === NARRATION_REASON.DEPENDENCY);
+    const content = speechFailed
+      ? 'Je ne sais pas quelle est la ligne mélodique. Je n’ai pas les notes du passage et je n’ai pas pu entendre ce que dit le professeur.'
+      : 'Je ne sais pas quelle est la ligne mélodique : je n’ai ni les notes relevées ni la parole du professeur pour cette vidéo.';
+    return { ok: true, content,
       toolResult: { played: [], ignored: 0, suggestions: [], example: null, voicing: null }, suggestedActions: [], autoplay: false };
   }
   const memory=buildConversationMemory(messages,{take:context?.playing?.passage,conversationId});
