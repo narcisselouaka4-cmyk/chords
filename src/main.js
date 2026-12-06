@@ -53,7 +53,9 @@ import { initStudioTab } from './ui/studio-tab.js';
 import { initCoachTab } from './ui/coach-tab.js';
 // [Claude 05/09] — Pédagogie IA : lecture d'un tutoriel vidéo. Vue sœur de
 // Coach d'accompagnement dans la sous-navigation d'Entraînement.
-import { initPedagogieTab } from './ui/pedagogie-tab.js';
+import { coverVideoFrame, initPedagogieTab } from './ui/pedagogie-tab.js';
+import { bindCoverKeyboard } from './ui/components/cover-keyboard.js';
+import { videoTimeAt } from './pedagogie/example-transport.js';
 // [Refonte 03/09] — Sous-vue « Sessions MIDI » d'Entraînement, raccordée sur
 // demande explicite de Narcisse (décision : reste séparée de Coach
 // d'accompagnement, cf. spec-coach-accompagnement-chant.md).
@@ -2985,6 +2987,21 @@ function initPracticeExercise() {
     return result;
   };
   const playingHighlights = createPlayingHighlights(document);
+  bindCoverKeyboard({
+    row: document.getElementById('cover-keyboard'), keyboard: els.keyboard,
+    video: document.getElementById('pedagogie-video-player'),
+    getFrame: () => {
+      const example = demoContext?.tutorialExample;
+      if (demoPlayer.isPlaying() && example) {
+        return { path: example.tutorialPath || example.source.path, identity: demoContext.id,
+          seconds: videoTimeAt(example, demoPlayer.position() * 60 / demoContext.tempo),
+          shift: example.tutorialTranspose, hand: example.tutorialHand?.toLowerCase(),
+          isShown: (midi) => demoPlayer.shownVelocity(midi) !== null };
+      }
+      const video = coverVideoFrame();
+      return video ? { ...video, identity: video.reading } : null;
+    },
+  });
   demoHooks.onVisual = () => {
     if (demoContext?.kind === 'copilot') playingHighlights.show(demoContext.comparison, demoPlayer.position(), { pedal: demoContext.pedal });
     if (demoContext?.kind === 'movement') updatePhraseCursor();
@@ -3359,6 +3376,8 @@ function initPracticeExercise() {
     const options = { tempo, pedal, rate: Number(e.detail.rate) || 1 };
     playSharedDemo({
       kind: 'copilot', id, key: id, tempo, comparison: example.comparison, pedal,
+      tutorialExample: (example.source?.kind === 'passage vidéo' || example.kind === 'tutorial')
+        && (example.tutorialPath || example.source?.path) ? example : null,
       title: example.title || 'Exemple du Copilote', source, label: inTutorial ? 'Pédagogie' : 'Copilote',
       view: inTutorial ? 'pedagogie' : 'copilot',
     }, { events: example.events, beats: example.beats }, {

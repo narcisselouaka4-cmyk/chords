@@ -1,0 +1,96 @@
+[data-technique-family="voicing"] { --technique-color: #b6a1ff; }
+[data-technique-family="bass"] { --technique-color: #70d7b6; }
+[data-technique-family="line"] { --technique-color: #91c8ff; }
+[data-technique-family="harmony"] { --technique-color: #f0bf7a; }
+[data-technique-family="latin"] { --technique-color: #f6a0ad; }
+:root[data-theme="light"] [data-technique-family="voicing"] { --technique-color: #6841b1; }
+:root[data-theme="light"] [data-technique-family="bass"] { --technique-color: #146b52; }
+:root[data-theme="light"] [data-technique-family="line"] { --technique-color: #205da1; }
+:root[data-theme="light"] [data-technique-family="harmony"] { --technique-color: #865017; }
+:root[data-theme="light"] [data-technique-family="latin"] { --technique-color: #993d55; }
+
+.has-cover-analysis > .tr-message-content { flex: 1 1 0; max-width: 760px; }
+.cover-analysis {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--tr-border);
+  border-radius: 12px;
+  background: var(--tr-surface);
+  color: var(--tr-text);
+  font-size: 13px;
+}
+.cover-analysis-row { display: grid; grid-template-columns: 113px minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.cover-analysis h3 { margin: 0; color: var(--tr-secondary); font-size: 10px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
+.cover-analysis-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 8px; }
+.cover-other-key { color: var(--tr-secondary); }
+.cover-chord {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--tr-inset);
+  border: 1px solid var(--tr-border);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.cover-chord small { color: var(--tr-secondary); font-size: 10px; font-weight: 500; }
+.cover-plan { display: flex; gap: 2px; overflow: hidden; border-radius: 6px; }
+.cover-part {
+  flex-basis: 0;
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  padding: 0;
+  background: var(--tr-accent-soft);
+  color: var(--tr-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cover-part[data-key="1"] { background: color-mix(in srgb, #6c6bd8 27%, var(--tr-surface)); }
+.cover-part[data-key="2"] { background: color-mix(in srgb, #22a386 25%, var(--tr-surface)); }
+.cover-part[data-key="3"] { background: color-mix(in srgb, #d18349 25%, var(--tr-surface)); }
+.cover-part:not(:disabled), .cover-technique:not(:disabled) { cursor: pointer; }
+.cover-part:hover { box-shadow: inset 0 0 0 1px var(--tr-accent); }
+.cover-analysis :is(.cover-part, .cover-technique):focus-visible { outline: 2px solid var(--tr-accent); outline-offset: -2px; }
+.cover-analysis-row:last-child .cover-analysis-values { max-height: 53px; overflow-y: auto; }
+.cover-technique, .cover-keyboard > span {
+  border: 1px solid color-mix(in srgb, var(--technique-color) 45%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--technique-color) 11%, var(--tr-surface));
+  color: var(--technique-color);
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  padding: 1px 7px;
+}
+.cover-technique:hover { background: color-mix(in srgb, var(--technique-color) 20%, var(--tr-surface)); }
+.cover-keyboard {
+  position: relative;
+  flex: 0 0 22px;
+  overflow: hidden;
+  background: var(--vk-shell);
+  pointer-events: none;
+}
+.cover-keyboard > span {
+  position: absolute;
+  top: 1px;
+  max-width: calc(50% - 3px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateX(-50%);
+  transition: left .4s ease;
+}
+.cover-keyboard[hidden], .cover-keyboard > [hidden], #keyboard-panel.collapsed .cover-keyboard { display: none; }
+#keyboard-container .note[data-technique-family] .piano-key {
+  fill: color-mix(in srgb, var(--technique-color) 76%, #fff);
+  stroke: var(--technique-color);
+  stroke-width: 2px;
+}
+#keyboard-container .note.black[data-technique-family] .piano-key { fill: var(--technique-color); }
+@media (prefers-reduced-motion: reduce) { .cover-keyboard > span { transition: none; } }

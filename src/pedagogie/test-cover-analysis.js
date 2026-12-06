@@ -26,8 +26,16 @@ const song = analyzeCover({ chords: [...repeats, ...transposed, ...repeats.map((
 assert.equal(song.key.name, 'Do majeur');
 assert.equal(song.parts.find((p) => p.key?.rootPc === 1).start, 36);
 assert.equal(song.parts.findLast((p) => p.key?.rootPc === 1).end, 60);
+assert.deepEqual(song.keys.filter((p) => p.key.rootPc === 1).map(({ start, end }) => [start, end]), [[36, 60]]);
 assert.ok(song.parts.some((p) => p.name === 'Reprise'));
 assert.deepEqual(analyzeCover({ chords: repeats }).order, ['I', 'IV', 'V', 'vi']);
+const fragmented = [0, 14, 24, 35, 44, 53].flatMap((start) => grid(['C', 'F', 'G7', 'C'], 1.5, start));
+const short = analyzeCover({ chords: fragmented, duration: 60 });
+assert.ok(short.parts.length >= 1 && short.parts.length <= 2);
+assert.equal(short.parts[0].start, 0);
+assert.equal(short.parts.at(-1).end, 59);
+const isolated = analyzeCover({ chords: [...grid(['C', 'F', 'G7', 'C'], 5), ...grid(['C', 'F', 'G7', 'C'], 5, 23)] });
+assert.equal(isolated.parts.length, 1, 'Une respiration de 3 s ne crée pas une partie');
 const cut = analyzeCover({ chords: repeats, coverage: [{ start: 0, end: 9 }, { start: 18, end: 36 }], duration: 40 });
 assert.ok(cut.partial && cut.parts.every((p) => p.end <= 9 || p.start >= 18));
 assert.match(coverAnalysisLines(cut).join('\n'), /Relevé partiel/);

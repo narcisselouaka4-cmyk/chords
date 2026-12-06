@@ -1,0 +1,180 @@
+import { analyzeTutorialCover } from '../../pedagogie/cover-analysis.js';
+import { techniqueFamily } from '../../pedagogie/cover-techniques.js';
+import { readCopilotContext, resolveAttachmentContext } from '../../pedagogie/copilot-context.js';
+import { mergeTutorialNotes } from '../../pedagogie/tutorial-note-events.js';
+import { guessHands } from '../../pedagogie/teacher-notes.js';
+
+const LABEL_GAP = 6;
+
+function lastStarted(items, seconds) {
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (items[middle].start <= seconds) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+export function stabilizedAnchor(previous, target) {
+  return previous && Math.abs(target.midi - previous.midi) <= 6 ? previous : target;
+}
+
+export function placeTechniqueLabels(labels, width) {
+  const clamp = (x, size) => Math.min(width - size / 2, Math.max(size / 2, x));
+  const placed = labels.map(({ center, size }) => clamp(center, size));
+  if (labels.length < 2) return placed;
+  const [left, right] = placed[0] <= placed[1] ? [0, 1] : [1, 0];
+  const separation = (labels[left].size + labels[right].size) / 2 + LABEL_GAP;
+  if (placed[right] - placed[left] < separation) {
+    const middle = (placed[left] + placed[right]) / 2;
+    placed[left] = Math.min(width - labels[right].size - LABEL_GAP - labels[left].size / 2,
+      Math.max(labels[left].size / 2, middle - separation / 2));
+    placed[right] = placed[left] + separation;
+  }
+  return placed;
+}
+
+function prepareReading(context) {
+  const { techniques } = analyzeTutorialCover(context);
+  const timelines = Map.groupBy(techniques, (item) => item.scope);
+  let lastRelease = 0;
+  const notes = guessHands(mergeTutorialNotes(context.noteEvents || [])).map((note) => {
+    lastRelease = Math.max(lastRelease, note.end);
+    return { ...note, lastRelease };
+  });
+  return { timelines, notes };
+}
+
+export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
+  if (!row || !keyboard || !video) return;
+  const doc = row.ownerDocument;
+  const panel = row.closest('#keyboard-panel');
+  const labels = new Map([...row.children].map((node) => [node.dataset.scope, { node }]));
+  const painted = new Map();
+  let source = null;
+  let frame = null;
+  let svg = null;
+  let geometry = null;
+  let keyNodes = new Map();
+
+  function paint(next) {
+    for (const [node, family] of painted) {
+      if (next.get(node) === family) continue;
+      node.removeAttribute('data-technique-family');
+    }
+    for (const [node, family] of next) {
+      if (painted.get(node) !== family) node.dataset.techniqueFamily = family;
+    }
+    painted.clear();
+    for (const [node, family] of next) painted.set(node, family);
+  }
+
+  function hide() {
+    row.hidden = true;
+    for (const label of labels.values()) {
+      label.node.hidden = true;
+      label.item = null;
+      label.anchor = null;
+    }
+    if (painted.size) paint(new Map());
+  }
+
+  async function load(entry) {
+    const live = readCopilotContext('tutorial');
+    const context = live?.path === entry.path ? live : await resolveAttachmentContext({
+      kind: 'tutorial', status: 'ready', ref: { path: entry.path },
+    });
+    if (source !== entry || !context) return;
+    entry.data = prepareReading(context);
+    schedule();
+  }
+
+  function schedule() {
+    if (frame === null) frame = requestAnimationFrame(update);
+  }
+
+  function update() {
+    frame = null;
+    const playing = getFrame();
+    if (!playing || panel.classList.contains('collapsed')) {
+      hide();
+      return;
+    }
+    if (source?.path !== playing.path || source?.identity !== playing.identity) {
+      hide();
+      source = { path: playing.path, identity: playing.identity };
+      void load(source).catch((error) => console.warn('[Pédagogie] Techniques du clavier indisponibles :', error));
+    }
+    if (!source.data) return;
+    const { timelines, notes } = source.data;
+    if (!timelines.size) return;
+    schedule();
+    const { seconds, shift = 0, hand, isShown } = playing;
+    if (!Number.isFinite(seconds)) { hide(); return; }
+    const active = [];
+    for (const [scope, label] of labels) {
+      const items = timelines.get(scope) || [];
+      const item = items[lastStarted(items, seconds)];
+      const visible = item && item.end > seconds && (!hand || scope === 'both' || scope === hand);
+      if (visible) active.push({ item, label });
+      label.node.hidden = !visible;
+      if (!visible) { label.item = null; label.anchor = null; }
+    }
+    if (!active.length) { hide(); return; }
+    row.hidden = false;
+    const keyboardSvg = keyboard.firstElementChild;
+    const { left, width } = row.getBoundingClientRect();
+    const svgLeft = keyboardSvg?.getBoundingClientRect().left;
+    const layoutChanged = svg !== keyboardSvg || geometry?.width !== width || geometry?.svgLeft !== svgLeft;
+    if (layoutChanged) {
+      svg = keyboardSvg;
+      geometry = { width, svgLeft };
+      keyNodes = new Map([...keyboard.querySelectorAll('.note[data-midi]')].map((node) => [Number(node.dataset.midi), node]));
+    }
+    const midis = layoutChanged ? [...keyNodes.keys()].sort((a, b) => a - b) : geometry.midis;
+    geometry.midis = midis;
+    const sizing = active.map(({ item, label }) => {
+      if (layoutChanged || label.item !== item || label.shift !== shift) {
+        const keys = item.keys.map((midi) => midi + shift);
+        const keyCenter = (midi) => {
+          const clipped = Math.min(midis.at(-1), Math.max(midis[0], midi));
+          const box = keyNodes.get(clipped)?.querySelector('.piano-key')?.getBoundingClientRect();
+          return box ? box.left - left + box.width / 2 : width / 2;
+        };
+        const low = Math.min(...keys);
+        const high = Math.max(...keys);
+        const target = keys.length ? { midi: (low + high) / 2, center: (keyCenter(low) + keyCenter(high)) / 2 }
+          : { midi: (midis[0] + midis.at(-1)) / 2, center: width / 2 };
+        label.anchor = stabilizedAnchor(layoutChanged || label.shift !== shift ? null : label.anchor, target);
+        label.node.textContent = item.term;
+        label.node.dataset.techniqueFamily = techniqueFamily(item.id);
+        label.item = item;
+        label.shift = shift;
+        label.size = label.node.getBoundingClientRect().width;
+      }
+      return { center: label.anchor.center, size: label.size };
+    });
+    const positions = placeTechniqueLabels(sizing, width);
+    active.forEach(({ label }, index) => {
+      label.node.style.left = `${positions[index]}px`;
+    });
+    const colors = new Map();
+    for (let index = lastStarted(notes, seconds); index >= 0 && notes[index].lastRelease > seconds; index--) {
+      const note = notes[index];
+      if (note.end <= seconds || (isShown && !isShown(note.midi + shift))) continue;
+      const match = active.find(({ item }) => (item.scope === 'both' || item.scope === note.hand)
+        && (!item.keys.length || item.keys.includes(note.midi)));
+      const node = keyNodes.get(note.midi + shift);
+      if (match && node) colors.set(node, techniqueFamily(match.item.id));
+    }
+    paint(colors);
+  }
+
+  for (const type of ['playing', 'pause', 'seeked', 'ended', 'emptied', 'ratechange']) video.addEventListener(type, schedule);
+  for (const type of ['copilot-example-state', 'copilot-example-progress', 'app-switch-training-view', 'app-switch-tab']) {
+    doc.addEventListener(type, schedule);
+  }
+  new MutationObserver(schedule).observe(panel, { attributes: true, attributeFilter: ['class'] });
+}

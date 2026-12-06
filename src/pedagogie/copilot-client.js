@@ -84,7 +84,7 @@ import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITI
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
 import { asksAboutTutorialMelody, asksForCoverAnalysis, COVER_ANALYSIS_GUIDANCE, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
-import { analyzeCover, coverAnalysisLines } from './cover-analysis.js';
+import { analyzeTutorialCover, coverAnalysisLines } from './cover-analysis.js';
 import { isLongTutorialContext, longTutorialPromptEvidence, requestedTutorialWindow, tutorialCoverageGap } from './tutorial-prompt-evidence.js';
 import { NARRATION_REASON } from './glossary.js';
 import { personalPlayingAnswer } from './playing-advice.js';
@@ -1489,9 +1489,7 @@ function isVirtualKeyboardCollapsed() {
 
 function formatContext(context, options = {}) {
   if (context?.type === 'tutorial' && asksForCoverAnalysis(options.question)) {
-    const analysis = analyzeCover({ notes: context.noteEvents, chords: context.analysisChords || context.chords,
-      key: context.key, duration: context.duration, coverage: context.coverage,
-      transcript: tutorialSpeech(context), fromSound: context.fromSound || /lu au son|s’appuie sur le son/i.test(context.sourceLabel || '') });
+    const analysis = analyzeTutorialCover(context);
     return [`Tutoriel : ${context.name || 'inconnu'}`, COVER_ANALYSIS_GUIDANCE, ...coverAnalysisLines(analysis)].join('\n');
   }
   const lines = [];
@@ -2413,6 +2411,13 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     ...(context?.type === 'tutorial' ? [context] : []),
     ...(context?.sources || []).map((source) => source.context).filter((source) => source?.type === 'tutorial'),
   ];
+  const cover = context?.type === 'tutorial' ? context
+    : tutorials.length === 1 ? tutorials[0] : null;
+  if (!review && !replay && cover && asksForCoverAnalysis(message)) {
+    const { techniques, ...coverAnalysis } = analyzeTutorialCover(cover);
+    return { ok: true, content: coverAnalysisLines(coverAnalysis).join('\n'),
+      toolResult: { coverAnalysis }, suggestedActions: [], autoplay: false };
+  }
   const addressedTutorial = context?.type === 'tutorial' ? context
     : tutorials.length === 1 && TUTORIAL_REFERENCE.test(message) ? tutorials[0] : null;
   const requestedWindow = addressedTutorial?.coverage && requestedTutorialWindow(message, addressedTutorial);

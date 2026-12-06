@@ -71,11 +71,7 @@ export function createPassageTimeline({
   const scaleStart = node('span', '', { text: '0:00' });
   const scaleEnd = node('span', '', { text: '0:00' });
   scale.append(scaleStart, scaleEnd);
-  // [Claude] — 2026-12-05 — Repères des techniques du pianiste (tutorial-techniques.js) : une marque
-  // datée par technique, son nom au survol, un clic amène au passage. Pas de panneau en plus.
-  const techniques = node('div', 'passage-timeline-techniques', { role: 'group', 'aria-label': 'Techniques du pianiste' });
-  techniques.hidden = true;
-  root.append(techniques, track, scale, chapters);
+  root.append(track, scale, chapters);
 
   const state = { duration: 0, now: 0, range: null, chapters: [], editable: true, choosing: false, manual: false };
   let chapterCells = [];
@@ -284,17 +280,6 @@ export function createPassageTimeline({
         const mark = node('span', 'passage-timeline-saved-range');
         mark.style.left = `${pct(start)}%`;
         mark.style.width = `${pct(end) - pct(start)}%`;
-        return mark;
-      }));
-    }
-    if ('techniques' in next) {
-      const list = Array.isArray(next.techniques) ? next.techniques : [];
-      techniques.hidden = !list.length;
-      techniques.replaceChildren(...list.map((t) => {
-        const text = `${clock(t.start)} · ${t.term}`;
-        const mark = node('button', 'passage-timeline-technique', { type: 'button', title: `${text} — ${t.detail}`, 'aria-label': text });
-        mark.style.left = `${pct(t.start)}%`;
-        mark.addEventListener('click', () => onSeek(t.start, { technique: t.id }));
         return mark;
       }));
     }

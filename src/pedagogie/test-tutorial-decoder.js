@@ -84,13 +84,37 @@ check('Aucune note : rien', () => assert.deepEqual(decodedLines({ notes: [], cho
   const global = compactAttachmentContext('youtube', 'Cover', {
     ...context, key: 'C', duration: 144, chords: longGrid, noteEvents: [],
   });
-  await sendCopilotMessage({ message: 'Analyse le jeu du pianiste', messages: [], context: global, conversationId: 'analyse-cover' });
-  check('Analyse globale Groq avec pièce jointe : accords après les 36 premiers et consigne de fenêtre', () => {
-    assert.match(system, /rubriques Tonalité, Accords de base, Parties et Techniques/);
-    assert.match(system, /Base en Ré♭ majeur : I Db · IV Gb · V Ab · vi Bbm/);
-    assert.doesNotMatch(system, /Début de la grille|Pas de boucle|Ce que l'application reconnaît ici/);
+  const previous = request;
+  const history = [];
+  for (const [message, attached] of [
+    ['Analyse le jeu du pianiste', global],
+    ['Qu’est-ce qu’il fait dans cette vidéo ?', global],
+    ['Analyse cette cover', { type: 'autonomous', sources: [{ context: global }] }],
+    ["Analyze the pianist's playing", global],
+    ['What is the pianist doing in this video?', global],
+  ]) {
+    const reply = await sendCopilotMessage({ message, messages: [], context: attached, conversationId: 'analyse-cover' });
+    check(`Analyse locale de « ${message} »`, () => {
+      assert.equal(request, previous);
+      assert.equal(reply.toolResult.coverAnalysis.path, global.path);
+      assert.equal(reply.toolResult.coverAnalysis.duration, 144);
+      assert.match(reply.content, /Base en Ré♭ majeur : I Db · IV Gb · V Ab · vi Bbm/);
+    });
+    history.splice(0, 2, { role: 'user', content: message },
+      { role: 'assistant', content: reply.content, toolResult: reply.toolResult });
+  }
+  await sendCopilotMessage({ message: 'Quels accords joue-t-il dans le pont ?', messages: history, context: global, conversationId: 'analyse-cover' });
+  check('Question de suivi Groq : le bloc calculé reste dans le contexte', () => {
+    assert.notEqual(request, previous);
+    assert.match(JSON.stringify(request.messages), /Base en Ré♭ majeur : I Db · IV Gb · V Ab · vi Bbm/);
     const input = JSON.stringify({ messages: request.messages, tools: request.tools || [] }).length;
     assert.ok(Math.ceil(input / 3.2) + (request.max_completion_tokens ?? request.max_tokens ?? 0) <= 8000);
+  });
+  const sound = await sendCopilotMessage({ message: 'Analyse le jeu', context: { ...global, fromSound: true } });
+  check('Son seul : analyse harmonique disponible, techniques absentes', () => {
+    assert.equal(sound.toolResult.coverAnalysis.key.name, 'Do majeur');
+    assert.deepEqual(sound.toolResult.coverAnalysis.summary, []);
+    assert.equal(sound.toolResult.coverAnalysis.fromSound, true);
   });
 }
 

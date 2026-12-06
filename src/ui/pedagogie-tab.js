@@ -66,7 +66,6 @@ import { dockCopilot, undockCopilot } from '../pedagogie/copilot-dock.js';
 import { momentContext, passageWindow, clock } from '../pedagogie/tutorial-moment.js';
 import { FOLLOW_SECONDS, MAX_PASSAGE_SECONDS, setRangeBound } from '../pedagogie/passage-range.js';
 import { createPassageTimeline } from './components/passage-timeline.js';
-import { detectTechniques } from '../pedagogie/tutorial-techniques.js';
 import { DEFAULT_SHARE, shareAt, isWide, toggledShare, shareForKey, storedShare, clampShare } from '../pedagogie/copilot-width.js';
 import { cardDuration } from '../pedagogie/tutorial-memory.js';
 import { activeJob, cancel, confirmTutorial, enqueueTutorial, getTutorialMemory, pendingJobForPath, resumePendingTutorials, subscribe } from '../pedagogie/tutorial-jobs.js';
@@ -102,18 +101,6 @@ let readingTicker = null;
 /** Le tuto ouvert fait l'objet d'un travail en cours ou en attente. */
 const isReadingHere = () => Boolean(selectedPath && pendingJobForPath(selectedPath));
 let analysis = null;
-// [Claude] — 2026-12-05 — Techniques repérées dans le relevé en cours (calculées une fois par relevé).
-let techniquesOf = null;
-let techniqueMarks = [];
-function currentTechniques() {
-  if (!analysis) return [];
-  if (techniquesOf !== analysis) {
-    techniquesOf = analysis;
-    const chords = (analysis.segments || []).filter((seg) => seg.chord?.resolved).map((seg) => ({ start: seg.start, end: seg.end, label: seg.chord.label }));
-    techniqueMarks = detectTechniques({ notes: analysis.noteEvents || [], chords, fromSound: !['video', 'v2n'].includes(analysis.source) });
-  }
-  return techniqueMarks;
-}
 let comparison = null;
 // Passages parlés rapprochés des accords (voir transcription.js) : jamais affichés,
 // ils servent d'indice au Copilote.
@@ -1086,7 +1073,6 @@ function renderPassageBar() {
     editable: manual || (ready && !awaitingChoice),
     savedRanges: manual ? manualRanges : [],
     chapters, choosing: pickingChapters, selected: chosenChapters, fills, analysisBusy: Boolean(job), activeChapters,
-    techniques: ready && !awaitingChoice ? currentTechniques() : [],
   });
   if (els.timelineTip) els.timelineTip.hidden = !ready || awaitingChoice || timelineTipSeen();
   const chipKey = !ready || awaitingChoice ? 'choice' : passage ? `${passage.start}|${passage.end}` : 'suit';
@@ -1907,7 +1893,7 @@ export function getPedagogieCopilotContext() {
   const view = teacherView();
   const allChords = analysis.segments
     .filter((s) => s.chord?.resolved)
-    .map((s) => ({ start: s.start, end: s.end, label: s.chord.label }));
+    .map((s) => ({ start: s.start, end: s.end, label: s.chord.label, midis: s.midis }));
   // [Claude] — 2026-10-03 — Ses notes jouées, et les accords des moments où il joue.
   const chords = view.filterChords ? chordsWhilePlaying(allChords, view.spans) : allChords;
   // [Claude] — 2026-10-04 — Pour la structure, pas les « accords » d'une seule note : une note
@@ -1933,6 +1919,8 @@ export function getPedagogieCopilotContext() {
     name: tutorialTitle(selectedPath),
     key: detectedKey,
     chords,
+    analysisChords: chords,
+    fromSound: !['video', 'v2n'].includes(analysis.source) || /selon le passage/.test(analysis.notesSource || ''),
     transcript,
     narration: analysis.narration,
     sourceLabel,
@@ -1959,13 +1947,21 @@ export function getPedagogieCopilotContext() {
   };
 }
 
+export function coverVideoFrame() {
+  const video = els.videoPlayer;
+  if (!viewActive || !analysis || mountedVideoPath !== selectedPath || !video || video.paused || video.ended
+    || tutorialTransport?.isReplay() || document.documentElement.dataset.appTab !== 'copilot') return null;
+  return { path: selectedPath, reading: analysis, seconds: video.currentTime };
+}
+
 /** Fait sauter la lecture vidéo à un instant, si le lecteur est là. */
-function seekVideo(seconds) {
+function seekVideo(seconds, play = true) {
   tutorialTransport?.videoMode();
   if (!els.videoPlayer || !Number.isFinite(seconds)) return;
   try {
     els.videoPlayer.currentTime = Math.max(0, seconds);
-    els.videoPlayer.play?.().catch(() => { /* lecture bloquée : le seek reste utile */ });
+    if (play) els.videoPlayer.play?.().catch(() => { /* lecture bloquée : le seek reste utile */ });
+    else els.videoPlayer.pause();
   } catch (_) { /* lecteur pas encore prêt : le clic n'est pas une erreur */ }
   updateMoment();
 }
@@ -2229,27 +2225,37 @@ export function initPedagogieTab() {
   // [Claude] — 2026-12-05 — Un extrait cité par le Copilote (« 0:12–0:18 ») : la vidéo s'ouvre, joue ce
   // passage et s'arrête à sa fin.
   let extractStop = null;
-  document.addEventListener('pedagogie-play-extract', async (e) => {
+  let navigation = 0;
+  async function navigateVideo(e) {
     const { path, start, end } = e.detail || {};
-    if (!Number.isFinite(start) || !(end > start)) return;
-    if (path) openTutorialAnywhere(path);
-    else if (!viewActive) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'pedagogie' } }));
+    const play = e.type === 'pedagogie-play-extract';
+    if (!Number.isFinite(start) || (play && !(end > start))) return;
+    const request = ++navigation;
     const video = els.videoPlayer;
     if (!video) return;
-    for (let i = 0; i < 50 && ((path && selectedPath !== path) || video.readyState < 1); i += 1) {
+    if (extractStop) video.removeEventListener('timeupdate', extractStop);
+    extractStop = null;
+    if (path) openTutorialAnywhere(path);
+    else if (!viewActive) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'pedagogie' } }));
+    const target = path || selectedPath;
+    const ready = () => viewActive && selectedPath === target && mountedVideoPath === target && video.readyState >= 1;
+    for (let i = 0; i < 50 && request === navigation && !ready(); i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    if (extractStop) video.removeEventListener('timeupdate', extractStop);
-    extractStop = () => {
-      if (video.currentTime < end) return;
-      video.pause();
-      video.removeEventListener('timeupdate', extractStop);
-      extractStop = null;
-    };
-    video.addEventListener('timeupdate', extractStop);
-    seekVideo(start);
-    video.play()?.catch?.(() => {});
-  });
+    if (request !== navigation || !ready()) return;
+    if (play) {
+      extractStop = () => {
+        if (mountedVideoPath === target && video.currentTime < end && !video.ended) return;
+        if (mountedVideoPath === target) video.pause();
+        video.removeEventListener('timeupdate', extractStop);
+        extractStop = null;
+      };
+      video.addEventListener('timeupdate', extractStop);
+    }
+    seekVideo(start, play);
+  }
+  document.addEventListener('pedagogie-play-extract', navigateVideo);
+  document.addEventListener('pedagogie-open-part', navigateVideo);
 
   // Un moment cité par le Copilote (« à 1:31 ») place la vidéo.
   document.addEventListener('pedagogie-seek', (e) => {

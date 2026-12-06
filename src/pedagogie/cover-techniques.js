@@ -9,6 +9,14 @@ const pc = (n) => (n + 120) % 12;
 const unique = (values) => [...new Set(values)].sort((a, b) => a - b);
 const MIN_LABEL = 0.48;
 const LH_PATTERNS = new Set(['walking-bass', 'stride', 'montuno', 'ostinato']);
+
+export function techniqueFamily(id = '') {
+  if (id === 'montuno') return 'latin';
+  if (LH_PATTERNS.has(id) || ['pedal-point', 'bass-line-inversions'].includes(id)) return 'bass';
+  if (/^(?:scale-|run$|sequence$|octaves$|melodic-line$|grace-notes$|enclosure$|chromatic-approach$)/.test(id)) return 'line';
+  if (/^(?:drop-|.*voicing$|cluster$|block-chords$|upper-structure$)/.test(id)) return 'voicing';
+  return 'harmony';
+}
 const SHAPES = {
   'drop 2': ['drop-2', 'Drop 2'], 'drop 3': ['drop-3', 'Drop 3'],
   'drop 2-4': ['drop-2-4', 'Drop 2–4'], 'drop 2-3': ['drop-2-3', 'Drop 2–3'],

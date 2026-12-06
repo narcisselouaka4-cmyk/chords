@@ -20,10 +20,13 @@ export const asksAboutTutorialMelody = (question) => MELODY.test(question)
 
 export function asksForCoverAnalysis(question = '') {
   const text = fold(question);
-  if (/\b(?:mon jeu|ma prestation|ma prise|ici|ce passage|ce moment|la-dessus)\b/.test(text)
+  if (/\b(?:mon jeu|ma prestation|ma prise|my playing|my performance|ici|ce passage|ce moment|la-dessus|here|this passage|this part|at that moment)\b/.test(text)
     || /\bla[\s?!.,]*$/.test(text)
     || mentionedTutorialTimes(question).length) return false;
-  return /\banalys\w*\b.{0,35}\b(?:jeu|cover|tuto\w*|video)\b|\bqu['’]est-ce qu['’]il fait\b/.test(text);
+  if (/\b(?:voicings?|accords?|chords?|drop\s?\d|gammes?|scales?|melod\w*|main gauche|left hand|main droite|right hand|pedal\w*|au debut|a la fin|dans le pont|in the bridge|at the (?:start|end))\b/.test(text)) return false;
+  return /\b(?:analy[sz]\w*|break down)\b.{0,35}\b(?:jeu|cover|tuto\w*|video|playing|performance)\b/.test(text)
+    || /\bqu['’]est-ce (?:qu['’](?:il|elle)|que le pianiste) fait\b/.test(text)
+    || /\bwhat (?:(?:is (?:he|she|the pianist)|are they) (?:doing|playing)|does (?:he|she|the pianist) (?:do|play))\b/.test(text);
 }
 
 export const COVER_ANALYSIS_GUIDANCE = 'Réponds directement avec les rubriques Tonalité, Accords de base, Parties et Techniques. Donne les tonalités et les degrés fournis, les parties datées et les premières occurrences des techniques avec leur nom anglais. Signale les éléments indéterminés et la couverture partielle si elle est indiquée. Utilise uniquement les résultats calculés. Aucune phrase d’accroche, aucun commentaire général.';

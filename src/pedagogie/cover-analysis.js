@@ -4,10 +4,52 @@ import { coverTechniqueCandidates, datedTechniqueTimeline, summarizeTechniques }
 import { mergeTutorialNotes } from './tutorial-note-events.js';
 import { analyzedRanges, remainingRanges } from './tutorial-chunks.js';
 import { keyText, readSpokenTheory } from './spoken-theory.js';
+import { tutorialSpeech } from './tutorial-prompt-evidence.js';
+
+const MIN_PART_SECONDS = 15;
+const SHORT_SILENCE_SECONDS = 5;
+const SHORT_COVER_SECONDS = 90;
+
+function consolidateParts(parts, windows, duration) {
+  // Une coupure du relevé ne peut jamais être comblée par une fusion.
+  return windows.flatMap((window) => {
+    const merged = [];
+    for (const part of parts.filter((p) => p.start >= window.start && p.end <= window.end)) {
+      const previous = merged.at(-1);
+      if (previous && part.key?.name === previous.key?.name
+        && part.start > previous.end && part.start - previous.end <= SHORT_SILENCE_SECONDS) previous.end = part.end;
+      else merged.push({ ...part });
+    }
+    const singleKey = new Set(merged.map((part) => part.key?.name).filter(Boolean)).size <= 1;
+    const limit = singleKey && duration <= SHORT_COVER_SECONDS ? 2 : Infinity;
+    while (merged.length > 1) {
+      let index = merged.findIndex((part) => part.end - part.start < MIN_PART_SECONDS);
+      if (index < 0 && merged.length > limit) index = merged.indexOf(merged.reduce((shortest, part) =>
+        part.end - part.start < shortest.end - shortest.start ? part : shortest));
+      if (index < 0) break;
+      const short = merged[index];
+      const left = merged[index - 1];
+      const right = merged[index + 1];
+      const neighbor = [left, right].filter(Boolean).sort((a, b) => {
+        const same = (p) => Boolean(short.key && short.key.name === p.key?.name);
+        const gap = (p) => p === left ? short.start - p.end : p.start - short.end;
+        return Number(same(b)) - Number(same(a)) || gap(a) - gap(b)
+          || (b.end - b.start) - (a.end - a.start);
+      })[0];
+      const retained = neighbor.key?.name === short.key?.name
+        ? (neighbor.start < short.start ? neighbor : short)
+        : (neighbor.key || !short.key ? neighbor : short);
+      merged.splice(Math.min(index, merged.indexOf(neighbor)), 2, {
+        ...retained, start: Math.min(neighbor.start, short.start), end: Math.max(neighbor.end, short.end),
+      });
+    }
+    return merged;
+  });
+}
 
 /**
  * @returns {{key: object|null, base: object[], order: string[]|null, bases: object[],
- * parts: object[], techniques: object[], summary: object[], coverage: object[]|null, partial: boolean}}
+ * keys: object[], parts: object[], techniques: object[], summary: object[], coverage: object[]|null, partial: boolean, duration: number}}
  */
 export function analyzeCover({ notes = [], chords = [], key = null, duration, coverage, transcript = [], fromSound = false } = {}) {
   const music = mergeTutorialNotes(notes || []);
@@ -27,6 +69,13 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
   const grid = windows.flatMap((r) => dated.filter((c) => c.start < r.end && c.end > r.start)
     .map((c) => ({ ...c, start: Math.max(c.start, r.start), end: Math.min(c.end, r.end) })));
   const { grid: harmonicGrid, ...harmony } = coverHarmony(grid, music, key, windows, hint);
+  const keys = [];
+  for (const { key, start, end } of harmony.parts) {
+    if (!key) continue;
+    const previous = keys.at(-1);
+    if (previous?.key.name === key.name && start <= previous.end) previous.end = end;
+    else keys.push({ key, start, end });
+  }
   const candidates = [];
   const techniques = [];
   if (!fromSound) {
@@ -44,10 +93,20 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
       }
     }
   }
-  return { ...harmony, techniques, summary: summarizeTechniques(candidates), coverage: measured === null ? null : windows, partial, fromSound };
+  return { ...harmony, keys, parts: consolidateParts(harmony.parts, windows, end), techniques, summary: summarizeTechniques(candidates),
+    coverage: measured === null ? null : windows, partial, fromSound, duration: end };
 }
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+export function analyzeTutorialCover(context) {
+  return { ...analyzeCover({
+    notes: context.noteEvents, chords: context.analysisChords || context.chords,
+    key: context.key, duration: context.duration, coverage: context.coverage,
+    transcript: tutorialSpeech(context),
+    fromSound: context.fromSound || /lu au son|s[’']appuie sur le son/i.test(context.sourceLabel || ''),
+  }), path: context.path || null };
+}
 
 /** Un budget en caractères, avec une date par idée, quel que soit le nombre d'occurrences. */
 export function coverAnalysisLines(analysis) {

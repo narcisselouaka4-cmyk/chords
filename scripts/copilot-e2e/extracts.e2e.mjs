@@ -49,7 +49,7 @@ try {
   mock.enqueue({ text: '**Accords en drop 2** : il descend la 2e voix d\'une octave (0:02–0:05).\n**Ligne en Do majeur** : une montée simple, puis de 0:06 à 0:08 la résolution ; voir aussi 0:10.' });
   await page.evaluate(() => {
     const input = document.getElementById('copilot-input');
-    input.value = 'analyse le jeu du pianiste';
+    input.value = 'Peux-tu expliquer les techniques que le pianiste emploie dans la vidéo ?';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     document.getElementById('copilot-send-btn').click();
   });

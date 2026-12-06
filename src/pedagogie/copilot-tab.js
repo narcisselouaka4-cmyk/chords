@@ -63,6 +63,8 @@ import { createTakePlayer, refreshTakePlayers, refreshTakeCursor } from './take-
 import { lastPlayingTake } from './take-attachment.js';
 import { createDictation } from './copilot-dictation.js';
 import { refreshPlayingResult } from './playing-advice.js';
+import { asksForCoverAnalysis } from './tutorial-prompt-evidence.js';
+import { renderCoverAnalysis } from '../ui/components/cover-analysis-card.js';
 
 const els = {};
 let currentTutorialPath = null;
@@ -1412,12 +1414,16 @@ function adoptConversation(entry) {
   publishAttachments(entry);
 }
 
-/** Redessine ce qui dépend de la conversation ouverte. Faux si aucune clé d'IA n'est configurée. */
+/** Les tutoriels et leurs analyses locales restent accessibles sans clé d'IA. */
 function refreshConversationView() {
   updateHeaderForMode();
   refreshComposerForMode();
   renderContextOffer();
-  if (!hasAIKey()) { showNoKeyState(); return false; }
+  const entry = keeper.current();
+  const localTutorial = availableTutorialPath
+    || entry?.attachments?.some((item) => ['tutorial', 'youtube'].includes(item.kind))
+    || entry?.messages?.some((msg) => msg.toolResult?.coverAnalysis);
+  if (!hasAIKey() && !localTutorial) { showNoKeyState(); return false; }
   showChatArea();
   renderMessages();
   return true;
@@ -1610,6 +1616,16 @@ function renderOneMessage(msg, { last = false } = {}) {
   ]);
   if (!isUser) author.appendChild(el('span', { text: 'ASSISTANT IA' }));
   content.appendChild(author);
+  if (!isUser && msg.toolResult?.coverAnalysis) {
+    row.classList.add('has-cover-analysis');
+    content.appendChild(renderCoverAnalysis(content.ownerDocument, msg.toolResult.coverAnalysis, (detail) => {
+      const type = detail.end > detail.start ? 'pedagogie-play-extract' : 'pedagogie-open-part';
+      document.dispatchEvent(new CustomEvent(type, { detail }));
+    }));
+    row.appendChild(content);
+    els.messages.appendChild(row);
+    return;
+  }
   // [Claude] — 2026-10-04 — Les notes écrites par l'application sont repliées sous la réponse.
   // Un appel d'outil que le modèle avait écrit dans une réponse gardée n'est pas montré.
   const { text, notes } = isUser ? { text: msg.content, notes: '' } : splitAnswerNotes(extractTextToolCalls(msg.content).content, msg.toolResult?.transferText);
@@ -2276,6 +2292,7 @@ function onContextEvent(type, source) {
       offeredSource = source;
       refreshComposerForMode();
       renderContextOffer();
+      if (!hasAIKey()) refreshConversationView();
     } else if (decision.action === 'reset') {
       await startNewConversation(AUTONOMOUS_HISTORY_KEY);
       refreshConversationView();
@@ -2453,7 +2470,12 @@ async function runCopilotTurn(text, { review = false, take = null, revisedEntry 
     // La question est écrite tout de suite : fermer l'application pendant l'attente ne la perd pas.
     const contextPromise = conversationTurnContext(entry);
     void keeper.save(entry);
-    const context = await contextPromise;
+    let context = await contextPromise;
+    if (!review && asksForCoverAnalysis(text) && context?.type !== 'tutorial'
+      && !context?.sources?.some((source) => source.context?.type === 'tutorial')) {
+      const tutorial = readCopilotContext('tutorial');
+      if (tutorial?.path) context = { ...context, ...tutorial };
+    }
     if (!revisedEntry && !userMessage.take) {
       const source = conversationSourceForTurn(context, turnMessages);
       if (source) {
@@ -2550,11 +2572,12 @@ function displayBranch(entry, branch) {
 async function resendVersion(change) {
   await transition;
   const entry = keeper.current();
-  if (!entry || turnBusy || liveTake.isCapturing() || !hasAIKey()) return false;
+  if (!entry || turnBusy || liveTake.isCapturing()) return false;
   const branch = change(entry.messages);
   if (branch === entry.messages) return false;
-  displayBranch(entry, branch);
   const question = branch.at(-1);
+  if (!hasAIKey() && !asksForCoverAnalysis(question.content)) return false;
+  displayBranch(entry, branch);
   await runCopilotTurn(question.content, { review: question.review, revisedEntry: entry });
   return true;
 }

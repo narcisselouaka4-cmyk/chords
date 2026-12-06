@@ -70,6 +70,7 @@
     <link rel="stylesheet" href="./ui/refonte/astra-training.css" />
     <link rel="stylesheet" href="./ui/refonte/astra-keyboard.css" />
     <link rel="stylesheet" href="./ui/components/now-playing-dock.css" />
+    <link rel="stylesheet" href="./ui/components/cover-analysis.css" />
     <!-- [Refonte Astra Analyse 12/09] — feuille recopiée de la maquette (classes an-*). -->
     <link rel="stylesheet" href="./ui/refonte/astra-analysis.css" />
     <link rel="stylesheet" href="./ui/refonte/astra-bridge.css" />
@@ -2160,6 +2161,11 @@
             </div>
           </div>
 
+          <div id="cover-keyboard" class="cover-keyboard" aria-label="Techniques jouées" hidden>
+            <span data-scope="both" hidden></span>
+            <span data-scope="lh" hidden></span>
+            <span data-scope="rh" hidden></span>
+          </div>
           <!-- Lit des touches. Le SVG de Zic est inséré tel quel par
                virtual-keyboard.js : on ne fournit que le fond et la marge. -->
           <div class="vk-bed">

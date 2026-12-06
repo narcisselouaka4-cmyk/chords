@@ -215,21 +215,3 @@
   .passage-timeline-playhead,
   .passage-timeline-follow { transition: none; }
 }
-
-/* [Claude] — 2026-12-05 — Repères des techniques du pianiste, au-dessus de la barre. */
-.passage-timeline-techniques { position: relative; height: 14px; }
-.passage-timeline-techniques[hidden] { display: none; }
-.passage-timeline-technique {
-  position: absolute;
-  top: 2px;
-  width: 10px;
-  height: 10px;
-  margin-left: -5px;
-  padding: 0;
-  border: 1.5px solid var(--tr-accent);
-  border-radius: 2px;
-  background: var(--tr-surface);
-  transform: rotate(45deg);
-  cursor: pointer;
-}
-.passage-timeline-technique:is(:hover, :focus-visible) { background: var(--tr-accent); outline: none; }
