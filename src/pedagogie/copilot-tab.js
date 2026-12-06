@@ -1653,7 +1653,9 @@ function renderOneMessage(msg, { last = false } = {}) {
     if(msg.toolResult.harmonyBriefPreview&&msg.toolResult.originalTake)content.append(createTakePlayer(msg.toolResult.originalTake,{id:`${exampleIdOf(msg)}-brief`,title:'Ta prise à vérifier'}));
     const lines=harmonyBriefLines(msg.toolResult.harmonyBrief);
     if(lines.length){const details=renderNotesDetails(lines.join('\n'));details.querySelector('summary').textContent='Voir tous les changements d’accords';content.append(details);}
-  } else if (msg.toolResult?.example && (isPersonalExample(msg.toolResult) || LISTENED_SOURCES.includes(msg.toolResult.example.source?.kind))) {
+  // [Claude] — 2026-12-06 — Un passage du tuto enregistré avant 9b32770 n'a pas de source : il retrouve sa carte
+  // d'écoute (avant : les 568 notes d'Amazing Grace en liste brute, vu par Narcisse).
+  } else if (msg.toolResult?.example && (isPersonalExample(msg.toolResult) || LISTENED_SOURCES.includes(msg.toolResult.example.source?.kind) || msg.toolResult.example.kind === 'tutorial')) {
     // [Claude] — 2026-11-11 — Un objet musical NOMMÉ et demandé à l'écoute (« fais-moi entendre un
     // Do majeur 7 ») a de nouveau son exemple, clairement distinct d'une proposition sur le jeu.
     if (msg.toolResult.originalTake) content.append(createTakePlayer(msg.toolResult.originalTake, { id: `${exampleIdOf(msg)}-original`, title: 'Ton jeu original' }));
@@ -1668,7 +1670,9 @@ function renderOneMessage(msg, { last = false } = {}) {
     const chip = el('span', { className: 'copilot-played-chip' });
     chip.innerHTML = ICON_PIANO;
     chip.appendChild(el('span', { text: 'Notes jouées' }));
-    chip.appendChild(el('small', { text: msg.toolResult.played.map((p) => p.name).join(' · ') }));
+    // Jamais une liste interminable : au-delà de 16 notes, leur nombre seulement.
+    const heard = msg.toolResult.played;
+    chip.appendChild(el('small', { text: heard.length > 16 ? `${heard.length} notes` : heard.map((p) => p.name).join(' · ') }));
     played.appendChild(chip);
     content.appendChild(played);
   }
