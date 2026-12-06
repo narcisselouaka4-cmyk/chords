@@ -53,6 +53,7 @@ export function compactAttachmentContext(kind, title, raw) {
     ].filter(Boolean).join(' ');
     return {
       type, name, key, duration, path: raw.path, chords: long ? raw.chords : chords, transcript: raw.transcript, summary,
+      analysisChords: raw.analysisChords || raw.chords, fromSound: raw.fromSound,
       narration: raw.narration,
       notesTimeline: linesOf(raw.notesTimeline, 16), sourceLabel: text(raw.sourceLabel), notesUnavailable: text(raw.notesUnavailable),
       // Données du lecteur. Le prompt lit notesTimeline ; il ne sérialise pas ces événements.

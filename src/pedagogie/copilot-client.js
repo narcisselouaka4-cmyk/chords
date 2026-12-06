@@ -83,7 +83,8 @@ import { parseChordName } from './note-roles.js';
 import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITIONS } from './copilot-scale.js';
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
-import { asksAboutTutorialMelody, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
+import { asksAboutTutorialMelody, asksForCoverAnalysis, COVER_ANALYSIS_GUIDANCE, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
+import { analyzeCover, coverAnalysisLines } from './cover-analysis.js';
 import { isLongTutorialContext, longTutorialPromptEvidence, requestedTutorialWindow, tutorialCoverageGap } from './tutorial-prompt-evidence.js';
 import { NARRATION_REASON } from './glossary.js';
 import { personalPlayingAnswer } from './playing-advice.js';
@@ -1487,6 +1488,12 @@ function isVirtualKeyboardCollapsed() {
 }
 
 function formatContext(context, options = {}) {
+  if (context?.type === 'tutorial' && asksForCoverAnalysis(options.question)) {
+    const analysis = analyzeCover({ notes: context.noteEvents, chords: context.analysisChords || context.chords,
+      key: context.key, duration: context.duration, coverage: context.coverage,
+      transcript: tutorialSpeech(context), fromSound: context.fromSound || /lu au son|s’appuie sur le son/i.test(context.sourceLabel || '') });
+    return [`Tutoriel : ${context.name || 'inconnu'}`, COVER_ANALYSIS_GUIDANCE, ...coverAnalysisLines(analysis)].join('\n');
+  }
   const lines = [];
   const type = context?.type;
 

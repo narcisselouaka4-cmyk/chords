@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { analyzeCover, coverAnalysisLines } from './cover-analysis.js';
+import { coverTechniqueCandidates, datedTechniqueTimeline } from './cover-techniques.js';
+import { mergeTutorialNotes } from './tutorial-note-events.js';
+import { SCALES, extractScaleRequest } from './scales.js';
+
+const grid = (labels, step = 1, start = 0) => labels.map((label, i) => ({ label, start: start + i * step, end: start + (i + 1) * step }));
+const attack = (midis, start, hand = 'rh', duration = 0.4) => midis.map((midi) => ({ midi, hand, start, end: start + duration }));
+const line = (midis, start, step, hand = 'rh', duration = 0.12) => midis.flatMap((m, i) => attack([m], start + i * step, hand, duration));
+const found = ({ notes = [], chords = [], key = { rootPc: 0, minor: false } }) =>
+  coverTechniqueCandidates(mergeTutorialNotes(notes), chords, key).candidates;
+const pair = (id, yes, no) => {
+  assert.ok(found(yes).some((t) => t.id === id), id + ' attendu');
+  assert.ok(!found(no).some((t) => t.id === id), id + ' attendu absent');
+  console.log('✓', id, 'cas net et cas proche');
+};
+
+const base = analyzeCover({ chords: grid(['C', 'C/E', 'Dm7', 'Fmaj7', 'Db7', 'C', 'E7', 'Am', 'G7', 'C'], 2), key: 'C' });
+assert.deepEqual(base.base.map(({ degree, chord }) => [degree, chord]), [['I', 'C'], ['IV', 'F'], ['V', 'G'], ['vi', 'Am']]);
+assert.equal(base.base.find((c) => c.degree === 'vi').seconds, 4);
+assert.equal(base.base.find((c) => c.degree === 'V').seconds, 4);
+
+const repeats = grid(['C', 'F', 'G7', 'Am', 'C', 'F', 'G7', 'Am', 'C', 'F', 'G7', 'Am'], 3);
+const transposed = grid(['Db', 'Gb', 'Ab7', 'Bbm', 'Db', 'Gb', 'Ab7', 'Bbm'], 3, 36);
+const song = analyzeCover({ chords: [...repeats, ...transposed, ...repeats.map((c) => ({ ...c, start: c.start + 60, end: c.end + 60 }))] });
+assert.equal(song.key.name, 'Do majeur');
+assert.equal(song.parts.find((p) => p.key?.rootPc === 1).start, 36);
+assert.equal(song.parts.findLast((p) => p.key?.rootPc === 1).end, 60);
+assert.ok(song.parts.some((p) => p.name === 'Reprise'));
+assert.deepEqual(analyzeCover({ chords: repeats }).order, ['I', 'IV', 'V', 'vi']);
+const cut = analyzeCover({ chords: repeats, coverage: [{ start: 0, end: 9 }, { start: 18, end: 36 }], duration: 40 });
+assert.ok(cut.partial && cut.parts.every((p) => p.end <= 9 || p.start >= 18));
+assert.match(coverAnalysisLines(cut).join('\n'), /Relevé partiel/);
+const unavailable = analyzeCover({ chords: repeats, notes: attack([57, 62, 65, 72], 1), duration: 40, coverage: [] });
+assert.deepEqual([unavailable.partial, unavailable.parts.length, unavailable.summary.length], [true, 0, 0]);
+
+const duplicates = mergeTutorialNotes([...attack([60], 0), ...attack([60], 0.06, 'lh', 0.6), ...attack([60], 0.08)]);
+assert.deepEqual(duplicates.map((n) => [n.start, Math.round(n.end * 100)]), [[0, 66], [0.08, 48]]);
+const sparse = analyzeCover({ notes: attack([57, 62, 65, 72], 150), duration: 151 });
+assert.equal(sparse.summary[0].firstMinutes[0], '2:30');
+assert.deepEqual(analyzeCover({ notes: attack([57, 62, 65, 72], 0), fromSound: true }).summary, []);
+
+pair('sus-chords', { chords: grid(['Gsus4', 'G7', 'C']) }, { chords: grid(['G11', 'G7', 'C']) });
+assert.match(found({ chords: grid(['Gsus4', 'G7']) }).find((t) => t.id === 'sus-chords').detail, /se résout/);
+pair('passing-diminished', { chords: grid(['Cm9', 'C#dim', 'Dmaj7']) }, { chords: grid(['Cm9', 'C#dim', 'Em7']) });
+pair('backdoor-progression', { chords: grid(['Fm7', 'Bb7', 'Cmaj7']) }, { chords: grid(['Fm7', 'Bbmaj7', 'Cmaj7']) });
+pair('turnaround', { chords: grid(['Cmaj7', 'Am7', 'Dm7', 'G7', 'C']) }, { chords: grid(['Cmaj7', 'Am7', 'Dm7', 'G7', 'Em']) });
+pair('modal-interchange', { chords: grid(['C', 'Fm7', 'C']) }, { chords: grid(['C', 'Fmaj7', 'C']) });
+pair('gospel-walk-up', { chords: grid(['C', 'Dm7', 'C/E', 'Fmaj7']) }, { chords: grid(['C', 'Dm7', 'Em7', 'Fmaj7']) });
+pair('bass-line-inversions', { chords: grid(['C', 'Dm7', 'C/E', 'Fmaj7']) }, { chords: grid(['C', 'Dm7', 'C/G', 'Fmaj7']) });
+const walk = { notes: line([36, 38, 40, 41, 43, 45], 0, 0.45, 'lh'), chords: grid(['C', 'F', 'G'], 0.9) };
+pair('walking-bass', walk, { ...walk, notes: line([36, 43, 36, 43, 36, 43], 0, 0.45, 'lh') });
+pair('walking-bass', walk, { ...walk, notes: line([36, 38, 40, 41, 43, 45], 0, 0.13, 'lh') });
+pair('pedal-point', { notes: attack([36], 0, 'lh', 3), chords: grid(['C', 'Dm7/C', 'F/C']) },
+  { notes: line([36, 36, 36], 0, 1, 'lh', 0.2), chords: grid(['C', 'Dm7/C', 'F/C']) });
+const stride = [[36], [53, 57, 60], [40], [55, 59, 62], [38], [55, 60, 64]];
+pair('stride', { notes: stride.flatMap((p, i) => attack(p, i * 0.45, 'lh')) },
+  { notes: stride.flatMap((p, i) => attack(p.map((m) => m < 48 ? m + 12 : m), i * 0.45, 'lh')) });
+pair('shell-voicing', { notes: attack([48, 52, 58], 0), chords: grid(['C7']) },
+  { notes: attack([48, 52, 55], 0), chords: grid(['C7']) });
+pair('rootless-voicing', { notes: attack([52, 57, 58, 62], 0), chords: grid(['C13']) },
+  { notes: [...attack([36], 0, 'lh', 1), ...attack([52, 57, 58, 62], 0.2)], chords: grid(['C13']) });
+pair('quartal-voicing', { notes: attack([50, 55, 60, 65], 0) }, { notes: attack([50, 54, 60, 65], 0) });
+pair('cluster', { notes: attack([60, 61, 63, 67], 0) }, { notes: attack([60, 61, 65, 67], 0) });
+pair('drop-2', { notes: attack([57, 62, 65, 72], 0), chords: grid(['Dm7']) },
+  { notes: attack([62, 65, 69, 72], 0), chords: grid(['Dm7']) });
+pair('drop-3', { notes: attack([53, 62, 69, 72], 0), chords: grid(['Dm7']) },
+  { notes: attack([57, 62, 65, 72], 0), chords: grid(['Dm7']) });
+pair('drop-2-4', { notes: attack([50, 57, 65, 72], 0), chords: grid(['Dm7']) },
+  { notes: attack([62, 65, 69, 72], 0), chords: grid(['Dm7']) });
+pair('drop-2-3', { notes: attack([53, 57, 62, 72], 0), chords: grid(['Dm7']) },
+  { notes: attack([62, 65, 69, 72], 0), chords: grid(['Dm7']) });
+const octaves = [60, 62, 64].flatMap((m, i) => attack([m, m + 12], i * 0.4));
+pair('octaves', { notes: octaves }, { notes: octaves.map((n) => ({ ...n, hand: 'lh' })) });
+pair('grace-notes', { notes: [...attack([63], 0, 'rh', 0.08), ...attack([64], 0.09)] },
+  { notes: [...attack([63], 0, 'rh', 0.12), ...attack([64], 0.22)] });
+const montuno = (times) => [0, 1, 2].flatMap((repeat) => times.flatMap((time, i) =>
+  attack([48 + i * 2, 60 + i * 2], repeat * 1.2 + time, 'lh', 0.12)));
+pair('montuno', { notes: montuno([0, 0.2, 0.6, 0.8]) }, { notes: montuno([0, 0.3, 0.6, 0.9]) });
+pair('ostinato', { notes: montuno([0, 0.3, 0.6, 0.9]) },
+  { notes: montuno([0, 0.3, 0.6, 0.9]).slice(0, -4) });
+
+for (const id of ['major', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'aeolian', 'locrian', 'harmonic-minor',
+  'melodic-minor', 'phrygian-dominant', 'double-harmonic', 'hungarian-minor', 'blues', 'major-blues', 'major-pentatonic',
+  'minor-pentatonic', 'bebop-major', 'bebop-dominant', 'altered', 'lydian-dominant', 'locrian-2']) {
+  const { intervals } = SCALES.find((s) => s.id === id);
+  const midis = [...intervals, 12].map((n) => n + 60);
+  pair('scale-' + id, { notes: line(midis, 0, 0.25), chords: grid(['C'], 3) },
+    { notes: line(midis.slice(0, -1), 0, 0.25), chords: grid(['C'], 3) });
+}
+assert.equal(extractScaleRequest('gamme double harmonique de Do').scaleId, 'double-harmonic');
+assert.equal(extractScaleRequest('gamme mineure hongroise de Do').scaleId, 'hungarian-minor');
+
+const independent = coverTechniqueCandidates(mergeTutorialNotes([...walk.notes, ...line([65, 64, 67, 69, 67, 71], 0.16, 0.33)]),
+  walk.chords, { rootPc: 0, minor: false });
+const timeline = datedTechniqueTimeline(independent.candidates, independent.rh, 3, independent.lh);
+assert.ok(timeline.some((t) => t.scope === 'lh' && t.id === 'walking-bass'));
+assert.ok(timeline.some((t) => t.scope === 'rh'));
+assert.ok(timeline.every((t) => t.end - t.start >= 0.48 - 1e-6));
+for (const a of timeline) for (const b of timeline) {
+  if (a !== b && (a.scope === 'both' || b.scope === 'both' || a.scope === b.scope)) {
+    assert.ok(a.end <= b.start || b.end <= a.start);
+  }
+}
+const linked = analyzeCover({ notes: attack([57, 62, 65, 72], 1), chords: grid(['Dm7'], 2) });
+assert.ok(linked.techniques.length && linked.techniques.every((t) => t.scope === 'both'));
+console.log('✓ Analyse harmonique, continuité, couverture, portée des mains, déduplication et son seul');

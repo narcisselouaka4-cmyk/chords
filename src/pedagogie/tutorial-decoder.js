@@ -17,6 +17,7 @@ import { detectChord } from '../chord-engine/index.js';
 import { frenchNoteName } from './example-guide.js';
 import { noteRoles, parseChordName } from './note-roles.js';
 import { fitScales } from './scales.js';
+import { mergeTutorialNotes } from './tutorial-note-events.js';
 
 const ATTACK = 0.06;
 const PHRASE_GAP = 1.2;
@@ -43,14 +44,14 @@ const DROP_NAMES = { '2': 'drop 2', '3': 'drop 3', '2,4': 'drop 2-4', '2,3': 'dr
  * @returns {{type: string, recipe: string|null, rootless: boolean}|null}
  */
 export function voicingType({ leftHand = [], rightHand = [], name = '' } = {}) {
-  const all = [...leftHand, ...rightHand].sort((a, b) => a - b);
+  const all = [...new Set([...leftHand, ...rightHand])].sort((a, b) => a - b);
   const chord = parseChordName(name);
   const rootless = Boolean(chord) && !all.some((m) => pcOf(m) === chord.rootPc);
   // L'accord entier d'abord : dans un drop 2 à deux mains, la note de gauche EST la voix descendue.
   // Sinon, une basse seule à gauche : la forme se lit à la main droite.
   const whole = shapeOf(all, chord);
   if (whole && whole.type !== 'ouvert') return { ...whole, rootless };
-  const right = rightHand.length >= 3 && leftHand.length <= 2 ? shapeOf([...rightHand].sort((a, b) => a - b), chord) : null;
+  const right = rightHand.length >= 3 && leftHand.length <= 2 ? shapeOf([...new Set(rightHand)].sort((a, b) => a - b), chord) : null;
   const shape = right && right.type !== 'ouvert' ? right : whole || right;
   return shape ? { ...shape, rootless } : null;
 }
@@ -62,12 +63,13 @@ function shapeOf(voices, chord) {
   if (gaps.every((g) => g === 5 || g === 6) && gaps.filter((g) => g === 5).length >= 2) {
     return { type: 'en quartes', recipe: 'des quartes empilées, sans tierce au-dessus de la basse' };
   }
-  if (gaps.filter((g) => g <= 2).length >= 2) return { type: 'en grappe (cluster)', recipe: 'des notes voisines serrées en secondes' };
+  if (gaps.some((g, i) => g <= 2 && gaps[i + 1] <= 2)) return { type: 'en grappe (cluster)', recipe: 'des notes voisines serrées en secondes' };
   if (isClose(voices)) return { type: 'serré', recipe: null };
   for (const count of [1, 2]) {
     if (voices.length < 4) break;
     const lifted = voices.slice(0, count).map((m) => m + 12);
     const close = [...lifted, ...voices.slice(count)].sort((x, y) => x - y);
+    if (new Set(close.map(pcOf)).size !== close.length) continue;
     if (!isClose(close)) continue;
     const ranks = lifted.map((m) => close.length - close.indexOf(m)).sort((x, y) => x - y);
     const type = DROP_NAMES[ranks.join(',')];
@@ -134,7 +136,7 @@ const EN_ROOTS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B
  * @returns {{name: string, start: number, leftHand: number[], rightHand: number[]}[]}
  */
 export function attackGroups(notes, chords = []) {
-  const list = guessHands(notes).slice().sort((a, b) => a.start - b.start);
+  const list = guessHands(mergeTutorialNotes(notes));
   const groups = [];
   for (const n of list) {
     const last = groups.at(-1);
@@ -150,7 +152,7 @@ export function attackGroups(notes, chords = []) {
       if (found?.rootPc != null && typeof found.symbol === 'string') name = EN_ROOTS[found.rootPc] + found.symbol;
     }
     return {
-      name, start: g[0].start,
+      name, start: g[0].start, end: Math.min(...g.map((n) => n.end)),
       leftHand: g.filter((n) => n.hand === 'lh').map((n) => n.midi).sort((a, b) => a - b),
       rightHand: g.filter((n) => n.hand !== 'lh').map((n) => n.midi).sort((a, b) => a - b),
     };
@@ -163,9 +165,14 @@ export function attackGroups(notes, chords = []) {
  * @returns {string[]} lignes pour le contexte du Copilote ; vide si rien n'est reconnu
  */
 export function decodedLines({ notes = [], chords = [], start = 0, end = Infinity } = {}) {
-  const inWindow = (notes || []).filter((n) => Number.isFinite(n?.midi) && Number.isFinite(n?.start) && n.start >= start && n.start < end);
+  const inWindow = mergeTutorialNotes(notes || []).filter((n) => n.start >= start && n.start < end);
   if (!inWindow.length) return [];
-  const facts = [];
+  const facts = new Map();
+  const remember = (id, text) => {
+    const fact = facts.get(id);
+    if (fact) fact.count += 1;
+    else facts.set(id, { text, count: 1 });
+  };
 
   // Voicings : les accords successifs du même type sont regroupés.
   const voicings = attackGroups(inWindow, chords).map((v) => ({ ...v, kind: voicingType(v) })).filter((v) => v.kind);
@@ -179,7 +186,7 @@ export function decodedLines({ notes = [], chords = [], start = 0, end = Infinit
     const rootless = group.every((v) => v.kind.rootless) ? ', sans fondamentale' : '';
     let text = `- ${span} : ${group.length > 1 ? `${group.length} accords (${names}), tous ` : `${names || 'accord'} `}en voicing ${first.kind.type}${rootless}`;
     if (first.kind.recipe) text += `. Recette : ${first.kind.recipe}`;
-    facts.push(text + '.');
+    remember(`voicing:${first.kind.type}`, text + '.');
     i = j + 1;
   }
 
@@ -196,12 +203,22 @@ export function decodedLines({ notes = [], chords = [], start = 0, end = Infinit
       ? `- ${span} : ${what} chromatique (aucune gamme usuelle ne la contient)`
       : `- ${span} : ${what} dans la gamme ${group[0].scale}${passing.length ? `, avec ${passing.join(', ')} en note${passing.length > 1 ? 's' : ''} de passage` : ' (toutes ses notes en font partie)'}`;
     if (group.at(-1).arrival) text += ` ; arrive sur ${group.at(-1).arrival}`;
-    facts.push(text + '.');
+    remember(`scale:${group[0].scale}`, text + '.');
     i = j + 1;
   }
 
-  if (!facts.length) return [];
+  if (!facts.size) return [];
+  const summary = [...facts.values()].sort((a, b) => b.count - a.count);
+  const excerpt = [];
+  let room = 1500;
+  for (const { text, count } of summary) {
+    const line = count > 1 ? `${text} Repéré dans ${count} passages.` : text;
+    if (line.length > room) continue;
+    excerpt.push(line);
+    room -= line.length + 1;
+  }
   return ['', '## Ce que l\'application reconnaît ici (calculé d\'après ses notes : à expliquer simplement, sans liste de notes)',
-    ...facts.slice(0, 10),
+    ...excerpt,
+    ...(excerpt.length < summary.length ? [`${summary.length - excerpt.length} autres types repérés dans le relevé.`] : []),
     'Pars de l\'idée (le nom de la gamme ou du voicing), puis comment la retrouver au clavier ; relie-la à ce que dit le prof. N\'ajoute pas de gamme ni de type de voicing qui ne figure pas ici.'];
 }

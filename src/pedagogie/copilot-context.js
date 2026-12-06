@@ -66,14 +66,16 @@ async function savedTutorialContext(ref, title) {
     : teacherActivity({ notes: analysis.noteEvents, speech: narration, source });
   const long = isLongTutorialContext({ coverage: analysis.coverage, duration });
   const allChords = analysis.segments.filter((segment) => segment.chord?.resolved)
-    .map((segment) => ({ start: segment.start, end: segment.end, label: segment.chord.label }));
-  const chords = view.cleaned.length ? chordsWhilePlaying(allChords, view.spans) : allChords;
+    .map((segment) => ({ start: segment.start, end: segment.end, label: segment.chord.label, midis: segment.midis }));
+  const analysisChords = view.cleaned.length ? chordsWhilePlaying(allChords, view.spans) : allChords;
+  const chords = analysisChords.map(({ start, end, label }) => ({ start, end, label }));
   const keyboard = saved.keyboard || keyboardReading({ implemented: analysis.source === 'video', reason: analysis.reason });
   const sourceLabel = keyboard.kind === 'no-lit-keyboard'
     ? 'Relevé de Pédagogie IA. Pas de clavier lumineux à l’écran. Le relevé s’appuie sur le son.'
     : 'Relevé gardé dans Pédagogie IA.';
   return {
     path: path || saved.path, name: title, duration, key: saved.key, chords, transcript: narration,
+    analysisChords, fromSound: !['video', 'v2n'].includes(analysis.source) || /selon le passage/.test(source),
     narration: analysis.narration,
     notesUnavailable: notesUnavailable || (keyboard.kind === 'no-lit-keyboard' ? 'Pas de clavier lumineux à l’écran.' : null), keyboard,
     sourceLabel,

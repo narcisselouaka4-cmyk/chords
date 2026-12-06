@@ -41,6 +41,7 @@ const KEY_PATTERNS = [
   // « in F major », « in A-flat minor » : la lettre doit être EN MAJUSCULE, sinon « in a major way »
   // est lu comme « en La majeur » (mesuré : faux positif, les transcriptions écrivent « F major »).
   { re: /\bin\s+([A-G])\s*[-\s]?\s*(sharp|flat|#|b|♭|♯)?\s*(major|minor|min)\b/g, letter: 1, acc: 2, mode: 3 },
+  { re: /\ben\s+([A-G])\s*[-\s]?\s*(sharp|flat|#|b|♭|♯)?\s*(major|minor|majeur|mineur)\b/g, letter: 1, acc: 2, mode: 3 },
   { re: /\btonalit[ée] (?:de |d')\s*(do|ut|ré|re|mi|fa|sol|la|si)\s*(bémol|bemol|dièse|diese)?\s*(majeur|mineur)?\b/gi, letter: 1, acc: 2, mode: 3, solfege: true },
   // « en ré bémol », « en sol mineur » : exiger l'altération ou le mode, sinon « en mi-chemin ».
   { re: /\ben\s+(do|ut|ré|re|mi|fa|sol|la|si)\s+(bémol|bemol|dièse|diese)\s*(majeur|mineur)?\b/gi, letter: 1, acc: 2, mode: 3, solfege: true },

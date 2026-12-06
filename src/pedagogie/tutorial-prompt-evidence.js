@@ -18,6 +18,16 @@ const MELODY_CUE = /m[ée]lodi|melody|top (?:line|notes?)|voix (?:du dessus|sup[
 export const asksAboutTutorialMelody = (question) => MELODY.test(question)
   && !/\b(?:ma|mon|mes)\s+(?:m[ée]lodie|ligne|dessus|jeu|session)\b/i.test(question);
 
+export function asksForCoverAnalysis(question = '') {
+  const text = fold(question);
+  if (/\b(?:mon jeu|ma prestation|ma prise|ici|ce passage|ce moment|la-dessus)\b/.test(text)
+    || /\bla[\s?!.,]*$/.test(text)
+    || mentionedTutorialTimes(question).length) return false;
+  return /\banalys\w*\b.{0,35}\b(?:jeu|cover|tuto\w*|video)\b|\bqu['’]est-ce qu['’]il fait\b/.test(text);
+}
+
+export const COVER_ANALYSIS_GUIDANCE = 'Réponds directement avec les rubriques Tonalité, Accords de base, Parties et Techniques. Donne les tonalités et les degrés fournis, les parties datées et les premières occurrences des techniques avec leur nom anglais. Signale les éléments indéterminés et la couverture partielle si elle est indiquée. Utilise uniquement les résultats calculés. Aucune phrase d’accroche, aucun commentaire général.';
+
 function stamp(seconds) {
   const tenths = Math.round(seconds * 10);
   const whole = Math.floor(tenths / 10);
@@ -273,4 +283,4 @@ function phraseLines(attacks) {
   return phrases.map((phrase) => `${datedRange(phrase[0].start, phrase.at(-1).start)} ${phrase.map(({ midi }) => frenchNoteName(midi)).join(' → ')}`);
 }
 
-export const TUTORIAL_EVIDENCE_GUIDANCE = "Pour expliquer le tutoriel, croise la parole datée du professeur et ce qu'il joue. Réponds en français et conserve les citations dans la langue d’origine. Ses explications priment pour comprendre son intention. Si la parole et le relevé divergent, signale le désaccord et l'incertitude de la transcription ou du relevé. La voix du dessus est calculée à partir des attaques relevées : relie-la au passage montré et distingue-la de la basse, des noms d'accords et du jeu MIDI de l'utilisateur. Si les données ne permettent pas d'identifier les notes ou le passage, dis que tu ne sais pas. N'invente aucune note ni parole. Analyse d'un jeu (« analyse le jeu », « qu'est-ce qu'il fait ») : court, 3 ou 4 idées au plus ; chaque idée = un titre court en gras, une ou deux phrases simples, et son passage daté « m:ss–m:ss » (l'application en fait un extrait de la vidéo à écouter). Pas de section rythme ni pulsation, pas de liste de notes, pas de conseils au pianiste de la vidéo (ce n'est pas le jeu de l'utilisateur) : dis plutôt comment reproduire l'idée. Ne nomme que les techniques, gammes et voicings fournis par l'application.";
+export const TUTORIAL_EVIDENCE_GUIDANCE = "Pour expliquer le tutoriel, croise la parole datée du professeur et ce qu'il joue. Réponds en français et conserve les citations dans la langue d’origine. Ses explications priment pour comprendre son intention. Si la parole et le relevé divergent, signale le désaccord et l'incertitude de la transcription ou du relevé. La voix du dessus est calculée à partir des attaques relevées : relie-la au passage montré et distingue-la de la basse, des noms d'accords et du jeu MIDI de l'utilisateur. Si les données ne permettent pas d'identifier les notes ou le passage, dis que tu ne sais pas. N'invente aucune note ni parole. Ne nomme que les techniques, gammes et voicings fournis par l'application.";

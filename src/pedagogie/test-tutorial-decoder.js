@@ -54,11 +54,14 @@ check('Aucune note : rien', () => assert.deepEqual(decodedLines({ notes: [], cho
   globalThis.document = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true, createElement: () => ({ style: {}, setAttribute() {}, classList: { add() {} } }) };
   if (!globalThis.CustomEvent) globalThis.CustomEvent = class extends Event { constructor(t, o = {}) { super(t, o); this.detail = o.detail ?? null; } };
   let system = '';
+  let request;
   globalThis.fetch = async (_u, options) => {
-    system = JSON.parse(options.body).messages.find((m) => m.role === 'system')?.content || '';
+    request = JSON.parse(options.body);
+    system = request.messages.find((m) => m.role === 'system')?.content || '';
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { role: 'assistant', content: 'Réponse simulée.' } }] }) };
   };
   const { sendCopilotMessage } = await import('./copilot-client.js');
+  const { compactAttachmentContext } = await import('./copilot-attachment-context.js');
   const at = (t, midis) => midis.map((midi) => ({ midi, start: t, end: t + 1.8, hand: 'rh' }));
   const noteEvents = [...at(1, [53, 60, 62, 69]), ...at(3, [50, 57, 58, 65])];
   const chords = [{ start: 0, end: 2.5, label: 'F6' }, { start: 2.5, end: 5, label: 'Bbmaj7' }];
@@ -73,6 +76,22 @@ check('Aucune note : rien', () => assert.deepEqual(decodedLines({ notes: [], cho
       assert.match(system, /voicing drop 2\. Recette : pars de F6 serré/);
     });
   }
+  const longGrid = Array.from({ length: 48 }, (_, index) => {
+    const labels = index < 36 ? ['C', 'F', 'G7', 'Am'] : ['Db', 'Gb', 'Ab7', 'Bbm'];
+    const start = index * 3;
+    return { start, end: start + 3, label: labels[index % 4] };
+  });
+  const global = compactAttachmentContext('youtube', 'Cover', {
+    ...context, key: 'C', duration: 144, chords: longGrid, noteEvents: [],
+  });
+  await sendCopilotMessage({ message: 'Analyse le jeu du pianiste', messages: [], context: global, conversationId: 'analyse-cover' });
+  check('Analyse globale Groq avec pièce jointe : accords après les 36 premiers et consigne de fenêtre', () => {
+    assert.match(system, /rubriques Tonalité, Accords de base, Parties et Techniques/);
+    assert.match(system, /Base en Ré♭ majeur : I Db · IV Gb · V Ab · vi Bbm/);
+    assert.doesNotMatch(system, /Début de la grille|Pas de boucle|Ce que l'application reconnaît ici/);
+    const input = JSON.stringify({ messages: request.messages, tools: request.tools || [] }).length;
+    assert.ok(Math.ceil(input / 3.2) + (request.max_completion_tokens ?? request.max_tokens ?? 0) <= 8000);
+  });
 }
 
 console.log(`\n=== Résultat : ${passed}/${passed} contrôles passés ===`);

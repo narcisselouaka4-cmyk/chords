@@ -12,6 +12,8 @@
 import { parseChordName, noteRoles } from './note-roles.js';
 import { frenchNoteName } from './example-guide.js';
 import { attackGroups, lineScale } from './tutorial-decoder.js';
+import { mergeTutorialNotes } from './tutorial-note-events.js';
+import { guessHands } from './teacher-notes.js';
 
 const pcOf = (n) => ((n % 12) + 12) % 12;
 const FR = ['Do', 'Réb', 'Ré', 'Mib', 'Mi', 'Fa', 'Fa#', 'Sol', 'Lab', 'La', 'Sib', 'Si'];
@@ -47,7 +49,7 @@ function upperStructures(groups) {
     if (!roles.some((d) => /9|11|13/.test(d || ''))) continue;
     const triadName = `${FR[triad.rootPc]}${triad.minor ? ' mineur' : ''}`;
     out.push({
-      start: g.start, end: g.start, id: 'upper-structure', term: 'Upper structure',
+      start: g.start, end: g.end, id: 'upper-structure', term: 'Upper structure',
       detail: `une triade de ${triadName} à la main droite au-dessus de ${chord.name} à gauche : elle ajoute ${roles.filter((d) => /9|11|13/.test(d || '')).join(', ')} sans changer la basse`,
     });
   }
@@ -62,6 +64,7 @@ function harmonicMoves(chords, keyPc = null) {
     const a = parseChordName(label(list[i]));
     const b = parseChordName(label(list[i + 1]));
     const down = pcOf(a.rootPc - b.rootPc);
+    if (Number.isFinite(list[i].end) && list[i + 1].start - list[i].end > 0.6) continue;
     const at = { start: list[i].start, end: list[i + 1].start };
     if (isDominant(a.quality) && down === 1) {
       out.push({ ...at, id: 'tritone-sub', term: 'Tritone substitution',
@@ -70,7 +73,8 @@ function harmonicMoves(chords, keyPc = null) {
     }
     if (isDiminished(a.quality) && i > 0) {
       const prev = parseChordName(label(list[i - 1]));
-      if (prev && pcOf(a.rootPc - prev.rootPc) === 1 && pcOf(b.rootPc - a.rootPc) === 1) {
+      if (prev && (!Number.isFinite(list[i - 1].end) || list[i].start - list[i - 1].end <= 0.6)
+        && pcOf(a.rootPc - prev.rootPc) === 1 && pcOf(b.rootPc - a.rootPc) === 1) {
         out.push({ start: list[i - 1].start, end: list[i + 1].start, id: 'passing-diminished', term: 'Passing diminished',
           detail: `${prev.name} → ${a.name} → ${b.name} : le diminué fait monter la basse d'un demi-ton à chaque accord` });
         continue;
@@ -91,9 +95,7 @@ function harmonicMoves(chords, keyPc = null) {
 }
 
 /** Notes d'une main jouées seules (hors accords), en phrases. */
-function lines(notes, groups) {
-  const single = (notes || []).filter((n) => !groups.some((g) => Math.abs(g.start - n.start) < 0.06
-    && [...g.leftHand, ...g.rightHand].includes(n.midi))).sort((a, b) => a.start - b.start);
+function lines(single) {
   const out = [];
   let cur = [];
   for (const n of single) {
@@ -122,7 +124,6 @@ function lineTechniques(phrases, chords) {
       if (!degree || !/^(1|b?3|5|b?7|6)$/.test(degree)) continue;
       out.push({ start: p[i - 2].start, end: p[i].start, id: 'enclosure', term: 'Enclosure',
         detail: `${pitch(m[i - 2], chord)} puis ${pitch(m[i - 1], chord)} encerclent ${pitch(target, chord)}, la ${degree} de ${chord.name}, avant de s'y poser` });
-      break;
     }
     // Approche chromatique : trois demi-tons de suite dans le même sens jusqu'à une note de l'accord.
     for (let i = 3; i < m.length; i += 1) {
@@ -133,7 +134,6 @@ function lineTechniques(phrases, chords) {
       if (!degree || !/^(1|b?3|5|b?7)$/.test(degree)) continue;
       out.push({ start: p[i - 3].start, end: p[i].start, id: 'chromatic-approach', term: 'Chromatic approach',
         detail: `une montée${steps[0] < 0 ? ' (ici une descente)' : ''} par demi-tons qui arrive sur ${pitch(m[i], chord)}, la ${degree} de ${chord.name}` });
-      break;
     }
     // Run : au moins huit notes rapides dans le même sens.
     for (let i = 0; i + 8 <= m.length; i += 1) {
@@ -145,7 +145,6 @@ function lineTechniques(phrases, chords) {
       const scale = lineScale(run, chords);
       out.push({ start: run[0].start, end: run.at(-1).start, id: 'run', term: 'Run',
         detail: `un trait rapide qui ${dir > 0 ? 'monte' : 'descend'}${scale ? ` dans la gamme ${scale.scale}` : ''}` });
-      break;
     }
     // Séquence : un motif de trois notes rejoué au moins trois fois de suite, chaque fois décalé du même
     // petit intervalle (une quinte au plus). Une simple reprise à l'octave n'en est pas une.
@@ -157,7 +156,6 @@ function lineTechniques(phrases, chords) {
       if (same(a, b) && same(b, c) && shift !== 0 && Math.abs(shift) <= 7 && m[i + 6] - m[i + 3] === shift && (a[0] !== 0 || a[1] !== 0)) {
         out.push({ start: p[i].start, end: p[i + 8].start, id: 'sequence', term: 'Sequence',
           detail: `le même petit motif de trois notes rejoué trois fois, ${Math.abs(shift)} demi-ton${Math.abs(shift) > 1 ? 's' : ''} plus ${shift > 0 ? 'haut' : 'bas'} à chaque fois` });
-        break;
       }
     }
   }
@@ -169,13 +167,13 @@ function blockChords(groups) {
   const out = [];
   let run = [];
   const flush = () => {
-    if (run.length >= 3) out.push({ start: run[0].start, end: run.at(-1).start, id: 'block-chords', term: 'Block chords (locked hands)',
+    if (run.length >= 3 && new Set(run.map((g) => Math.max(...g.leftHand, ...g.rightHand))).size >= 3) out.push({ start: run[0].start, end: run.at(-1).end, id: 'block-chords', term: 'Block chords (locked hands)',
       detail: `${run.length} notes de mélodie doublées à l'octave, l'accord serré entre les deux : les mains bougent ensemble avec la mélodie` });
     run = [];
   };
   for (const g of groups) {
     const all = [...g.leftHand, ...g.rightHand].sort((a, b) => a - b);
-    const ok = all.length >= 4 && all.at(-1) - all[0] === 12;
+    const ok = all.length >= 4 && all.at(-1) - all[0] === 12 && new Set(all.map(pcOf)).size >= 3;
     if (ok && (!run.length || g.start - run.at(-1).start < 0.8)) run.push(g);
     else { flush(); if (ok) run.push(g); }
   }
@@ -188,18 +186,27 @@ function blockChords(groups) {
  * @param {{notes: object[], chords: object[], start?: number, end?: number, keyPc?: number|null, fromSound?: boolean}} params
  * @returns {{start: number, end: number, id: string, term: string, detail: string}[]}
  */
-export function detectTechniques({ notes = [], chords = [], start = 0, end = Infinity, keyPc = null, fromSound = false } = {}) {
+export function detectTechniques({ notes = [], chords = [], start = 0, end = Infinity, keyPc = null, fromSound = false, allOccurrences = false } = {}) {
   // Choix de Narcisse : rien quand le relevé vient du son seul.
   if (fromSound) return [];
-  const inWindow = (notes || []).filter((n) => Number.isFinite(n?.midi) && Number.isFinite(n?.start) && n.start >= start && n.start < end);
+  const inWindow = guessHands(mergeTutorialNotes(notes || []).filter((n) => n.start >= start && n.start < end));
   const windowChords = (chords || []).filter((c) => Number.isFinite(c?.start) && c.start < end && (Number.isFinite(c.end) ? c.end : Infinity) > start);
   const groups = attackGroups(inWindow, windowChords);
+  const attacked = new Set(groups.flatMap((g) => [...g.leftHand, ...g.rightHand].map((midi) => `${g.start}:${midi}`)));
+  let at;
+  const byHand = { lh: [], rh: [] };
+  for (const n of inWindow) {
+    if (at == null || n.start - at >= 0.06) at = n.start;
+    if (!attacked.has(`${at}:${n.midi}`)) byHand[n.hand === 'lh' ? 'lh' : 'rh'].push(n);
+  }
   const found = [
     ...upperStructures(groups),
     ...harmonicMoves(windowChords, keyPc),
     ...blockChords(groups),
-    ...lineTechniques(lines(inWindow, groups), windowChords),
+    ...Object.entries(byHand).flatMap(([hand, single]) => lineTechniques(lines(single), windowChords)
+      .map((t) => ({ ...t, hand }))),
   ].sort((a, b) => a.start - b.start);
+  if (allOccurrences) return found;
   // Une même technique répétée de suite : un seul repère.
   return found.filter((t, i) => !found.slice(0, i).some((o) => o.id === t.id && t.start - o.end < 2));
 }
@@ -213,7 +220,18 @@ const clock = (t) => {
 export function techniqueLines(techniques, { fromSound = false } = {}) {
   if (fromSound) return ['', '## Techniques du pianiste', 'Notes lues au son seulement : l\'application ne nomme pas de technique (relevé trop incertain). Dis-le si on te le demande.'];
   if (!techniques.length) return [];
+  const byTerm = Map.groupBy(techniques, (t) => t.id || t.term);
+  const ordered = [...byTerm.values()].sort((a, b) => b.length - a.length);
+  const excerpt = [];
+  let room = 1600;
+  for (const items of ordered) {
+    const [t] = items;
+    const line = `- ${clock(t.start)} **${t.term}** : ${t.detail}.${items.length > 1 ? ` (${items.length} passages)` : ''}`;
+    if (line.length > room) continue;
+    excerpt.push(line);
+    room -= line.length + 1;
+  }
   return ['', '## Techniques repérées par l\'application (terme anglais, puis explique-le simplement en français)',
-    ...techniques.slice(0, 10).map((t) => `- ${clock(t.start)} **${t.term}** : ${t.detail}.`)];
+    ...excerpt];
 }
 

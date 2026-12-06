@@ -154,7 +154,7 @@ function unnamedChord(label, notes) {
  * @param {{notes?: {midi: number, start: number, end?: number, hand?: string}[]|null}} [options]
  * @returns {object[]} jetons {rootPc, quality, bassPc, name, family, start, end, dur, names}
  */
-export function harmonicTokens(chords, { notes = null } = {}) {
+export function harmonicTokens(chords, { notes = null, maxMergeGap = Infinity } = {}) {
   const sorted = [...(chords || [])].filter((c) => Number.isFinite(c?.start)).sort((a, b) => a.start - b.start);
   const heardNotes = Array.isArray(notes) ? notes.filter((n) => Number.isFinite(n?.midi) && Number.isFinite(n?.start)) : [];
   const tokens = [];
@@ -190,7 +190,8 @@ export function harmonicTokens(chords, { notes = null } = {}) {
     // La même harmonie (Dsus4 puis D) ne fait qu'un jeton ; mais une basse qui bouge (D puis
     // D/F#, la basse qui marche vers Sol) en fait un autre.
     const lastBass = last ? last.pieces[last.pieces.length - 1].bassPc : null;
-    if (last && sameHarmony(last, { rootPc: chord.rootPc, family: piece.family }) && (piece.bassPc ?? chord.rootPc) === (lastBass ?? last.rootPc)) {
+    if (last && c.start <= last.end + maxMergeGap
+      && sameHarmony(last, { rootPc: chord.rootPc, family: piece.family }) && (piece.bassPc ?? chord.rootPc) === (lastBass ?? last.rootPc)) {
       last.end = Math.max(last.end, end);
       last.pieces.push(piece);
       continue;
