@@ -11,10 +11,9 @@ import { labelSegments, mergeSameLabel } from './chord-labeling.js';
 import { collectConcepts, collectMissing, narrationNotAttemptedState } from './glossary.js';
 import { FORMATS } from './format-detector.js';
 
-// [OpenCode] — 2026-09-07 — V2N produit des note events (onset/offset) ; il faut
-// les échantillonner pour que le reste du pipeline vidéo (segmentation, nommage,
-// concepts) reste inchangé et testable.
-const V2N_FPS = 25;
+// V2N et le piano-roll livrent des intervalles. La grille d’accords les
+// échantillonne à la même cadence sans modifier le relevé des attaques.
+const NOTE_GRID_FPS = 25;
 
 /**
  * Construit l'analyse d'une vidéo au Format B.
@@ -32,20 +31,25 @@ const V2N_FPS = 25;
  * @returns {object}
  */
 export function buildVideoAnalysis(params) {
-  const { samples, geometry, sampleInterval, v2nNotes, v2nDuration } = params;
+  const { samples, geometry, sampleInterval, v2nNotes, v2nDuration, rollNotes, rollDuration } = params;
   const options = params.options || {};
 
-  // Trois sources possibles, mutuellement exclusives : échantillons Format B,
-  // échantillons V2N, ou audio seul. V2N est traité comme une vidéo lue.
+  // Le clavier surligné livre déjà des échantillons. V2N et les barres
+  // défilantes livrent chacun des intervalles à échantillonner.
   let sourceSamples = samples || [];
   let sourceInterval = sampleInterval;
   let sourceGeometry = geometry;
   let sourceFormat = FORMATS.PIANO_ROLL;
   if (Array.isArray(v2nNotes) && v2nNotes.length > 0) {
     sourceSamples = notesToSamples(v2nNotes, v2nDuration);
-    sourceInterval = 1 / V2N_FPS;
+    sourceInterval = 1 / NOTE_GRID_FPS;
     sourceGeometry = { lowestMidi: 21, highestMidi: 108, anchorIsHeuristic: true };
     sourceFormat = FORMATS.V2N;
+  }
+
+  if (Array.isArray(rollNotes)) {
+    sourceSamples = notesToSamples(rollNotes, rollDuration);
+    sourceInterval = 1 / NOTE_GRID_FPS;
   }
 
   // [Claude] — 2026-10-14 — Une grille déjà faite (rendu « éclair », flash-notes.js) remplace le
@@ -84,7 +88,7 @@ export function buildVideoAnalysis(params) {
       segmentCount: segments.length,
       unresolvedCount: unresolved.length,
       thirdlessCount: thirdless.length,
-      duration: sourceSamples && sourceSamples.length
+      duration: Number.isFinite(rollDuration) ? rollDuration : sourceSamples && sourceSamples.length
         ? sourceSamples[sourceSamples.length - 1].t + sourceInterval
         : (Number.isFinite(v2nDuration) ? v2nDuration : 0),
     },
@@ -100,16 +104,18 @@ export function buildVideoAnalysis(params) {
  * @returns {{t: number, keys: {midi: number}[]}[]}
  */
 function notesToSamples(notes, duration) {
-  const totalFrames = Math.max(1, Math.ceil((duration || 0) * V2N_FPS));
+  const totalFrames = Math.max(1, Math.ceil((duration || 0) * NOTE_GRID_FPS));
   const active = Array.from({ length: totalFrames }, () => new Set());
   for (const n of notes) {
-    if (!Number.isFinite(n.onset) || !Number.isFinite(n.offset) || !Number.isFinite(n.midi)) continue;
-    const from = Math.max(0, Math.floor(n.onset * V2N_FPS));
-    const to = Math.min(totalFrames, Math.ceil(n.offset * V2N_FPS));
+    const start = n.onset ?? n.start;
+    const end = n.offset ?? n.end;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(n.midi)) continue;
+    const from = Math.max(0, Math.floor(start * NOTE_GRID_FPS));
+    const to = Math.min(totalFrames, Math.ceil(end * NOTE_GRID_FPS));
     for (let f = from; f < to; f++) active[f].add(Math.round(n.midi));
   }
   return active.map((set, i) => ({
-    t: i / V2N_FPS,
+    t: i / NOTE_GRID_FPS,
     keys: [...set].sort((a, b) => a - b).map((midi) => ({ midi })),
   }));
 }

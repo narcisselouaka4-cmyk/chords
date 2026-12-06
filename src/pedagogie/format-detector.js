@@ -22,7 +22,7 @@ import { keyboardPresence } from './key-detection.js';
 
 /** Formats connus de la taxonomie. */
 export const FORMATS = {
-  PIANO_ROLL: 'piano-roll-keyboard',   // Format B
+  PIANO_ROLL: 'piano-roll-keyboard',   // Clavier dessiné. Le mouvement des barres se vérifie en flux.
   V2N: 'v2n',                          // transcription visuelle V2N (clavier réel)
   CHORD_TEXT: 'chord-text',            // Format A — non implémenté
   KEYBOARD_2D: 'keyboard-2d',          // Format C — non implémenté

@@ -113,3 +113,21 @@ for (const a of timeline) for (const b of timeline) {
 const linked = analyzeCover({ notes: attack([57, 62, 65, 72], 1), chords: grid(['Dm7'], 2) });
 assert.ok(linked.techniques.length && linked.techniques.every((t) => t.scope === 'both'));
 console.log('✓ Analyse harmonique, continuité, couverture, portée des mains, déduplication et son seul');
+
+pair('repeated-note', { notes: line([72, 76, 72, 77, 72, 74], 1, 0.22) },
+  { notes: line([72, 76, 72, 77, 73, 74], 1, 0.22) });
+pair('chromatic-neighbor', { notes: line([74, 73, 74], 10, 0.22) },
+  { notes: line([72, 73, 74], 10, 0.22) });
+pair('arpeggio', { notes: line([60, 64, 67, 72], 10, 0.2) },
+  { notes: line([60, 62, 64, 67], 10, 0.2) });
+const cluster = attack([31, 32, 34], 10, 'lh');
+const finale = analyzeCover({ notes: [...attack([48, 60], 8, 'lh'), ...cluster], duration: 12 });
+assert.ok(finale.summary.some((t) => t.id === 'final-cluster'));
+assert.ok(!analyzeCover({ notes: [...cluster, ...attack([48, 60], 13)], duration: 14 }).summary
+  .some((t) => t.id === 'final-cluster'));
+assert.ok(!analyzeCover({ notes: [...attack([31, 37, 43], 10, 'lh')], duration: 12 }).summary
+  .some((t) => t.id === 'final-cluster'));
+assert.ok(!analyzeCover({ notes: cluster, duration: 14, coverage: [{ start: 0, end: 12 }] }).summary
+  .some((t) => t.id === 'final-cluster'));
+assert.deepEqual(analyzeCover({ chords: grid(['A7', 'Dm', 'Gm', 'Bb', 'A7', 'Dm', 'Gm', 'Bb', 'A7', 'Dm', 'Gm', 'Bb', 'A7'], 1.3) }).order,
+  ['i', 'iv', 'VI', 'V']);

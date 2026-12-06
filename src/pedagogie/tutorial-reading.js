@@ -1,5 +1,5 @@
 import { buildVideoAnalysis, buildAudioOnlyAnalysis } from './video-analysis.js';
-import { reconcileWithSound } from './sound-reconcile.js';
+import { IMAGE_READING_FAILED, reconcileWithSound } from './sound-reconcile.js';
 import { pickSoundWindows, windowsToSpans } from './sound-sampling.js';
 import { explainUnrecognised } from './format-detector.js';
 import { crossCheck } from './cross-check.js';
@@ -253,6 +253,15 @@ export async function readTutorial({ api, path, duration, signal, report, origin
     });
     built.noteEvents = eventsFromTranscription(v2nResult.notes);
     built.notesSource = 'image (V2N)';
+  } else if (Array.isArray(result.rollNotes)) {
+    built = buildVideoAnalysis({
+      rollNotes: result.rollNotes, rollDuration: job.duration, geometry: result.geometry, narration,
+    });
+    built.noteEvents = result.rollNotes;
+    built.pedals = [];
+    built.rollSpeed = result.rollSpeed;
+    built.imageReaderRevision = result.readerRevision;
+    built.notesSource = 'image (barres défilantes)';
   } else {
     // Les harmonies peuvent être regroupées sur un rendu « éclair », mais le
     // rejeu garde les attaques ET les relâchements effectivement vus.
@@ -270,7 +279,7 @@ export async function readTutorial({ api, path, duration, signal, report, origin
   // [Claude] — 2026-10-14 — Le SON recoupe l'image (sound-reconcile.js) : une octave fausse est
   // corrigée, les notes qu'une image brouillée n'a pas vues et celles d'un glissando sont ajoutées.
   // Si le son et l'image ne se recoupent pas (musique de fond…), rien n'est changé.
-  if (api.pedagogie?.transcribePiano && built.noteEvents?.length) {
+  if (api.pedagogie?.transcribePiano) {
     const videoDuration = Number(built.stats?.duration) || Number(job.duration) || 0;
     // Les amas du titre ne doivent pas attirer la transcription vers l'intro
     // au détriment du jeu. Même nettoyage que les notes reçues par le Copilote.
@@ -285,11 +294,25 @@ export async function readTutorial({ api, path, duration, signal, report, origin
       const merged = reconcileWithSound(built.noteEvents, piano.notes, {
         ...(sampled ? { spans: windowsToSpans(windows) } : {}),
         speech: (narration?.segments || []).map((p) => ({ start: Number(p.start), end: Number(p.end) })),
-        refineDurations: built.source === 'video',
+        refineDurations: built.source === 'video' && !Array.isArray(result.rollNotes),
         refineTiming: built.source === 'video',
-        refineLinks: built.source === 'video',
+        refineLinks: built.source === 'video' && !Array.isArray(result.rollNotes),
       });
       built.soundCheck = merged.report;
+      const unobservedPiano = !built.noteEvents.length && !narration.segments?.length
+        && merged.report.soundNotes >= 24;
+      if (merged.report.reason === 'sparse-image' || unobservedPiano) {
+        merged.report.reason = 'sparse-image';
+        job.notesUnavailable = IMAGE_READING_FAILED;
+        job.keyboard = keyboardReading({ implemented: false, reason: 'sparse-image' });
+        job.analysis = { ...buildVideoAnalysis({ geometry: result.geometry, narration, rollDuration: job.duration }),
+          source: built.source, format: built.format, notesSource: built.notesSource, imageReaderRevision: built.imageReaderRevision,
+          readingRevision: READING_REVISION, soundCheck: merged.report, noteEvents: [], pedals: [] };
+        report({ keyboard: job.keyboard });
+        note({ message: IMAGE_READING_FAILED, tone: 'info',
+          details: `${merged.report.studied} notes vues, ${merged.report.soundNotes} notes entendues sur les mêmes plages.` });
+        return job;
+      }
       if (merged.report.reliable) {
         built.noteEvents = merged.notes;
         // Sa pédale, entendue au son : le rejeu la reprend (l'image ne la voit pas). Par extraits, elle

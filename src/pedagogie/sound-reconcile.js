@@ -32,6 +32,8 @@
 // Module PUR (aucune dépendance au navigateur), testé par test-sound-reconcile.js.
 import { sourcePhraseLinks } from './source-articulation.js';
 
+export const IMAGE_READING_FAILED = 'La lecture à l’image a échoué sur ce rendu.';
+
 export const SOUND_CHECK_DEFAULTS = {
   /** Écart d'attaque toléré (s) entre une note vue et la même entendue : l'image retarde, l'échantillonnage arrondit. */
   onsetTol: 0.25,
@@ -266,7 +268,9 @@ export function findRuns(notes, options = {}) {
 export function reconcileWithSound(imageNotes, soundList, options = {}) {
   const o = { ...SOUND_CHECK_DEFAULTS, ...options };
   const image = (imageNotes || []).map((n) => ({ ...n }));
-  const sound = normalizeSoundNotes(soundList, o);
+  const spans = Array.isArray(o.spans) && o.spans.length ? o.spans : null;
+  const inSpan = (n) => !spans || spans.some((sp) => n.start >= sp.start && n.start < sp.end);
+  const sound = normalizeSoundNotes(soundList, o).filter(inSpan);
   const report = {
     reliable: false, reason: null, imageNotes: image.length, soundNotes: sound.length,
     confirmed: 0, octaveFixed: 0, addedGap: 0, addedSlide: 0, heardOnly: 0, unsupported: 0, speechSkipped: 0,
@@ -280,8 +284,6 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
 
   const claimed = new Set();
   const matches = new Map();
-  const spans = Array.isArray(o.spans) && o.spans.length ? o.spans : null;
-  const inSpan = (n) => !spans || spans.some((sp) => n.start >= sp.start && n.start < sp.end);
   const outside = spans ? image.map((n, idx) => idx).filter((idx) => !inSpan(image[idx])) : [];
   const studiedNotes = image.map((n, idx) => ({ n, idx })).filter(({ n }) => inSpan(n));
   report.studied = studiedNotes.length;
@@ -323,6 +325,12 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
     return { notes: image, report };
   }
   report.reliable = true;
+  // Le taux ci-dessus rassure sur la provenance du son, mais il ne mesure
+  // pas la couverture inverse. Quelques notes justes ne valident pas la vidéo.
+  if (sound.length >= 24 && studiedNotes.length < sound.length * 0.25) {
+    report.reason = 'sparse-image';
+    return { notes: image, report };
+  }
 
   for (const f of fixes) {
     const n = image[f.idx];
@@ -428,6 +436,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
 /** Phrase pour l'écran : ce que le son a changé dans la lecture à l'image. */
 export function soundCheckSentence(report) {
   if (!report) return '';
+  if (report.reason === 'sparse-image') return IMAGE_READING_FAILED;
   if (report.reason === 'not-installed') return 'La transcription des notes au son n\'est pas installée : les notes viennent de l\'image seule.';
   if (report.reason === 'no-sound') return `Le son n'a pas pu être transcrit${report.detail ? ` (${report.detail})` : ''} : les notes viennent de l'image seule.`;
   if (report.reason === 'unreliable') return 'Le son et l\'image ne se recoupent pas assez (musique de fond ?) : les notes viennent de l\'image seule.';

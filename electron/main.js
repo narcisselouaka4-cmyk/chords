@@ -20,6 +20,7 @@ import {
 } from '../src/ai/anthropic-adapter.js';
 import { detectVideoFormat } from '../src/pedagogie/format-detector.js';
 import { readLitKeys } from '../src/pedagogie/key-detection.js';
+import { pianoRollGeometry, readRollBars, rollNoteEvents } from '../src/pedagogie/piano-roll.js';
 import {
   busyWindows, capBusyWindows, mergeFineSamples, FINE_FPS, FINE_READING_BUDGET_SECONDS,
 } from '../src/pedagogie/fine-reading.js';
@@ -2053,16 +2054,21 @@ function setupStudioIPC() {
     // 2. Relevé en flux.
     const geometry = format.geometry;
     const samples = [];
+    const roll = pianoRollGeometry(probes, geometry);
+    const barFrames = [];
     await streamFrames(filePath, sampleFps, frameBytes, (buf, index) => {
       const frame = createFrame(buf, width, height, 3);
-      samples.push({ t: index / sampleFps, keys: readLitKeys(frame, geometry) });
+      const t = index / sampleFps;
+      samples.push({ t, keys: readLitKeys(frame, geometry) });
+      if (roll) barFrames.push({ t, bars: readRollBars(frame, roll) });
     });
+    const falling = roll && rollNoteEvents(barFrames, roll, duration || samples.length / sampleFps);
 
     // 3. [Claude] — 2026-10-09 — Relecture fine des passages rapides (src/pedagogie/fine-reading.js) :
     // à 8 images/s, un lick de 20 notes en 2 s et les double-croches d'un montuno passaient
     // entre deux images. Les passages où les attaques se suivent vite sont relus à 30 i/s.
     const fineFps = Number(options.fineFps) || FINE_FPS;
-    const requestedWindows = fineFps > sampleFps ? busyWindows(samples, { duration }) : [];
+    const requestedWindows = !falling && fineFps > sampleFps ? busyWindows(samples, { duration }) : [];
     // Un tutoriel long et très animé pouvait demander plusieurs minutes de
     // seconde passe à 30 i/s. La passe 8 i/s couvre toujours toute la vidéo ;
     // seuls les renforts fins sont répartis dans un budget mémoire/CPU borné.
@@ -2095,7 +2101,8 @@ function setupStudioIPC() {
         limited: requestedWindows.length > 0
           && requestedWindows.reduce((sum, w) => sum + w.end - w.start, 0) > FINE_READING_BUDGET_SECONDS,
       },
-      samples: allSamples,
+      samples: falling ? [] : allSamples,
+      ...(falling ? { rollNotes: falling.notes, rollSpeed: falling.speed } : {}),
       video: { width, height, duration },
       geometry: {
         lowestMidi: geometry.lowestMidi,

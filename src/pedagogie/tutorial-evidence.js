@@ -125,9 +125,10 @@ export function tutorialPlayback(message, context, { messages = [], replay = fal
   const namedTimes = mentionedTutorialTimes(text);
   const times = namedTimes.length || !replay || context.moment?.chosen ? namedTimes : mentionedTutorialTimes(previousQuestion);
   const at = ask?.at ?? times[0];
+  const requestedEnd = times[1] > at ? times[1] : null;
   if (Number.isFinite(at)) {
     if (context.moment?.chosen && (at < context.moment.start || at >= context.moment.end)) return { example: null, error: 'Le moment demandé est en dehors de la région sélectionnée. Modifie la région pour écouter ce passage.' };
-    window = { start: at, end: Math.min(context.moment?.chosen ? context.moment.end : context.duration || Infinity, times[1] > at ? times[1] : at + 8) };
+    window = { start: at, end: Math.min(context.moment?.chosen ? context.moment.end : context.duration || Infinity, requestedEnd ?? at + 8) };
     // [Claude] — 2026-12-05 — « de 0:40 à 1:10 » : la fin dite est respectée (avant, 8 s depuis le début seulement).
   }
   if (!window || !Number.isFinite(window.start) || !Number.isFinite(window.end) || window.end <= window.start) return { example: null, error: 'Sélectionne le passage complet de la vidéo à rejouer. Je ne remplace pas les notes de cette source par un exemple généré. Dans « Vue tuto », trace-le sur la barre sous la vidéo, ou donne-moi ses minutes (par exemple « de 0:40 à 1:10 »).' };
@@ -136,6 +137,6 @@ export function tutorialPlayback(message, context, { messages = [], replay = fal
   const previous = [...messages].reverse().find((m) => m.role === 'assistant' && !m.isError);
   const complete = evidence?.occurrences.some((o) => o.start >= window.start - 0.05 && o.end <= window.end + 0.05);
   const related = evidence?.occurrences.some((o) => o.start < window.end && o.end > window.start);
-  return { window, evidence: complete ? evidence : null, key: related ? evidence.key : context.key, transposeTo: ask?.kind === 'otherKey' ? ask.key : null,
+  return { window, requestedEnd, evidence: complete ? evidence : null, key: related ? evidence.key : context.key, transposeTo: ask?.kind === 'otherKey' ? ask.key : null,
     correctedGeneratedExample: accompany && previous?.toolResult?.example?.kind === 'lick' };
 }

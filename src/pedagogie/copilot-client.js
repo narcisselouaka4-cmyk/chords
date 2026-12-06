@@ -1,3 +1,4 @@
+import { IMAGE_READING_FAILED } from './sound-reconcile.js';
 import {melodySource,melodyTechniqueAnswer} from './melody-accompaniment.js';
 import {modelHarmonyRequest,modelHarmonySource,modelHarmonyData,MODEL_HARMONY_INSTRUCTIONS,realizeModelHarmony} from './model-harmonic-plan.js';
 import {PROPOSAL_POLICY} from './proposal-policy.js';
@@ -1291,7 +1292,7 @@ export function executeToolCalls(toolCalls, assistantContent = '', { styleId = '
       // explications raccourcies et signalées (teacher-notes.js).
       example = passageExample(notes, {
         start: Number(args.start), end: Number(args.end), hand: args.hand === 'both' ? null : args.hand, semitones, title: args.title ? String(args.title) : '',
-        tutorialPath: tutorial.path, pedals: tutorial.pedals || null, speech: tutorial.activity || [],
+        tutorialPath: tutorial.path, pedals: tutorial.pedals || null, speech: tutorial.activity || [], preserveTiming: true,
       });
       if (!example) {
         ignored += 1;
@@ -1299,7 +1300,8 @@ export function executeToolCalls(toolCalls, assistantContent = '', { styleId = '
       } else if (!example.source) {
         // [Claude] — 2026-12-05 — Sans source, le passage rejoué par le modèle s'affichait en liste brute « Notes jouées »
         // (vu par Narcisse avec un Short joint) au lieu de sa carte d'écoute.
-        example.source = { kind: 'passage vidéo', path: tutorial.path, start: Number(args.start), end: Number(args.end), key: tutorial.key || null };
+        example.source = { kind: 'passage vidéo', path: tutorial.path, start: example.tutorialStart, end: example.tutorialEnd, key: tutorial.key || null };
+        if (example.tutorialEnd < Number(args.end)) addNote(example.replayTimingNotice);
       }
     } else if (fn === 'apply_tutorial_passage') {
       // [Claude] — 2026-10-03 — Ce que fait le prof, reconstruit sur la progression demandée.
@@ -2413,7 +2415,13 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   ];
   const cover = context?.type === 'tutorial' ? context
     : tutorials.length === 1 ? tutorials[0] : null;
-  if (!review && !replay && cover && asksForCoverAnalysis(message)) {
+  const asksCover = !review && !replay && cover && asksForCoverAnalysis(message);
+  const failedTutorial = cover?.notesUnavailable === IMAGE_READING_FAILED;
+  if (!review && failedTutorial && (asksCover || replay?.subject === 'tutorial'
+    || TUTORIAL_REFERENCE.test(message) || (context?.type === 'tutorial' && parseTutorialRequest(message)))) {
+    return unavailableReplay('tutorial', IMAGE_READING_FAILED);
+  }
+  if (asksCover) {
     const { techniques, ...coverAnalysis } = analyzeTutorialCover(cover);
     return { ok: true, content: coverAnalysisLines(coverAnalysis).join('\n'),
       toolResult: { coverAnalysis }, suggestedActions: [], autoplay: false };
@@ -2433,6 +2441,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     && (isExplanationQuestion(message) || /\?|\b(?:quel|quelles?|which|what)\b/i.test(message))
     && (TUTORIAL_REFERENCE.test(message) || (tutorials.length && /\b(?:la ligne|la m[ée]lodie|les notes? du dessus|la voix)\b/i.test(message)));
   if (tutorialLineQuestion && !tutorials.some((t) => t.noteEvents?.length || tutorialSpeech(t).length)) {
+    if (tutorials.some((t) => t.notesUnavailable === IMAGE_READING_FAILED)) return unavailableReplay('tutorial', IMAGE_READING_FAILED);
     const speechFailed = tutorials.some((t) => t.narration?.reason === NARRATION_REASON.FAILED
       || t.narration?.reason === NARRATION_REASON.DEPENDENCY);
     const content = speechFailed
@@ -2587,8 +2596,10 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     const args = { start: window.start, end: window.end, ...(playback.transposeTo ? { transposeTo: playback.transposeTo } : {}),
       title: playback.evidence ? `Progression ${playback.evidence.degrees} relevée dans la vidéo` : 'Passage relevé dans la vidéo' };
     const toolResult = executeToolCalls([{ function: { name: 'play_tutorial_passage', arguments: JSON.stringify(args) } }], '', { tutorial: { ...context, key: playback.key } });
-    if (toolResult.example) toolResult.example.source = { kind: 'passage vidéo', path: context.path, start: window.start, end: window.end, degrees: playback.evidence?.degrees || null, key: playback.key, transposeTo: playback.transposeTo || null };
-    const content = toolResult.example ? `${playback.correctedGeneratedExample ? 'L’exemple précédent était un lick généré, pas le passage de la vidéo. ' : ''}${playback.another ? 'Voici une autre occurrence du même mouvement' : 'Voici le passage relevé dans la vidéo'}, de ${formatTime(window.start)} à ${formatTime(window.end)}${playback.transposeTo ? `, transposé en ${playback.transposeTo}` : ''}, avec les notes disponibles des deux mains.${playback.evidence ? ` Le ${playback.evidence.degrees} désigne ici la progression des accords.` : ''}` : toolResult.content || REPLAY_UNAVAILABLE.tutorial;
+    if (toolResult.example) toolResult.example.source = { kind: 'passage vidéo', path: context.path, start: toolResult.example.tutorialStart, end: toolResult.example.tutorialEnd, degrees: playback.evidence?.degrees || null, key: playback.key, transposeTo: playback.transposeTo || null };
+    const rangeNotice = playback.requestedEnd > window.end + 0.05
+      ? ` La région accessible s’arrête à ${formatTime(window.end)}.` : '';
+    const content = toolResult.example ? `${playback.correctedGeneratedExample ? 'L’exemple précédent était un lick généré, pas le passage de la vidéo. ' : ''}${playback.another ? 'Voici une autre occurrence du même mouvement' : 'Voici le passage relevé dans la vidéo'}, de ${formatTime(window.start)} à ${formatTime(toolResult.example.tutorialEnd)}${playback.transposeTo ? `, transposé en ${playback.transposeTo}` : ''}, avec les notes disponibles des deux mains.${toolResult.example.replayTimingNotice ? ` ${toolResult.example.replayTimingNotice}` : ''}${rangeNotice}${playback.evidence ? ` Le ${playback.evidence.degrees} désigne ici la progression des accords.` : ''}` : toolResult.content || REPLAY_UNAVAILABLE.tutorial;
     return replayAnswer(toolResult, content);
   }
   if (replay?.subject === 'tutorial') return unavailableReplay('tutorial');

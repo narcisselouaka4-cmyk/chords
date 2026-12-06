@@ -133,18 +133,24 @@ function baseBuilder(chords, key) {
     for (let i = 0; i <= timeline.length - base.length; i++) {
       const degrees = timeline.slice(i, i + base.length).map((m) => m.degree);
       if (new Set(degrees).size !== base.length) continue;
-      const id = degrees.join(',');
-      const motif = motifs.get(id) || { degrees, hits: [] };
-      motif.hits.push(timeline[i].start);
+      // Deux rotations du même cycle mineur V–i se réfèrent à la même
+      // occurrence. L’attaque du i donne sa date et son premier degré.
+      const tonic = degrees.indexOf(0);
+      const shift = key.minor && tonic >= 0 && degrees[(tonic + degrees.length - 1) % degrees.length] === 4 ? tonic : 0;
+      const order = [...degrees.slice(shift), ...degrees.slice(0, shift)];
+      const id = order.join(',');
+      const motif = motifs.get(id) || { degrees: order, hits: new Set() };
+      motif.hits.add(timeline[i + shift].start);
       motifs.set(id, motif);
     }
   }
-  const patterns = [...motifs.values()].sort((a, b) => b.hits.length - a.hits.length);
-  const pattern = patterns[0]?.hits.length >= 2 && patterns[0].hits.length > (patterns[1]?.hits.length || 0)
-    && (patterns[0].hits.length * base.length) / timeline.length >= 0.45 ? patterns[0] : null;
+  const patterns = [...motifs.values()].sort((a, b) => b.hits.size - a.hits.size);
+  const pattern = patterns[0]?.hits.size >= 2 && patterns[0].hits.size > (patterns[1]?.hits.size || 0)
+    && (patterns[0].hits.size * base.length) / timeline.length >= 0.45 ? patterns[0] : null;
+  const hits = pattern ? [...pattern.hits].sort((a, b) => a - b) : [];
   return { base: base.sort((a, b) => a.index - b.index),
     order: pattern?.degrees.map((d) => base.find((item) => item.index === d).degree) ?? null,
-    repriseStarts: pattern?.hits.slice(1).filter((t, i) => t - pattern.hits[i] >= 10) ?? [] };
+    repriseStarts: hits.slice(1).filter((t, i) => t - hits[i] >= 10) };
 }
 
 function splitPerformance(chords, notes, coverage) {
@@ -198,13 +204,18 @@ export function coverHarmony(chords, notes, key, coverage, announcedKey = null) 
         tonalities.get(id).chords.push(...group);
       }
       const data = tonic ? baseBuilder(group, tonic) : { base: [], order: null, repriseStarts: [] };
-      const boundaries = [start, ...data.repriseStarts.filter((at) => at - start >= 10 && end - at >= 8), end];
+      const entry = data.order && group.find((c) => isTonic(c, tonic));
+      const introEnd = !parts.length && entry && entry.start - start >= 1.5
+        && entry.start < 8 ? entry.start : null;
+      if (introEnd !== null) parts.push({ start, end: introEnd, key: tonic, name: 'Intro', base: [], order: null });
+      const mainStart = introEnd ?? start;
+      const boundaries = [mainStart, ...data.repriseStarts.filter((at) => at - mainStart >= 10 && end - at >= 8), end];
       for (let j = 0; j + 1 < boundaries.length; j++) {
         const reprise = j > 0 || (i > 0 && parts.some((part) => sameKey(tonic, part.key)));
         const intro = !parts.length && !tonic && end - start <= 12 && clips.length > 1 && start < 8;
         const final = parts.length && clip === clips.at(-1).clip && end - start <= 12
           && group.length >= 2 && tonic && sameKey(tonic, parts.at(-1).key) && isTonic(group.at(-1), tonic);
-        const name = intro ? 'Intro' : final ? 'Fin' : reprise ? 'Reprise' : i > 0 ? 'Pont' : !parts.length && tonic ? 'Couplet' : 'Partie';
+        const name = intro ? 'Intro' : final ? 'Fin' : reprise ? 'Reprise' : i > 0 ? 'Pont' : (!parts.length || introEnd !== null) && tonic ? 'Couplet' : 'Partie';
         parts.push({ start: boundaries[j], end: boundaries[j + 1], key: tonic, name, base: data.base, order: data.order });
       }
     }

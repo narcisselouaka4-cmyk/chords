@@ -1,0 +1,217 @@
+// Les barres défilent au-dessus du clavier. Leurs deux bords détectent aussi
+// les barres creuses, dont le centre a la même couleur que le fond.
+import { getPixel } from './frame.js';
+
+const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+const round3 = (x) => Math.round(x * 1000) / 1000;
+
+export function pianoRollGeometry(frames, geometry) {
+  const hint = geometry.strikeY ?? geometry.blackTop;
+  if (!Number.isFinite(hint) || hint < 40) return null;
+  let strike = hint;
+  if (!Number.isFinite(geometry.strikeY)) {
+    // Une ligne blanche ne déclenche pas findStrikeLine (ligne rouge).
+    // Chercher le pic lumineux continu juste au-dessus du haut des noires.
+    let best = 0;
+    for (let y = Math.max(0, hint - Math.ceil(geometry.whiteWidth)); y <= hint; y++) {
+      const brightness = median(frames.map((frame) => {
+        let total = 0;
+        for (let x = 0; x < frame.width; x += 4) total += Math.min(...getPixel(frame, x, y));
+        return total / Math.ceil(frame.width / 4);
+      }));
+      if (brightness > best) { strike = y; best = brightness; }
+    }
+    if (best < 120) strike = hint;
+  }
+  const width = geometry.whiteWidth;
+  const whiteByMidi = new Map(geometry.whiteKeys.map((key) => [key.midi, key]));
+  const blackSize = median(geometry.blackKeys.map((key) => key.right - key.left)
+    .filter((size) => size >= width * 0.3 && size <= width * 0.85)) || width * 0.6;
+  const blackKeys = geometry.blackKeys.map((key) => {
+    const boundary = whiteByMidi.get(key.midi - 1)?.right;
+    const size = key.right - key.left;
+    if (!whiteByMidi.has(key.midi + 1) || !Number.isFinite(boundary) || (Math.abs(key.center - boundary) <= width * 0.28
+      && size >= width * 0.3 && size <= width * 0.85)) return { ...key, black: true };
+    // Un reflet ou une main peut fusionner deux noires dans la géométrie.
+    // Les blanches adjacentes fixent tout de même la colonne du demi-ton.
+    return { ...key, black: true, center: boundary, left: boundary - blackSize / 2, right: boundary + blackSize / 2 };
+  });
+  return { strike, width, lanes: [...geometry.whiteKeys, ...blackKeys] };
+}
+
+function barColor(frame, x, y) {
+  const [r, g, b] = getPixel(frame, x, y);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max < 70 || max - min < 28) return max >= 95 ? 'neutral' : 'outline';
+  const base = max - min;
+  const hue = max === r ? (g - b) / base : max === g ? 2 + (b - r) / base : 4 + (r - g) / base;
+  return (Math.round(hue) + 6) % 6;
+}
+
+export function readRollBars(frame, roll) {
+  const { strike, width, lanes } = roll;
+  const first = Math.max(0, strike - Math.round(Math.min(strike * 0.65, width * 27)));
+  const last = strike - Math.max(4, Math.round(width * 0.9));
+  const span = Math.max(1, Math.round(width * 0.08));
+  const prepared = lanes.map((lane) => {
+    const radius = (lane.right - lane.left) / 2;
+    const spread = Math.max(1, width * 0.13);
+    return {
+      ...lane, l0: Math.round(lane.center - radius - spread), l1: Math.round(lane.center - radius + spread),
+      r0: Math.round(lane.center + radius - spread), r1: Math.round(lane.center + radius + spread),
+      top: null, bottom: null,
+    };
+  });
+  const bars = [];
+  const levels = new Uint8Array(frame.width);
+  const edges = new Int16Array(frame.width);
+  const minHeight = Math.max(4, width * 0.85);
+  const close = (lane) => {
+    if (lane.bottom - lane.top + 1 >= minHeight) {
+      bars.push({ midi: lane.midi, top: lane.top, bottom: lane.bottom,
+        head: lane.bottom < last, tail: lane.top > first,
+        color: barColor(frame, lane.center, (lane.top + lane.bottom) / 2) });
+    }
+    lane.top = null;
+  };
+  for (let y = first; y <= last; y++) {
+    let i = y * frame.width * frame.channels;
+    for (let x = 0; x < frame.width; x++, i += frame.channels) {
+      levels[x] = Math.max(frame.data[i], frame.data[i + 1], frame.data[i + 2]);
+    }
+    for (let x = span; x < frame.width - span; x++) edges[x] = levels[x + span] - levels[x - span];
+    for (const lane of prepared) {
+      let left = lane.l0;
+      let right = lane.r0;
+      for (let x = left + 1; x <= lane.l1; x++) if (edges[x] > (edges[left] || 0)) left = x;
+      for (let x = right + 1; x <= lane.r1; x++) if (edges[x] < (edges[right] || 0)) right = x;
+      const outside = Math.max(levels[left - span] ?? 0, levels[right + span] ?? 0);
+      const inside = Math.min(levels[left + span] ?? 0, levels[right - span] ?? 0);
+      // Un glyphe imprimé dans la barre voisine forme parfois deux bords,
+      // mais l'extérieur d'un côté reste aussi brillant que l'intérieur.
+      const expectedWidth = lane.right - lane.left;
+      const centered = Math.abs((left + right) / 2 - lane.center) <= width * 0.14;
+      const measuredWidth = right - left;
+      if (centered && measuredWidth >= expectedWidth * 0.7 && measuredWidth <= expectedWidth * (lane.black ? 1.55 : 1.25)
+        && edges[left] >= 28 && edges[right] <= -28 && inside - outside >= 22) {
+        if (lane.top !== null && y - lane.bottom > 2) close(lane);
+        lane.top ??= y;
+        lane.bottom = y;
+      }
+    }
+  }
+  for (const lane of prepared) if (lane.top !== null) close(lane);
+  return bars;
+}
+
+export function measureRollSpeed(frames, roll) {
+  const votes = new Map();
+  let total = 0;
+  const lag = 4;
+  for (let i = lag; i < frames.length; i++) {
+    const a = frames[i - lag];
+    const b = frames[i];
+    const dt = b.t - a.t;
+    if (dt <= 0) continue;
+    const byPitch = new Map();
+    for (const bar of b.bars) {
+      if (!byPitch.has(bar.midi)) byPitch.set(bar.midi, []);
+      byPitch.get(bar.midi).push(bar);
+    }
+    for (const previous of a.bars) {
+      for (const next of byPitch.get(previous.midi) || []) {
+        if (next.color !== previous.color) continue;
+        const shifts = [];
+        if (previous.head && next.head) shifts.push(next.bottom - previous.bottom);
+        if (previous.tail && next.tail) shifts.push(next.top - previous.top);
+        if (shifts.length === 2 && Math.abs(shifts[0] - shifts[1]) > roll.width * 0.4) continue;
+        for (const dy of shifts) {
+          const speed = dy / dt;
+          if (speed < roll.width * 2 || speed > roll.strike * 3) continue;
+          const binWidth = Math.max(4, roll.width * 0.45);
+          const bin = Math.round(speed / binWidth);
+          if (!votes.has(bin)) votes.set(bin, []);
+          votes.get(bin).push(speed);
+          total++;
+        }
+      }
+    }
+  }
+  const strongest = [...votes.values()].sort((a, b) => b.length - a.length)[0];
+  return strongest?.length >= 8 && strongest.length >= total * 0.25 ? median(strongest) : null;
+}
+
+function colorHands(notes) {
+  const groups = new Map();
+  for (const note of notes) {
+    if (!groups.has(note.color)) groups.set(note.color, []);
+    groups.get(note.color).push(note.midi);
+  }
+  const [a, b] = [...groups].sort((x, y) => y[1].length - x[1].length);
+  if (!a || !b || b[1].length < 3 || a[1].length + b[1].length < notes.length * 0.85) return new Map();
+  const pitchA = median(a[1]);
+  const pitchB = median(b[1]);
+  if (Math.abs(pitchA - pitchB) < 5) return new Map();
+  return new Map([[a[0], pitchA < pitchB ? 'lh' : 'rh'], [b[0], pitchA < pitchB ? 'rh' : 'lh']]);
+}
+
+export function rollNoteEvents(frames, roll, duration) {
+  const speed = measureRollSpeed(frames, roll);
+  if (!speed) return null;
+  const tracks = new Map();
+  const running = new Map();
+  const window = Math.min(0.055, Math.max(0.026, 4 / speed));
+  const project = (t, y) => t + (roll.strike - y) / speed;
+  for (const { t, bars } of frames) {
+    for (const bar of bars) {
+      if (!tracks.has(bar.midi)) tracks.set(bar.midi, []);
+      const notes = tracks.get(bar.midi);
+      if (!running.has(bar.midi)) running.set(bar.midi, []);
+      const open = running.get(bar.midi);
+      while (open.length && open[0].end < t - window * 2) open.shift();
+      const onset = project(t, bar.bottom + 0.5);
+      const release = project(t, bar.top - 0.5);
+      if (bar.head) {
+        let note = open.find((n) => Math.abs(n.start - onset) <= window);
+        if (!note) {
+          note = { midi: bar.midi, start: onset, end: release, heads: [], tails: [], colors: [] };
+          notes.push(note);
+          open.push(note);
+        }
+        note.heads.push(onset);
+        note.start = median(note.heads);
+        note.colors.push(bar.color);
+        if (bar.tail) note.tails.push(release);
+        note.end = note.tails.length ? median(note.tails) : Math.max(note.end, release);
+      } else if (bar.tail) {
+        // La tête est déjà arrivée (ou la frappe l'éblouit). La queue reste
+        // observable et donne la fin d'une tenue même coupée en haut au départ.
+        const note = open.filter((n) => n.start <= onset + window).at(-1);
+        if (note && (!note.tails.length || Math.abs(note.end - release) <= window * 2)) {
+          note.tails.push(release);
+          note.end = median(note.tails);
+        }
+      }
+    }
+  }
+  const measured = [];
+  for (const notes of tracks.values()) {
+    const distinct = notes.filter((n) => n.heads.length >= 3 && n.start < duration);
+    for (let i = 0; i < distinct.length; i++) {
+      const n = distinct[i];
+      const end = Math.min(n.end, distinct[i + 1]?.start ?? Infinity, duration);
+      if (end - n.start < 0.025) continue;
+      const palette = new Map();
+      for (const c of n.colors) palette.set(c, (palette.get(c) || 0) + 1);
+      const color = [...palette.keys()].sort((a, b) => palette.get(b) - palette.get(a))[0];
+      measured.push({ midi: n.midi, start: round3(Math.max(0, n.start)), end: round3(end), color,
+        ...(n.tails.length ? { durationConfirmed: true, durationSource: 'image' } : {}) });
+    }
+  }
+  if (!measured.length) return null;
+  const hands = colorHands(measured);
+  const notes = measured.map(({ color, ...n }) => ({ ...n, hand: hands.get(color) ?? null }))
+    .sort((a, b) => a.start - b.start || a.midi - b.midi);
+  return { notes, speed: round3(speed) };
+}

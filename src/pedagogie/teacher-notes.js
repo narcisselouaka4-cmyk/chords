@@ -492,12 +492,13 @@ function harmonyChanges(picked) {
  *   pauses, « le prof explique ») et `timeMap` (temps de l'exemple → temps de la vidéo)
  */
 export function passageExample(notes, {
-  start, end, hand = null, semitones = 0, title = '', pedals = null, speech = [], tutorialPath = null, pedalChoice,
+  start, end, hand = null, semitones = 0, title = '', pedals = null, speech = [], tutorialPath = null, pedalChoice, preserveTiming = false,
 } = {}) {
   const measuredPedals = pedals?.length ? pedals : null;
   if (tutorialPath) pedals = tutorialPedals(tutorialPath, measuredPedals, pedalChoice);
   const from = Math.max(0, Number(start) || 0);
-  const to = Math.max(from + 0.5, Math.min(Number(end) || from + 4, from + REPLAY_MAX_SECONDS));
+  const requestedEnd = Number(end) || from + 4;
+  const to = Math.max(from + (preserveTiming ? SHORTEST_NOTE : 0.5), Math.min(requestedEnd, from + REPLAY_MAX_SECONDS));
   const picked = guessHands(notesInRange(notes, from, to, { hand }))
     .sort((a, b) => a.start - b.start || a.midi - b.midi);
   if (!picked.length) return null;
@@ -509,7 +510,7 @@ export function passageExample(notes, {
   const ends = new Array(picked.length);
   for (let i = picked.length - 1; i >= 0; i -= 1) {
     const n = picked[i];
-    let until = Math.min(Number.isFinite(n.end) ? n.end : n.start + 0.25, n.durationConfirmed ? Infinity : n.start + REPLAY_NOTE_SECONDS, to + 0.5);
+    let until = Math.min(Number.isFinite(n.end) ? n.end : n.start + 0.25, n.durationConfirmed ? Infinity : n.start + REPLAY_NOTE_SECONDS, preserveTiming ? to : to + 0.5);
     const next = nextSame.get(n.midi);
     if (next !== undefined) until = Math.min(until, next - (n.durationConfirmed || n.durationSource === 'sound' ? 0.001 : 0.01));
     ends[i] = Math.max(n.start + SHORTEST_NOTE, until);
@@ -531,7 +532,7 @@ export function passageExample(notes, {
     const talking = gap > 0 && speaks(coverEnd, n.start);
     // En tête de passage, un silence sans parole est simplement sauté (0,3 s).
     const kept = i === 0 && !talking ? Math.min(gap, 0.3) : REPLAY_PAUSE_SECONDS;
-    if (gap > kept && (i > 0 || gap > 0.3)) {
+    if (!preserveTiming && gap > kept && (i > 0 || gap > 0.3)) {
       const exStart = coverEnd - from - removed;
       removed += gap - kept;
       if (i > 0 || talking) pauses.push({ videoStart: coverEnd, videoEnd: n.start, exStart, exEnd: exStart + kept, speaks: talking });
@@ -544,7 +545,8 @@ export function passageExample(notes, {
   // [Claude] — 2026-10-03 — Le premier point tient compte du silence de tête sauté.
   const timeMap = [[0, from + leadSkipped]];
   for (const p of pauses) timeMap.push([p.exStart, p.videoStart], [p.exEnd, p.videoEnd]);
-  timeMap.push([coverEnd - from - removed, coverEnd]);
+  const mappedEnd = preserveTiming ? to : coverEnd;
+  timeMap.push([mappedEnd - from - removed, mappedEnd]);
   const toExample = (t) => {
     for (let k = 1; k < timeMap.length; k += 1) {
       const [e0, v0] = timeMap[k - 1];
@@ -645,21 +647,33 @@ export function passageExample(notes, {
       + `${explains ? ' · ses explications raccourcies à 2 s' : ''}`,
   });
   if (example) {
+    if (preserveTiming) example.beats = to - from;
     if (pedalEvents.length) {
       const order = { noteOff: 0, sustain: 1, noteOn: 2 };
       example.events = [...example.events, ...pedalEvents].sort((a, b) => a.time - b.time || order[a.type] - order[b.type]);
-      example.beats = Math.max(example.beats, ...pedalEvents.map((e) => e.time));
+      if (!preserveTiming) example.beats = Math.max(example.beats, ...pedalEvents.map((e) => e.time));
+    }
+    if (preserveTiming) {
+      // Un relâchement à cheval sur le bord doit encore être envoyé au lecteur.
+      for (const event of example.events) event.time = Math.min(event.time, example.beats);
     }
     if (tutorialPath) {
       example.tutorialPath = tutorialPath;
       example.pedalChoice = tutorialPedalChoice(tutorialPath, measuredPedals, pedalChoice);
       example.pedalReplay = { notes: notesInRange(notes, from, to), start: from, end: to, hand, semitones: shift,
-        title, pedals: measuredPedals, speech, tutorialPath };
+        title, pedals: measuredPedals, speech, tutorialPath, preserveTiming };
     }
     example.tutorialTranspose = shift;
     example.tutorialHand = hand;
     example.tutorialStart = from;
     example.tutorialEnd = to;
+    const selectedSeconds = requestedEnd - from;
+    if (example.beats < selectedSeconds - 0.05) {
+      example.replayTimingNotice = `Durée du rejeu : ${clock(example.beats)} sur ${clock(selectedSeconds)} demandées. `
+        + (to < requestedEnd ? `La durée maximale d’un rejeu est de ${REPLAY_MAX_SECONDS / 60} min.`
+          : 'Les silences et les explications sont raccourcis.');
+      example.subtitle += ` · ${example.replayTimingNotice}`;
+    }
     example.markers = pauses.map((p) => ({
       at: Math.round(p.exStart * 100) / 100,
       until: Math.round(p.exEnd * 100) / 100,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createTutorialJobs } from './tutorial-jobs.js';
-import { createTutorialMemory, READING_REVISION, unpackAnalysis } from './tutorial-memory.js';
+import { createTutorialMemory, READING_REVISION, unpackAnalysis, IMAGE_READER_REVISION } from './tutorial-memory.js';
 import { coverageText, mergeTutorialParts, selectedTutorialSeconds, tutorialChunks, tutorialPart, tutorialRanges } from './tutorial-chunks.js';
 import { inferredTutorialChapters } from './tutorial-chapters.js';
 import { formatTutorialRangeTime, parseTutorialRange } from './tutorial-clock.js';
@@ -39,7 +39,7 @@ for (const [start, end] of [['1:60', '5:00'], ['10:00', '1:00'], ['1:00', '12:01
 assert.equal(tutorialRanges([{ start: -1, end: 20 }], 720), null);
 assert.equal(tutorialRanges([], 720), null);
 const blank = (source = 'video') => ({
-  analysis: { source, notesSource: source === 'video' ? 'image' : 'son', imageReaderRevision: 1, readingRevision: READING_REVISION,
+  analysis: { source, notesSource: source === 'video' ? 'image' : 'son', imageReaderRevision: IMAGE_READER_REVISION, readingRevision: READING_REVISION,
     segments: [], noteEvents: [], narration: { available: true, segments: [] } },
   narrationView: [], keyboard: { readable: true, kind: 'lit-keyboard' },
 });

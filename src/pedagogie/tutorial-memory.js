@@ -68,10 +68,11 @@ export const MEMORY_VERSION = 1;
 // 12 : [Claude] — 2026-12-05 — Pendant la parole, aucune note n'est ajoutée au seul son (sa voix était transcrite
 //      comme du piano : 316 notes fausses sur un Short de Narcisse).
 // 13 : Langue et confiance de la transcription parlée, sur tous les types de relevé.
-export const READING_REVISION = 13;
+// 14 : Barres du piano-roll et signalement des relevés image très incomplets.
+export const READING_REVISION = 14;
 const SPEECH_READING_REVISION = 13;
 /** Version du lecteur d'images chargé dans le processus principal Electron. */
-export const IMAGE_READER_REVISION = 1;
+export const IMAGE_READER_REVISION = 2;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION;

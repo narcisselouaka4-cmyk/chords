@@ -1,4 +1,5 @@
 import { guessHands } from './teacher-notes.js';
+import { frenchNoteName } from './example-guide.js';
 import { parseChordName } from './note-roles.js';
 import { chordFamily } from './tutorial-transfer.js';
 import { attackGroups, voicingType } from './tutorial-decoder.js';
@@ -13,8 +14,8 @@ const LH_PATTERNS = new Set(['walking-bass', 'stride', 'montuno', 'ostinato']);
 export function techniqueFamily(id = '') {
   if (id === 'montuno') return 'latin';
   if (LH_PATTERNS.has(id) || ['pedal-point', 'bass-line-inversions'].includes(id)) return 'bass';
-  if (/^(?:scale-|run$|sequence$|octaves$|melodic-line$|grace-notes$|enclosure$|chromatic-approach$)/.test(id)) return 'line';
-  if (/^(?:drop-|.*voicing$|cluster$|block-chords$|upper-structure$)/.test(id)) return 'voicing';
+  if (/^(?:scale-|run$|sequence$|octaves$|arpeggio$|repeated-note$|chromatic-neighbor$|melodic-line$|grace-notes$|enclosure$|chromatic-approach$)/.test(id)) return 'line';
+  if (/^(?:drop-|.*voicing$|cluster$|final-cluster$|block-chords$|upper-structure$)/.test(id)) return 'voicing';
   return 'harmony';
 }
 const SHAPES = {
@@ -39,7 +40,7 @@ const WEIGHTS = {
   'quartal-voicing': 7, 'tritone-sub': 7, 'pedal-point': 7, 'sus-chords': 7, 'rootless-voicing': 7,
   'grace-notes': 6, 'bass-line-inversions': 6, 'modal-interchange': 6, sequence: 6,
   'secondary-dominant': 5, 'shell-voicing': 5, cluster: 5, 'chromatic-approach': 5,
-  enclosure: 5, octaves: 4, run: 4, 'approach-chord': 3, 'melodic-line': 0,
+  enclosure: 5, octaves: 4, 'repeated-note': 7, 'chromatic-neighbor': 6, arpeggio: 6, 'final-cluster': 9, run: 4, 'approach-chord': 3, 'melodic-line': 0,
 };
 const priority = (t) => WEIGHTS[t.id] ?? 6;
 
@@ -189,6 +190,56 @@ function notePatterns(lh, rh, chords) {
       }
     }
   }
+  for (const group of windows(lh, 3)) {
+    if (adjacent(group, 1.8) && group.every((a) => {
+      const pair = pitches(a);
+      return pair.length === 2 && pair[0] <= 48 && pair[1] - pair[0] === 12
+        && a.notes.every((n) => n.end - n.start >= 0.18);
+    })) out.push(patternFact('octaves', 'Octaves', 'La main gauche pose la basse en octaves tenues.', group, 'lh'));
+  }
+  for (const group of windows(rh, 6)) {
+    if (!adjacent(group, 0.75) || group.some((a) => pitches(a).length > 2)) continue;
+    const positions = new Map();
+    for (const a of group) {
+      for (const midi of pitches(a)) {
+        if (!positions.has(midi)) positions.set(midi, []);
+        positions.get(midi).push(a);
+      }
+    }
+    for (const [midi, occurrences] of positions) {
+      if (occurrences.length < 3 || !adjacent(occurrences, 1.1) || occurrences.at(-1).start - occurrences[0].start < 0.4) continue;
+      out.push(fact('repeated-note', 'Repeated note / note pivot',
+        'La main droite revient à la même hauteur par des attaques distinctes.',
+        occurrences[0].start, occurrences.at(-1).end, [midi], 'rh'));
+    }
+  }
+  for (const hand of ['lh', 'rh']) {
+    const part = hand === 'lh' ? lh : rh;
+    for (const group of windows(part, 3)) {
+      if (!adjacent(group, 0.45) || group.some((a) => a.notes.length !== 1)) continue;
+      const [a, b, c] = group.map((attack) => attack.notes[0]);
+      if (a.midi === c.midi && Math.abs(a.midi - b.midi) === 1 && b.end <= c.start + 0.04) {
+        out.push(patternFact('chromatic-neighbor', 'Chromatic neighbor',
+          `${frenchNoteName(b.midi)} brode à un demi-ton autour de ${frenchNoteName(a.midi)}.`, group, hand));
+      }
+    }
+    for (const group of windows(part, 4)) {
+      if (!adjacent(group, 0.38) || group.some((a) => a.notes.length !== 1)) continue;
+      const midis = group.map((a) => a.notes[0].midi);
+      const direction = Math.sign(midis[1] - midis[0]);
+      if (!direction || !midis.every((m, i) => !i || (m - midis[i - 1]) * direction >= 2 && Math.abs(m - midis[i - 1]) <= 12)) continue;
+      const classes = unique(midis.map(pc));
+      const chord = chords.find((c) => c.start <= group[0].start + 0.08 && c.end >= group.at(-1).start);
+      const parsed = parseChordName(chord?.label);
+      const intervals = parsed && classes.map((m) => pc(m - parsed.rootPc));
+      const fitsChord = classes.length >= 3 && intervals?.every((m) => [0, 3, 4, 6, 7, 8, 10, 11].includes(m))
+        && intervals.includes(0) && intervals.some((m) => m === 3 || m === 4) && intervals.some((m) => [6, 7, 8].includes(m));
+      const triad = classes.length === 3 && classes.some((root) => classes.includes(pc(root + 7))
+        && (classes.includes(pc(root + 3)) || classes.includes(pc(root + 4))));
+      if (fitsChord || triad) out.push(patternFact('arpeggio', 'Arpeggio',
+        'Des notes d’un même accord se succèdent dans le même sens.', group, hand));
+    }
+  }
   for (const group of windows(rh, 3)) {
     const notes = group.map(pitches);
     if (adjacent(group, 0.8) && notes.every((p) => p.length === 2 && p[1] - p[0] === 12)
@@ -259,13 +310,26 @@ function scaleFacts(groups, other, chords, key, hand) {
   return out;
 }
 
-export function coverTechniqueCandidates(notes, chords, key) {
+function finalCluster(notes) {
+  const groups = attacks(notes);
+  const last = groups.at(-1);
+  if (!last) return [];
+  return groups.filter((a) => a.start >= last.start - 2 && a.end - a.start >= 0.12).flatMap((a) => {
+    const low = pitches(a).filter((m) => m <= 48);
+    const dense = low.some((m, i) => low[i + 2] - m <= 4 && (low[i + 1] - m === 1 || low[i + 2] - low[i + 1] === 1));
+    return dense ? [fact('final-cluster', 'Final cluster', 'Plusieurs notes graves voisines sont attaquées ensemble en fin de jeu.',
+      a.start, a.end, low)] : [];
+  });
+}
+
+export function coverTechniqueCandidates(notes, chords, key, { final = false } = {}) {
   const hands = guessHands(notes);
   const lh = attacks(hands.filter((n) => n.hand === 'lh'));
   const rh = attacks(hands.filter((n) => n.hand === 'rh'));
   const found = [
     ...detectTechniques({ notes: hands, chords, keyPc: key?.rootPc ?? null, allOccurrences: true }),
     ...voicingFacts(hands, chords), ...harmonicFacts(chords, key), ...notePatterns(lh, rh, chords),
+    ...(final ? finalCluster(hands) : []),
     ...pedalFacts(hands, chords), ...scaleFacts(rh, lh, chords, key, 'rh'), ...scaleFacts(lh, rh, chords, key, 'lh'),
   ];
   return {

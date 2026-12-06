@@ -3,6 +3,7 @@ import { teacherActivity, withoutReadingArtifacts } from './teacher-activity.js'
 import { collectConcepts, collectMissing } from './glossary.js';
 import { cardDuration, READING_REVISION } from './tutorial-memory.js';
 import { TUTORIAL_CHUNK_SECONDS, TUTORIAL_OVERLAP_SECONDS } from './tutorial-duration.js';
+import { IMAGE_READING_FAILED } from './sound-reconcile.js';
 import { inferredTutorialChapters } from './tutorial-chapters.js';
 
 const EPSILON = 0.001;
@@ -141,9 +142,11 @@ function seamEvents(parts, field, sameEvent) {
 
 export function mergeTutorialParts(parts, duration, chapters = []) {
   const sorted = [...parts].sort((a, b) => a.start - b.start);
-  const coverage = analyzedRanges(sorted);
+  const failed = sorted.filter((part) => part.notesUnavailable === IMAGE_READING_FAILED);
+  const usable = sorted.filter((part) => part.notesUnavailable !== IMAGE_READING_FAILED);
+  const coverage = analyzedRanges(usable);
   const segments = sorted.flatMap((part) => part.segments);
-  const noteEvents = seamEvents(sorted, 'imageNotes', (a, b, seam) => a.midi === b.midi
+  const noteEvents = seamEvents(usable, 'imageNotes', (a, b, seam) => a.midi === b.midi
     && (Math.abs(a.start - b.start) <= 0.12 || (b.start < seam && a.end > seam && b.end > seam && a.end > b.start + 0.15)));
   const words = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const speech = seamEvents(sorted, 'speech', (a, b) => {
@@ -152,7 +155,7 @@ export function mergeTutorialParts(parts, duration, chapters = []) {
     return short === long || (short.split(' ').length >= 4 && (long.startsWith(short + ' ') || long.endsWith(' ' + short)));
   });
   const usableSpeech = sorted.find((part) => part.narration?.available)?.narration;
-  const first = sorted.find((part) => part.source === 'video') || sorted.find((part) => part.source === 'v2n') || sorted[0];
+  const first = usable.find((part) => part.source === 'video') || usable.find((part) => part.source === 'v2n') || usable[0] || sorted[0];
   const mixed = new Set(sorted.map(({ source }) => source)).size > 1;
   const keyName = (key) => typeof key === 'string' ? key : key?.label || key?.name;
   const key = sorted.every((part) => keyName(part.key) === keyName(first.key)) ? first.key : null;
@@ -178,6 +181,6 @@ export function mergeTutorialParts(parts, duration, chapters = []) {
     analysis, duration, narrationView: speech, key,
     keyboard: first.keyboardReading, v2nState: sorted.find((part) => part.v2nState?.available)?.v2nState || first.v2nState,
     notesUnavailable: noteEvents.length ? null : first.notesUnavailable,
-    status: first.status,
+    status: failed[0]?.status || first.status,
   };
 }

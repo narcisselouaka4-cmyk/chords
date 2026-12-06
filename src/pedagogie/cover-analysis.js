@@ -23,7 +23,7 @@ function consolidateParts(parts, windows, duration) {
     const singleKey = new Set(merged.map((part) => part.key?.name).filter(Boolean)).size <= 1;
     const limit = singleKey && duration <= SHORT_COVER_SECONDS ? 2 : Infinity;
     while (merged.length > 1) {
-      let index = merged.findIndex((part) => part.end - part.start < MIN_PART_SECONDS);
+      let index = merged.findIndex((part) => part.name !== 'Intro' && part.end - part.start < MIN_PART_SECONDS);
       if (index < 0 && merged.length > limit) index = merged.indexOf(merged.reduce((shortest, part) =>
         part.end - part.start < shortest.end - shortest.start ? part : shortest));
       if (index < 0) break;
@@ -79,6 +79,7 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
   const candidates = [];
   const techniques = [];
   if (!fromSound) {
+    const sourceEnd = end;
     for (const window of windows) {
       // Les règles harmoniques et les gammes utilisent le centre du passage.
       const cuts = [window.start, ...harmony.parts.filter((p, i, all) => i > 0 && p.start > window.start && p.start < window.end
@@ -87,7 +88,7 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
         const [start, end] = cuts.slice(i, i + 2);
         const contextKey = harmony.parts.find((p) => p.end > start && p.start < end)?.key;
         const local = coverTechniqueCandidates(music.filter((n) => n.start >= start && n.start < end),
-          harmonicGrid.filter((c) => c.start >= start && c.start < end), contextKey);
+          harmonicGrid.filter((c) => c.start >= start && c.start < end), contextKey, { final: end === sourceEnd });
         candidates.push(...local.candidates.map((t) => ({ ...t, end: Math.min(t.end, end) })));
         techniques.push(...datedTechniqueTimeline(local.candidates, local.rh, end, local.lh));
       }
