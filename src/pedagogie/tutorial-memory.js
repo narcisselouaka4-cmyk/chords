@@ -79,7 +79,8 @@ const DRAWN_READING_REVISION = 14;
 /** Version du lecteur d'images chargé dans le processus principal Electron. */
 export const IMAGE_READER_REVISION = 2;
 /** Révision propre aux barres : les autres claviers dessinés conservent leur relevé. */
-export const ROLL_READING_REVISION = 3;
+// 4 : [Claude] — 2026-12-07 — Blanches voisines tenues ensemble (bande sans bord intérieur) : Noir 1:25.
+export const ROLL_READING_REVISION = 4;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION

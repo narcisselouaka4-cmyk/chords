@@ -41,8 +41,16 @@ export function pianoRollGeometry(frames, geometry) {
     const previous = blackKeys.get(key.midi);
     if (!previous || Math.abs(lane.center - boundary) < Math.abs(previous.center - boundary)) blackKeys.set(key.midi, lane);
   }
-  return { strike, width, lanes: [...geometry.whiteKeys, ...blackKeys.values()],
+  const roll = { strike, width, lanes: [...geometry.whiteKeys, ...blackKeys.values()],
     ...(Number.isFinite(geometry.presenceMin) ? { presenceGeometry: geometry } : {}) };
+  // [Claude] — 2026-12-07 — Les noires posées sur une blanche (voir readRollBars) ne se reconnaissent que
+  // sur des barres blanches et grises (Noir). Sur des barres colorées, les lettres blanches imprimées
+  // sous les barres imitent ce dessin (Just the Two of Us : 1 700 noires inventées). Décidé une fois,
+  // sur les images de sondage.
+  const seen = frames.flatMap((frame) => readRollBars(frame, roll));
+  roll.overlays = seen.length >= 20
+    && seen.filter((bar) => bar.color === 'neutral' || bar.color === 'outline').length >= seen.length * 0.8;
+  return roll;
 }
 
 function barColor(frame, x, y) {
@@ -70,6 +78,19 @@ export function readRollBars(frame, roll) {
       r0: Math.round(lane.center + radius - spread), r1: Math.round(lane.center + radius + spread),
       top: null, bottom: null,
     };
+  });
+  // [Claude] — 2026-12-07 — Deux blanches voisines jouées ensemble (Fa et Sol d'un lick rapide, une
+  // appoggiature) tracent une seule bande claire, sans bord entre elles : chaque couloir y perdait
+  // son bord intérieur et les deux notes disparaissaient (Noir, 1:25). On relie les blanches contiguës,
+  // et la noire tenue par-dessus le bord d'une blanche (Sol + La♭ du blues, Noir 0:30).
+  const whites = prepared.filter((lane) => !lane.black).sort((a, b) => a.center - b.center);
+  const blacks = prepared.filter((lane) => lane.black);
+  whites.forEach((lane, i) => {
+    const next = whites[i + 1];
+    lane.next = next && Math.abs(next.left - lane.right) <= width * 0.1 ? next : null;
+    if (lane.next) lane.next.previous = lane;
+    lane.blackAfter = blacks.find((k) => k.left > lane.center && k.left < lane.right && k.right > lane.right) ?? null;
+    lane.blackBefore = blacks.find((k) => k.right < lane.center && k.right > lane.left && k.left < lane.left) ?? null;
   });
   const bars = [];
   const levels = new Uint8Array(frame.width);
@@ -117,6 +138,12 @@ export function readRollBars(frame, roll) {
     }
     lane.top = null;
   };
+  const hit = (lane, y) => {
+    if (lane.top !== null && y - lane.bottom > 2) close(lane);
+    lane.top ??= y;
+    lane.bottom = y;
+  };
+  const near = (x, target) => Math.abs(x - target) <= width * 0.2;
   for (let y = first; y <= last; y++) {
     let i = y * frame.width * frame.channels;
     for (let x = 0; x < frame.width; x++, i += frame.channels) {
@@ -128,6 +155,8 @@ export function readRollBars(frame, roll) {
       let right = lane.r0;
       for (let x = left + 1; x <= lane.l1; x++) if (edges[x] > (edges[left] || 0)) left = x;
       for (let x = right + 1; x <= lane.r1; x++) if (edges[x] < (edges[right] || 0)) right = x;
+      lane.rowLeft = left;
+      lane.rowRight = right;
       const outside = Math.max(levels[left - span] ?? 0, levels[right + span] ?? 0);
       const inside = Math.min(levels[left + span] ?? 0, levels[right - span] ?? 0);
       // Un glyphe imprimé dans la barre voisine forme parfois deux bords,
@@ -135,12 +164,74 @@ export function readRollBars(frame, roll) {
       const expectedWidth = lane.right - lane.left;
       const centered = Math.abs((left + right) / 2 - lane.center) <= width * 0.14;
       const measuredWidth = right - left;
-      if (centered && measuredWidth >= expectedWidth * 0.7 && measuredWidth <= expectedWidth * (lane.black ? 1.55 : 1.25)
-        && edges[left] >= 28 && edges[right] <= -28 && inside - outside >= 22) {
-        if (lane.top !== null && y - lane.bottom > 2) close(lane);
-        lane.top ??= y;
-        lane.bottom = y;
+      lane.rowHit = centered && measuredWidth >= expectedWidth * 0.7 && measuredWidth <= expectedWidth * (lane.black ? 1.55 : 1.25)
+        && edges[left] >= 28 && edges[right] <= -28 && inside - outside >= 22;
+      if (lane.rowHit) hit(lane, y);
+    }
+    const opens = (lane) => edges[lane.rowLeft] >= 28 && near(lane.rowLeft, lane.left);
+    const shuts = (lane) => edges[lane.rowRight] <= -28 && near(lane.rowRight, lane.right);
+    // Une noire allumée sur le bord d'une blanche allumée : elle reste claire d'un bout à l'autre (une
+    // lettre imprimée la coupe), et sa teinte plus sombre marque une marche à l'intérieur de la blanche.
+    // Sans cette marche, c'est le bord de la blanche seule qui tombe près du bord de la noire (Fa, Fa♯).
+    // Barres sans couleur seulement (voir pianoRollGeometry), vérifié aussi au pixel.
+    const colourless = (x) => {
+      const pixel = getPixel(frame, Math.round(x), y);
+      return Math.max(...pixel) - Math.min(...pixel) < 28;
+    };
+    const overlays = (lane, after) => {
+      if (!colourless(lane.center) || !colourless(after ? lane.left - width * 0.3 : lane.right + width * 0.3)) return false;
+      for (let x = Math.round(lane.left) + 1; x < Math.round(lane.right) - 1; x++) if (levels[x] < 90) return false;
+      const inner = Math.round(after ? lane.left : lane.right);
+      for (let x = inner - 2; x <= inner + 2; x++) {
+        if ((after ? levels[x - 1] - levels[x + 1] : levels[x + 1] - levels[x - 1]) >= 28) return true;
       }
+      return false;
+    };
+    // La blanche voisine éteinte : sinon c'est elle qui prolonge la bande, pas la noire.
+    const lit = (lane, x) => Boolean(lane) && levels[Math.round(x)] >= 90;
+    for (const white of roll.overlays ? whites : []) {
+      const after = white.blackAfter;
+      const before = white.blackBefore;
+      const body = levels[Math.round(white.center)] >= 90;
+      for (const [black, edge, beyond] of [[after, shuts, lit(white.next, white.next?.right - 2)],
+        [before, opens, lit(white.previous, white.previous?.left + 2)]]) {
+        if (body && black && !black.rowHit && !beyond && edge(black) && overlays(black, black === after)) {
+          hit(black, y);
+          black.rowHit = true;
+        }
+      }
+    }
+    // Une bande claire qui couvre exactement deux ou trois blanches contiguës, éventuellement bordée
+    // d'une noire : un bord net au début, un à la fin, et aucune coupure aux frontières.
+    for (const white of whites) {
+      if (white.rowHit) continue;
+      const before = white.blackBefore;
+      const chain = opens(white) ? [white] : roll.overlays && before && opens(before) && overlays(before, false) ? [before, white] : null;
+      if (!chain) continue;
+      const from = chain[0].rowLeft;
+      let lane = white;
+      let to = null;
+      for (;;) {
+        if (shuts(lane)) {
+          if (chain.length > 1) to = lane.rowRight;
+          break;
+        }
+        const boundary = Math.round(lane.right);
+        const after = lane.blackAfter;
+        if (roll.overlays && after && shuts(after) && overlays(after, true) && Math.min(levels[boundary], levels[boundary + 1]) >= 90) {
+          chain.push(after);
+          to = after.rowRight;
+          break;
+        }
+        if (!lane.next || chain.filter((member) => !member.black).length >= 3
+          || Math.min(levels[boundary - 2], levels[boundary], levels[boundary + 2]) < 90) break;
+        lane = lane.next;
+        chain.push(lane);
+      }
+      if (to === null) continue;
+      const outside = Math.max(levels[from - span] ?? 0, levels[to + span] ?? 0);
+      const inside = Math.min(levels[from + span] ?? 0, levels[to - span] ?? 0);
+      if (inside - outside >= 22) for (const member of chain) hit(member, y);
     }
   }
   for (const lane of prepared) if (lane.top !== null) close(lane);

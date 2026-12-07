@@ -30,6 +30,43 @@ assert.equal(readRollBars(endCard, roll).length, 1);
 assert.deepEqual(readRollBars(endCard, withPresence), [], 'Un rectangle animé sans clavier ne donne aucune barre');
 for (const key of geometry.whiteKeys) fillRect(endCard, key.left, 212, key.right - key.left, 28, [255, 255, 255]);
 assert.equal(readRollBars(endCard, withPresence).length, 1);
+// Noir, 1:25 : Fa et Sol tenus ensemble tracent une seule bande claire, sans bord entre les deux.
+const neighbours = pianoRollGeometry([], {
+  strikeY: 210, whiteWidth: 14, lowestMidi: 64, highestMidi: 69, blackKeys: [],
+  whiteKeys: [[65, 13], [67, 27], [69, 41]].map(([midi, left]) => ({ midi, left, right: left + 14, center: left + 7 })),
+});
+const touching = createBlankFrame(90, 245, [14, 14, 14]);
+fillRect(touching, 13, 100, 14, 27, [255, 255, 255]);
+fillRect(touching, 27, 110, 14, 25, [255, 255, 255]);
+assert.deepEqual(readRollBars(touching, neighbours).map(({ midi, top, bottom }) => [midi, top, bottom]),
+  [[65, 100, 126], [67, 110, 134]], 'Deux blanches voisines qui se touchent restent deux notes entières');
+// Noir, 0:30 : Sol tenu avec La♭, la noire grisée déborde du bord droit de la blanche.
+const flatGeometry = {
+  strikeY: 210, whiteWidth: 14, lowestMidi: 64, highestMidi: 69,
+  whiteKeys: [[65, 13], [67, 27], [69, 41]].map(([midi, left]) => ({ midi, left, right: left + 14, center: left + 7 })),
+  blackKeys: [{ midi: 68, left: 37, right: 45, center: 41 }],
+};
+// La règle ne vaut que pour des barres blanches et grises, constaté sur les images de sondage.
+const probesOf = (color) => Array.from({ length: 10 }, () => {
+  const probe = createBlankFrame(90, 245, [14, 14, 14]);
+  fillRect(probe, 13, 60, 14, 40, color);
+  fillRect(probe, 41, 120, 14, 40, color);
+  return probe;
+});
+const withFlat = pianoRollGeometry(probesOf([245, 245, 245]), flatGeometry);
+assert.equal(withFlat.overlays, true);
+assert.equal(pianoRollGeometry(probesOf([150, 60, 230]), flatGeometry).overlays, false,
+  'Barres colorées : les lettres blanches imprimées dessous ne passent pas pour des noires');
+const crushed = createBlankFrame(90, 245, [14, 14, 14]);
+fillRect(crushed, 27, 100, 14, 40, [245, 245, 245]);
+fillRect(crushed, 37, 100, 8, 40, [175, 175, 175]);
+assert.deepEqual(readRollBars(crushed, withFlat).map(({ midi, top, bottom }) => [midi, top, bottom]).sort((a, b) => a[0] - b[0]),
+  [[67, 100, 139], [68, 100, 139]], 'Une blanche et la noire tenue sur son bord restent deux notes');
+const wideOutline = createBlankFrame(90, 245, [14, 14, 14]);
+for (const [x, y, w, h] of [[13, 100, 2, 30], [39, 100, 2, 30], [13, 100, 28, 2], [13, 128, 28, 2]]) {
+  fillRect(wideOutline, x, y, w, h, [240, 240, 240]);
+}
+assert.deepEqual(readRollBars(wideOutline, neighbours), [], 'Un cadre creux large de deux touches n’est pas une note');
 const speed = 160;
 const observations = [];
 const notes = Array.from({ length: 4 }, (_, i) => [
