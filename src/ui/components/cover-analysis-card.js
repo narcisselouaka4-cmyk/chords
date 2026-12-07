@@ -2,6 +2,8 @@ import { clock } from '../../pedagogie/tutorial-moment.js';
 import { techniqueFamily } from '../../pedagogie/cover-techniques.js';
 import { coverTechniqueTime, coverTechniqueTooltip } from '../../pedagogie/cover-technique-explanations.js';
 
+const SHORT_GESTURES = new Set(['ostinato', 'octaves', 'shell-voicing', 'grace-notes', 'arpeggio', 'repeated-note']);
+
 function orderedBase({ base = [], order }) {
   const chords = [...base].sort((a, b) => b.seconds - a.seconds);
   if (!order?.length) return chords;
@@ -45,7 +47,8 @@ export function renderCoverAnalysis(doc, analysis, navigate) {
     plan.setAttribute('role', 'group');
     plan.setAttribute('aria-label', 'Plan de la vidéo');
     for (const part of analysis.parts) {
-      const shortKey = part.key?.name.split(' ')[0];
+      // La tonalité n'est rappelée que si la partie module : sinon « · Ré » se répète sur chaque case.
+      const shortKey = part.key && part.key.name !== analysis.key?.name ? part.key.name.split(' ')[0] : '';
       const name = shortKey ? `${part.name} · ${shortKey}` : part.name;
       const button = make('button', 'cover-part', name);
       button.type = 'button';
@@ -62,7 +65,7 @@ export function renderCoverAnalysis(doc, analysis, navigate) {
     panel.append(plan);
   }
   const techniques = row('Techniques');
-  for (const technique of analysis.summary) {
+  for (const technique of analysis.displaySummary ?? analysis.summary.filter((t) => !SHORT_GESTURES.has(t.id))) {
     const first = technique.occurrences[0];
     if (!first) continue;
     const button = make('button', 'cover-technique', technique.term);

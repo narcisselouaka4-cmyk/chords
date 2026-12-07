@@ -10,10 +10,11 @@ const pc = (n) => (n + 120) % 12;
 const unique = (values) => [...new Set(values)].sort((a, b) => a - b);
 const MIN_LABEL = 0.48;
 const LH_PATTERNS = new Set(['walking-bass', 'stride', 'montuno', 'ostinato']);
+export const BASS_MOTIFS = new Set(['stride', 'octave-bass', 'pulsing-octaves', 'bass-notes']);
 
 export function techniqueFamily(id = '') {
   if (id === 'montuno') return 'latin';
-  if (LH_PATTERNS.has(id) || ['pedal-point', 'bass-line-inversions'].includes(id)) return 'bass';
+  if (BASS_MOTIFS.has(id) || LH_PATTERNS.has(id) || ['pedal-point', 'bass-line-inversions', 'left-hand-line'].includes(id)) return 'bass';
   if (/^(?:scale-|run$|sequence$|octaves$|arpeggio$|repeated-note$|chromatic-neighbor$|melodic-line$|grace-notes$|enclosure$|chromatic-approach$)/.test(id)) return 'line';
   if (/^(?:drop-|.*voicing$|cluster$|final-cluster$|block-chords$|upper-structure$)/.test(id)) return 'voicing';
   return 'harmony';
@@ -71,6 +72,90 @@ const SCALE_FEATURES = {
   'bebop-dominant': [[11], 2], 'bebop-major': [[8], 2],
 };
 const RANGE_MINIMUM = 4;
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+const BASS_LABELS = {
+  stride: ['Stride (oom-pah)', 'La basse grave alterne avec une dyade ou un accord dans le médium.'],
+  'octave-bass': ['Octave bass', 'La main gauche marque les changements d’accord avec une octave grave.'],
+  'pulsing-octaves': ['Pulsing octaves', 'La même octave grave revient sur des temps consécutifs.'],
+  'bass-notes': ['Bass notes', 'La main gauche pose des notes graves seules.'],
+};
+
+function bassAttack(group) {
+  const keys = pitches(group);
+  const low = keys[0];
+  if (low <= 50 && keys.includes(low + 12)) return { ...group, low, octave: true };
+  if (low <= 52 && keys.length === 1) return { ...group, low, octave: false };
+  return null;
+}
+
+export function leftHandMotifs(groups, chords, { pulse: measuredPulse, end } = {}) {
+  if (!groups.length) return [];
+  const isChord = (a) => pitches(a).filter((midi) => midi >= 48 && midi <= 76).length >= 2 && !bassAttack(a);
+  const rawBass = groups.flatMap((group, i) => {
+    const b = bassAttack(group);
+    return b ? [{ ...b, i }] : [];
+  });
+  const localBeats = groups.slice(1).flatMap((a, i) => {
+    const gap = a.start - groups[i].start;
+    return gap >= 0.28 && gap <= 1.05 ? [gap] : [];
+  });
+  const chordGaps = chords.filter((c) => c.end - c.start >= 0.7 && c.end - c.start <= 2.4)
+    .map((c) => (c.end - c.start) / 2);
+  const observedPulse = localBeats.length >= 4 ? median(localBeats) : median(chordGaps) || median(localBeats);
+  const measured = measuredPulse >= 0.2 && measuredPulse <= 1.5;
+  const inPulse = measured && (!observedPulse || Math.abs(measuredPulse - observedPulse) <= observedPulse * 0.28);
+  const halfPulse = measured && Math.abs(measuredPulse / 2 - observedPulse) <= observedPulse * 0.28;
+  const pulse = inPulse ? measuredPulse : halfPulse ? measuredPulse / 2 : observedPulse || 0.65;
+  const bass = rawBass.filter((b, i) => {
+    const before = rawBass[i - 1];
+    const after = rawBass[i + 1];
+    return b.octave || !before?.octave || !after?.octave || pc(b.low) !== pc(before.low)
+      || b.start - before.start > pulse * 2.35 || after.start - b.start > pulse * 0.8;
+  });
+  const closeToBeat = (seconds) => seconds >= pulse * 0.61 && seconds <= pulse * 1.42;
+  const units = bass.map((b, i) => {
+    const next = bass[i + 1];
+    const between = groups.slice(b.i + 1, next?.i);
+    const reply = between.find((a) => closeToBeat(a.start - b.start) && isChord(a)
+      && pitches(a).filter((midi) => midi >= b.low + (b.octave ? 16 : 9) && midi <= 76).length >= 2);
+    const lasts = next && next.start - b.start <= pulse * 2.8;
+    return { ...b, reply, end: lasts ? next.start : Math.max(b.end, reply?.end ?? 0), id: b.octave ? 'octave-bass' : 'bass-notes' };
+  });
+  for (let i = 0; i + 2 < units.length; i++) {
+    if (!units[i].reply) continue;
+    const neighbors = units.slice(i, i + 5).filter((u) => u.start - units[i].start <= pulse * 8.5);
+    const responses = neighbors.filter((u) => u.reply).slice(0, 3);
+    if (responses.length < 3 || responses.some((u, j) => j && u.start - responses[j - 1].start > pulse * 4.5)) continue;
+    for (const u of neighbors) {
+      if (u.start > responses.at(-1).start) break;
+      u.id = 'stride';
+    }
+  }
+  for (let i = 0; i < units.length;) {
+    let j = i;
+    while (j + 1 < units.length && units[j].octave && units[j + 1].octave
+      && !units[j].reply && units[j].id !== 'stride' && units[j + 1].id !== 'stride'
+      && closeToBeat(units[j + 1].start - units[j].start)) j++;
+    const run = units.slice(i, j + 1);
+    if (run.length >= 3 && run.some((u, k) => k && u.low === run[k - 1].low)) {
+      for (const u of run) u.id = 'pulsing-octaves';
+    }
+    i = j + 1;
+  }
+  const motifs = [];
+  for (const u of units) {
+    const previous = motifs.at(-1);
+    const keys = unique([...pitches(u), ...(u.id === 'stride' && u.reply ? pitches(u.reply) : [])]);
+    if (previous?.id === u.id && u.start - previous.end <= pulse * 0.7) {
+      previous.end = u.end;
+      previous.keys = unique([...previous.keys, ...keys]);
+    } else {
+      motifs.push({ ...fact(u.id, ...BASS_LABELS[u.id], u.start, u.end, keys, 'lh'), bassMotif: true });
+    }
+  }
+  return motifs.map((motif) => ({ ...motif, end: Math.min(motif.end, end ?? Infinity) }))
+    .filter((motif) => motif.end > motif.start);
+}
 
 function coveredSeconds(spans) {
   let seconds = 0;
@@ -115,6 +200,7 @@ function voicingFacts(notes, chords) {
   const out = [];
   for (const group of attackGroups(notes, chords)) {
     const all = unique([...group.leftHand, ...group.rightHand]);
+    const hand = group.leftHand.length && group.rightHand.length ? undefined : group.leftHand.length ? 'lh' : 'rh';
     const shape = voicingType(group);
     const entry = SHAPES[shape?.type];
     const chord = parseChordName(group.name);
@@ -123,7 +209,7 @@ function voicingFacts(notes, chords) {
       && intervals.some((m) => [3, 4].includes(m)) && intervals.some((m) => [6, 7, 8].includes(m))
       && intervals.some((m) => [9, 10, 11].includes(m));
     if (entry && group.end - group.start >= 0.12 && (!entry[0].startsWith('drop-') || dropSupported)) {
-      out.push(fact(...entry, shape.recipe, group.start, group.end, all));
+      out.push(fact(...entry, shape.recipe, group.start, group.end, all, hand));
     }
     if (!chord || /sus|dim|ø|m7b5/.test(chord.quality)) continue;
     const third = chordFamily(chord.quality) === 'minor' ? 3 : 4;
@@ -132,13 +218,13 @@ function voicingFacts(notes, chords) {
     if (!intervals.includes(third) || !intervals.includes(seventh) || group.end - group.start < 0.2) continue;
     if (intervals.length === 3 && intervals.includes(0)) {
       out.push(fact('shell-voicing', 'Shell voicing', 'La fondamentale, la tierce et la septième suffisent à poser l’accord.',
-        group.start, group.end, all));
+        group.start, group.end, all, hand));
     }
     if (intervals.length >= 4 && !intervals.includes(0) && intervals.some((step) => [2, 5, 6, 8, 9].includes(step))) {
       // Une basse tenue donne déjà la fondamentale au piano.
       if (notes.some((n) => pc(n.midi) === chord.rootPc && n.start <= group.start && n.end > group.start)) continue;
       out.push(fact('rootless-voicing', 'Rootless voicing', 'La tierce et la septième définissent l’accord sans fondamentale jouée.',
-        group.start, group.end, all));
+        group.start, group.end, all, hand));
     }
   }
   return out;
@@ -223,12 +309,6 @@ function notePatterns(lh, rh, chords) {
       && bass.every((m, i) => !i || (Math.abs(m - bass[i - 1]) >= 1 && Math.abs(m - bass[i - 1]) <= 4))
       && chordChangeCount(group[0].start, group.at(-1).start) >= 2) {
       out.push(patternFact('walking-bass', 'Walking bass', 'La basse avance note à note sur plusieurs temps réguliers.', group, 'lh'));
-    }
-    if (regular && pitchesByAttack.every((p, i) => i % 2
-      ? p[0] >= 48 && p.at(-1) <= 72 && unique(p.map(pc)).length >= 3
-      : p.length === 1 || (p.length === 2 && p[1] - p[0] === 12))
-      && [0, 2, 4].every((i) => bass[i] <= 48 && bass[i + 1] - pitchesByAttack[i].at(-1) >= 5)) {
-      out.push(patternFact('stride', 'Stride', 'La main gauche alterne une basse grave et un accord dans le médium.', group, 'lh'));
     }
   }
   for (const hand of ['lh', 'rh']) {
@@ -498,6 +578,7 @@ export function coverTechniqueCandidates(notes, chords, key, { final = false, ra
   const rh = attacks(hands.filter((n) => n.hand === 'rh'));
   const rangeKey = range?.key ?? key;
   const scales = range ? [...scaleRangeFacts(rh, chords, rangeKey, 'rh', range), ...scaleRangeFacts(lh, chords, rangeKey, 'lh', range)] : [];
+  const bassMotifs = leftHandMotifs(lh, chords, { pulse: range?.pulse, end: range?.end });
   const fullRuns = [...scaleFacts(rh, lh, chords, key, 'rh'), ...scaleFacts(lh, rh, chords, key, 'lh')]
     .filter((run) => !scales.some((scale) => scale.id === run.id && scale.tonic === run.tonic && scale.hand === run.hand
       && scale.start <= run.start && scale.end >= run.end));
@@ -505,7 +586,7 @@ export function coverTechniqueCandidates(notes, chords, key, { final = false, ra
     ...detectTechniques({ notes: hands, chords, keyPc: key?.rootPc ?? null, allOccurrences: true }),
     ...voicingFacts(hands, chords), ...harmonicFacts(chords, key, hands), ...notePatterns(lh, rh, chords),
     ...clusterFacts(hands, final),
-    ...pedalFacts(hands, chords), ...fullRuns, ...scales,
+    ...pedalFacts(hands, chords), ...fullRuns, ...scales, ...bassMotifs,
   ];
   return {
     candidates: found.filter((t) => t.id !== 'octaves' || !octaveHabits.has(t.hand)).map((t) => {
@@ -519,6 +600,98 @@ export function coverTechniqueCandidates(notes, chords, key, { final = false, ra
 }
 
 const techniqueKey = (t) => t.id.startsWith('scale-') ? `${t.id}:${t.tonic}` : t.id;
+
+export function sustainedCoverTechniques(candidates) {
+  const sustained = candidates.filter((t) => t.scaleRange || t.bassMotif);
+  const voicings = candidates.filter(({ id }) =>
+    /^(?:drop-|block-chords$|quartal-voicing$|rootless-voicing$|upper-structure$)/.test(id));
+  const byVoicing = Map.groupBy(voicings, (t) => `${t.id}:${t.hand || ''}`);
+  const recurring = new Set([...Map.groupBy(voicings, (t) => t.id)].filter(([, items]) =>
+    items.length >= 5 && coveredSeconds(items) >= 3).map(([id]) => id));
+  for (const items of byVoicing.values()) {
+    const runs = [];
+    for (const t of items.sort((a, b) => a.start - b.start)) {
+      const previous = runs.at(-1);
+      if (previous && t.start - previous.end <= 2.5) {
+        previous.end = Math.max(previous.end, t.end);
+        previous.keys = unique([...previous.keys, ...t.keys]);
+        previous.attacks.push(t);
+      } else runs.push({ ...t, attacks: [t] });
+    }
+    // Un voicing récurrent peut structurer la vidéo entre des gestes d’un autre type.
+    // Dans ce cas ses occurrences sont gardées à leurs vraies dates.
+    for (const { attacks, ...run } of runs) {
+      const duration = run.end - run.start;
+      if (duration >= 4 && coveredSeconds(attacks) / duration >= 0.4) sustained.push(run);
+      else if (recurring.has(run.id)) sustained.push(...attacks);
+    }
+  }
+  return sustained;
+}
+
+export function coverPerformanceTimeline(notes, sustained, { fromSound = false } = {}) {
+  if (!notes.length) return [];
+  const bounds = { start: notes[0].start, end: notes.reduce((end, n) => Math.max(end, n.end), 0) };
+  const hands = Map.groupBy(guessHands(notes), (note) => note.hand);
+  const activity = [...hands].flatMap(([hand, played]) => {
+    const spans = [];
+    for (const n of played) {
+      const last = spans.at(-1);
+      if (last && n.start - last.end <= 0.5) last.end = Math.max(last.end, n.end);
+      else spans.push({ start: n.start, end: n.end, hand, activity: true });
+    }
+    return spans;
+  });
+  const intervals = [...activity, ...sustained].flatMap((item) => {
+    const start = Math.max(item.start, bounds.start);
+    const end = Math.min(item.end, bounds.end);
+    return end > start ? [{ ...item, start, end }] : [];
+  });
+  const starts = Map.groupBy(intervals, (t) => t.start);
+  const ends = Map.groupBy(intervals, (t) => t.end);
+  const times = unique([bounds.start, bounds.end, ...starts.keys(), ...ends.keys()]);
+  const active = new Set();
+  const last = new Map();
+  const result = [];
+  const fallbacks = new Map([
+    ['lh', fact('left-hand-line', 'Left-hand line', 'La main gauche poursuit sa partie une note ou un accord à la fois.', bounds.start, bounds.end, [], 'lh')],
+    ['rh', fact('melodic-line', 'Melodic line', 'La main droite poursuit sa ligne sur le passage.', bounds.start, bounds.end, [], 'rh')],
+    ['both', fact('played-notes', 'Notes relevées', 'Les touches suivent les attaques et les fins du relevé.', bounds.start, bounds.end)],
+  ]);
+  function write(t, scope, start, end) {
+    const previous = last.get(scope);
+    if (previous?.end === start && previous.occurrenceStart === t.start && techniqueKey(previous) === techniqueKey(t)) {
+      previous.end = end;
+      return;
+    }
+    const row = { ...t, start, end, scope, occurrenceStart: t.start, occurrenceEnd: t.end };
+    result.push(row);
+    last.set(scope, row);
+  }
+  for (let i = 0; i + 1 < times.length; i++) {
+    const start = times[i];
+    const end = times[i + 1];
+    for (const item of ends.get(start) || []) active.delete(item);
+    for (const item of starts.get(start) || []) active.add(item);
+    const activeHands = new Set([...active].filter((t) => t.activity).map((t) => t.hand));
+    const techniques = [...active].filter((t) => !t.activity).sort((a, b) => priority(b) - priority(a));
+    const shared = techniques.find((t) => !t.hand);
+    if (fromSound || shared) {
+      write(shared || fallbacks.get('both'), 'both', start, end);
+      continue;
+    }
+    const left = techniques.find((t) => t.hand === 'lh' && t.bassMotif) ?? techniques.find((t) => t.hand === 'lh');
+    const right = techniques.find((t) => t.hand === 'rh');
+    if (left || activeHands.has('lh')) write(left || fallbacks.get('lh'), 'lh', start, end);
+    if (right || activeHands.has('rh')) write(right || fallbacks.get('rh'), 'rh', start, end);
+    if (!left && !right && !activeHands.size) {
+      const continuing = [...last.values()].filter((row) => row.end === start);
+      if (continuing.length) continuing.forEach((row) => { row.end = end; });
+      else write(fallbacks.get('both'), 'both', start, end);
+    }
+  }
+  return result;
+}
 
 export function datedTechniqueTimeline(candidates, rightAttacks, end, leftAttacks = []) {
   const independent = [];

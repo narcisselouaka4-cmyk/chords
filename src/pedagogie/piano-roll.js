@@ -49,7 +49,7 @@ function barColor(frame, x, y) {
   const [r, g, b] = getPixel(frame, x, y);
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
-  if (max < 70 || max - min < 28) return max >= 95 ? 'neutral' : 'outline';
+  if (max < 70 || max - min < 28) return max >= 54 ? 'neutral' : 'outline';
   const base = max - min;
   const hue = max === r ? (g - b) / base : max === g ? 2 + (b - r) / base : 4 + (r - g) / base;
   return (Math.round(hue) + 6) % 6;
@@ -84,6 +84,15 @@ export function readRollBars(frame, roll) {
     }
     return true;
   };
+  const grayFillAcross = (lane, y) => {
+    const radius = Math.max(1, Math.round((lane.right - lane.left) * 0.17));
+    const x = Math.round(lane.center);
+    for (let offset = -radius; offset <= radius; offset += radius) {
+      const pixel = getPixel(frame, x + offset, y);
+      if (Math.min(...pixel) < 54 || Math.max(...pixel) - Math.min(...pixel) >= 28) return false;
+    }
+    return true;
+  };
   const capped = (lane, y) => {
     // Deux bords de barres creuses voisines peuvent encadrer une colonne vide.
     // Une vraie barre a un trait transversal à son extrémité.
@@ -99,7 +108,10 @@ export function readRollBars(frame, roll) {
       if (head || tail) {
         const samples = [0.2, 0.4, 0.6, 0.8].map((share) => Math.round(lane.top + (lane.bottom - lane.top) * share));
         const bright = samples.filter((y) => brightAcross(lane, y));
-        const color = bright.length >= 3 ? barColor(frame, lane.center, bright[1]) : 'outline';
+        // Sur les touches noires, une barre blanche pleine peut être grisée.
+        // Examiner l’intérieur, en gardant les critères des contours et des extrémités.
+        const color = bright.length >= 3 ? barColor(frame, lane.center, bright[1])
+          : samples.filter((y) => grayFillAcross(lane, y)).length >= 3 ? 'neutral' : 'outline';
         bars.push({ midi: lane.midi, top: lane.top, bottom: lane.bottom, head, tail, color });
       }
     }

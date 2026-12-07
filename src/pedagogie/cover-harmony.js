@@ -149,7 +149,13 @@ function baseBuilder(chords, key) {
   const pattern = patterns[0]?.hits.size >= 2 && patterns[0].hits.size > (patterns[1]?.hits.size || 0)
     && (patterns[0].hits.size * base.length) / timeline.length >= 0.45 ? patterns[0] : null;
   const hits = pattern ? [...pattern.hits].sort((a, b) => a - b) : [];
-  const periods = hits.slice(1).map((at, i) => at - hits[i]).filter((seconds) => seconds >= 4).sort((a, b) => a - b);
+  const steps = timeline.slice(1).map((move, i) => move.start - timeline[i].start).filter((seconds) => seconds >= 0.3)
+    .sort((a, b) => a - b);
+  const expected = steps[Math.floor(steps.length / 2)] * base.length;
+  const periods = hits.slice(1).map((at, i) => at - hits[i]).filter((seconds) => seconds >= 4)
+    // Une reconnaissance manquée espace les repères de plusieurs tours.
+    .map((seconds) => expected >= 4 ? seconds / Math.max(1, Math.round(seconds / expected)) : seconds)
+    .filter((seconds) => seconds >= 4).sort((a, b) => a - b);
   const scaleLoop = periods.length ? { period: periods[Math.floor(periods.length / 2)], starts: hits } : null;
   return { base: base.sort((a, b) => a.index - b.index),
     order: pattern?.degrees.map((d) => base.find((item) => item.index === d).degree) ?? null,

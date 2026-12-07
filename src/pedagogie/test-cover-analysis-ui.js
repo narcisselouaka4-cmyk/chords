@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { renderCoverAnalysis } from '../ui/components/cover-analysis-card.js';
-import { placeTechniqueLabels, stabilizedAnchor } from '../ui/components/cover-keyboard.js';
+import { coverNoteColors, placeTechniqueLabels, stabilizedAnchor } from '../ui/components/cover-keyboard.js';
 import { coverTechniqueTime } from './cover-technique-explanations.js';
 import { asksForCoverAnalysis } from './tutorial-prompt-evidence.js';
 import { saveHistory, loadHistory } from './copilot-history.js';
@@ -57,6 +57,18 @@ assert.deepEqual(placeTechniqueLabels([{ center: 0, size: 50 }, { center: 0, siz
 const initial = { midi: 60, center: 125 };
 assert.equal(stabilizedAnchor(initial, { midi: 66, center: 163 }), initial);
 assert.deepEqual(stabilizedAnchor(initial, { midi: 67, center: 169 }), { midi: 67, center: 169 });
+const notes = [
+  { midi: 38, hand: 'lh', start: 0, end: 1, lastRelease: 1 },
+  { midi: 74, hand: 'rh', start: 0, end: 0.5, lastRelease: 1 },
+  { midi: 76, hand: 'rh', start: 0.1, end: 0.6, lastRelease: 1 },
+];
+const colors = [{ id: 'scale-blues', scope: 'rh', keys: [74] }];
+assert.deepEqual(coverNoteColors(notes, colors, { seconds: 0.2 }), new Map([[38, ''], [74, 'line'], [76, '']]));
+assert.deepEqual(coverNoteColors(notes, colors, { seconds: 0.8 }), new Map([[38, '']]));
+assert.deepEqual(coverNoteColors(notes, colors, { seconds: 0.2, shift: 2, isShown: (midi) => midi !== 76 }),
+  new Map([[40, ''], [78, '']]));
+assert.deepEqual(coverNoteColors(notes, colors, { seconds: 0.2, hand: 'left' }), new Map([[38, '']]));
+assert.equal(coverNoteColors(notes, colors, { seconds: 0.2, hand: 'both' }).size, 3);
 
 for (const question of ['Analyse mon jeu', 'Analyse les accords de la vidéo', 'Analyse la vidéo à 1:32',
   'Qu’est-ce qu’il fait ici ?', 'What is he doing with the pedal in the video?', 'Analyze my playing']) {

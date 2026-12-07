@@ -85,7 +85,7 @@ import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITI
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
 import { asksAboutTutorialMelody, asksForCoverAnalysis, COVER_ANALYSIS_GUIDANCE, PLAYED_SCALE_GUIDANCE, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
-import { analyzeTutorialCover, coverAnalysisLines, coverScaleLines } from './cover-analysis.js';
+import { analyzeTutorialCover, coverAnalysisLines, coverBassLines, coverGestureLines, coverScaleLines } from './cover-analysis.js';
 import { isLongTutorialContext, longTutorialPromptEvidence, requestedTutorialWindow, tutorialCoverageGap } from './tutorial-prompt-evidence.js';
 import { NARRATION_REASON } from './glossary.js';
 import { personalPlayingAnswer } from './playing-advice.js';
@@ -1489,13 +1489,16 @@ function isVirtualKeyboardCollapsed() {
   }
 }
 
-function playedScaleEvidence(context, question = '') {
+function playedTechniqueEvidence(context, question = '') {
   if (!context.noteEvents?.length) return [];
   const window = requestedTutorialWindow(question, context);
-  const scaleQuestion = /\b(?:gammes?|scales?|modes?|ce passage|ce moment|ici|this passage)\b/i.test(question);
-  if (!window && !scaleQuestion && (isLongTutorialContext(context) || !question)) return [];
-  const lines = coverScaleLines(analyzeTutorialCover(context), window);
-  return lines.length ? lines : ['Gammes jouées : aucune gamme suffisamment étayée par les notes relevées dans ce passage.'];
+  const techniqueQuestion = /\b(?:gammes?|scales?|modes?|ce passage|ce moment|ici|this passage|main gauche|left hand|stride|octaves?|basse|bass|ostinato|shell|arp[eè]ge|arpeggio|grace notes|notes? r[ée]p[ée]t[ée]es?)\b/i.test(question);
+  if (!window && !techniqueQuestion && (isLongTutorialContext(context) || !question)) return [];
+  const analysis = analyzeTutorialCover(context);
+  const lines = coverScaleLines(analysis, window);
+  if (!lines.length) lines.push('Gammes jouées : aucune gamme suffisamment étayée par les notes relevées dans ce passage.');
+  lines.push(...coverBassLines(analysis, window), ...coverGestureLines(analysis, window));
+  return lines;
 }
 
 function formatContext(context, options = {}) {
@@ -1556,7 +1559,7 @@ function formatContext(context, options = {}) {
     lines.push('## Vidéo en cours', `Fichier : ${context.name || 'inconnu'}`);
     if (context.sourceLabel) lines.push(`Relevé : ${context.sourceLabel}`);
     lines.push(...longTutorialPromptEvidence(context, options.question));
-    lines.push(...playedScaleEvidence(context, options.question));
+    lines.push(...playedTechniqueEvidence(context, options.question));
     if (context.noteEvents?.length && !options.attachment) {
       lines.push('Pour rejouer les notes du relevé : play_tutorial_passage (start et end en secondes dans une plage analysée).');
     }
@@ -1565,7 +1568,7 @@ function formatContext(context, options = {}) {
     lines.push('## Vidéo en cours');
     lines.push(`Fichier : ${context?.name || 'inconnu'}`);
     lines.push(...tutorialPromptEvidence(context, options.question));
-    lines.push(...playedScaleEvidence(context, options.question));
+    lines.push(...playedTechniqueEvidence(context, options.question));
     const sourceEvidence = tutorialEvidence(context);
     if (sourceEvidence) lines.push(`Tonalité corroborée pour le mouvement ${sourceEvidence.degrees} : ${sourceEvidence.key} (${sourceEvidence.announced ? "annoncée puis retrouvée dans la grille ; prioritaire sur l'estimation globale" : 'cohérente avec les fondamentales de cette progression'}).`);
     else if (context?.key) lines.push(`Tonalité détectée : ${context.key}`);

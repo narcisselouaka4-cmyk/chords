@@ -36,13 +36,16 @@
   white-space: nowrap;
 }
 .cover-chord small { color: var(--tr-secondary); font-size: 10px; font-weight: 500; }
-.cover-plan { display: flex; gap: 2px; overflow: hidden; border-radius: 6px; }
+/* Narcisse (07/12) : des noms coupés (« Repri… ») ne servent à rien. Chaque partie garde au moins la
+   largeur de son nom ; la durée répartit la place qui reste, et le plan passe à la ligne si besoin. */
+.cover-plan { display: flex; flex-wrap: wrap; gap: 2px; border-radius: 6px; }
 .cover-part {
-  flex-basis: 0;
-  min-width: 0;
+  flex-shrink: 0;
+  flex-basis: auto;
   height: 32px;
   border: 0;
-  padding: 0;
+  border-radius: 4px;
+  padding: 0 10px;
   background: var(--tr-accent-soft);
   color: var(--tr-text);
   font-size: 12px;
@@ -57,7 +60,6 @@
 .cover-part:not(:disabled), .cover-technique:not(:disabled) { cursor: pointer; }
 .cover-part:hover { box-shadow: inset 0 0 0 1px var(--tr-accent); }
 .cover-analysis :is(.cover-part, .cover-technique):focus-visible { outline: 2px solid var(--tr-accent); outline-offset: -2px; }
-.cover-analysis-row:last-child .cover-analysis-values { max-height: 53px; overflow-y: auto; }
 .cover-technique, .cover-keyboard > span {
   border: 1px solid color-mix(in srgb, var(--technique-color) 45%, transparent);
   border-radius: 5px;
@@ -99,6 +101,8 @@
   font-variant-numeric: tabular-nums;
 }
 .cover-keyboard > [hidden], #keyboard-panel.collapsed .cover-keyboard { display: none; }
+#keyboard-container .note[data-cover-lit] .piano-key { fill: var(--kb-app-light); }
+#keyboard-container .note.black[data-cover-lit] .piano-key { fill: var(--kb-app); }
 #keyboard-container .note[data-technique-family] .piano-key {
   fill: color-mix(in srgb, var(--technique-color) 76%, #fff);
   stroke: var(--technique-color);

@@ -6,6 +6,7 @@ import { guessHands } from '../../pedagogie/teacher-notes.js';
 import { coverTechniqueTime, coverTechniqueTooltip } from '../../pedagogie/cover-technique-explanations.js';
 
 const LABEL_GAP = 6;
+const coverHand = (hand) => hand?.startsWith('l') ? 'lh' : hand?.startsWith('r') ? 'rh' : null;
 
 function lastStarted(items, seconds) {
   let low = 0;
@@ -16,6 +17,20 @@ function lastStarted(items, seconds) {
     else high = middle;
   }
   return low - 1;
+}
+
+export function coverNoteColors(notes, techniques, { seconds, shift = 0, hand, isShown }) {
+  const colors = new Map();
+  const wanted = coverHand(hand);
+  for (let index = lastStarted(notes, seconds); index >= 0 && notes[index].lastRelease > seconds; index--) {
+    const note = notes[index];
+    const midi = note.midi + shift;
+    if (note.end <= seconds || (wanted && note.hand !== wanted) || (isShown && !isShown(midi))) continue;
+    const technique = techniques.find((item) => (item.scope === 'both' || item.scope === note.hand)
+      && item.keys.includes(note.midi));
+    if (!colors.has(midi) || technique) colors.set(midi, technique ? techniqueFamily(technique.id) : '');
+  }
+  return colors;
 }
 
 export function stabilizedAnchor(previous, target) {
@@ -71,18 +86,19 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
 
   function paint(next) {
     for (const [node, family] of painted) {
-      if (next.get(node) === family) continue;
-      node.removeAttribute('data-technique-family');
+      if (!next.has(node)) node.removeAttribute('data-cover-lit');
+      if (family && !next.get(node)) node.removeAttribute('data-technique-family');
     }
     for (const [node, family] of next) {
-      if (painted.get(node) !== family) node.dataset.techniqueFamily = family;
+      if (!painted.has(node)) node.dataset.coverLit = '';
+      if (family && painted.get(node) !== family) node.dataset.techniqueFamily = family;
     }
     painted.clear();
     for (const [node, family] of next) painted.set(node, family);
   }
 
   function hide() {
-    if (!visible) return;
+    if (!visible && !painted.size) return;
     visible = false;
     row.setAttribute('aria-hidden', 'true');
     for (const label of labels.values()) {
@@ -132,16 +148,16 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
     }
     if (!source.data) return;
     const { timelines, notes } = source.data;
-    if (!timelines.size) return;
     schedule();
-    const { seconds, shift = 0, hand, isShown } = playing;
+    const { seconds, shift = 0 } = playing;
+    const hand = coverHand(playing.hand);
     if (!Number.isFinite(seconds)) { hide(); return; }
     const active = [];
     let visibilityChanged = false;
     for (const [scope, label] of labels) {
       const items = timelines.get(scope) || [];
       const item = items[lastStarted(items, seconds)];
-      const visible = item && item.end > seconds && (!hand || scope === 'both' || scope === hand);
+      const visible = Boolean(item && item.end > seconds && (!hand || scope === 'both' || scope === hand));
       if (visible) active.push({ item, label });
       if (label.node.hidden === visible) {
         label.node.hidden = !visible;
@@ -149,10 +165,9 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
       }
       if (!visible) { label.item = null; label.anchor = null; }
     }
-    if (!active.length) { hide(); return; }
-    if (!visible) {
-      visible = true;
-      row.setAttribute('aria-hidden', 'false');
+    if (visible !== (active.length > 0) || row.getAttribute('aria-hidden') !== String(!active.length)) {
+      visible = active.length > 0;
+      row.setAttribute('aria-hidden', String(!visible));
     }
     const keyboardSvg = keyboard.firstElementChild;
     const layoutChanged = geometryDirty || svg !== keyboardSvg;
@@ -198,16 +213,8 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
         if (label.node.style.left !== left) label.node.style.left = left;
       });
     }
-    const colors = new Map();
-    for (let index = lastStarted(notes, seconds); index >= 0 && notes[index].lastRelease > seconds; index--) {
-      const note = notes[index];
-      if (note.end <= seconds || (isShown && !isShown(note.midi + shift))) continue;
-      const match = active.find(({ item }) => (item.scope === 'both' || item.scope === note.hand)
-        && (!item.keys.length || item.keys.includes(note.midi)));
-      const node = keyNodes.get(note.midi + shift);
-      if (match && node) colors.set(node, techniqueFamily(match.item.id));
-    }
-    paint(colors);
+    paint(new Map([...coverNoteColors(notes, active.map(({ item }) => item), playing)]
+      .filter(([midi]) => keyNodes.has(midi)).map(([midi, family]) => [keyNodes.get(midi), family])));
   }
 
   for (const type of ['playing', 'pause', 'seeked', 'ended', 'emptied', 'ratechange']) video.addEventListener(type, schedule);

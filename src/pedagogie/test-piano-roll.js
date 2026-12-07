@@ -16,6 +16,11 @@ const geometry = {
   blackKeys: [{ midi: 37, center: 34, left: 30, right: 38 }],
 };
 const roll = pianoRollGeometry([], geometry);
+const dimFilled = createBlankFrame(90, 245, [14, 14, 14]);
+fillRect(dimFilled, 30, 135, 8, 36, [73, 72, 76]);
+fillRect(dimFilled, 30, 168, 8, 3, [150, 150, 150]);
+const dimBar = readRollBars(dimFilled, roll).find((bar) => bar.midi === 37);
+assert.equal(dimBar?.color, 'neutral', 'Une barre blanche grisée sur une touche noire reste pleine');
 assert.equal(pianoRollGeometry([], { ...geometry, blackKeys: [...geometry.blackKeys, ...geometry.blackKeys] })
   .lanes.filter((lane) => lane.midi === 37).length, 1, 'Une seule colonne par demi-ton');
 const withPresence = pianoRollGeometry([], { ...geometry, blackRow: 220, sampleRow: 235, presenceMin: 0.6 });

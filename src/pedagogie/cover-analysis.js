@@ -2,7 +2,7 @@
 import { coverHarmony } from './cover-harmony.js';
 import { coverGridForWindow } from './cover-note-harmony.js';
 import { coverPerformanceParts } from './cover-form.js';
-import { coverTechniqueCandidates, datedTechniqueTimeline, habitualOctaveHands, summarizeTechniques } from './cover-techniques.js';
+import { BASS_MOTIFS, coverPerformanceTimeline, coverTechniqueCandidates, summarizeTechniques, sustainedCoverTechniques } from './cover-techniques.js';
 import { mergeTutorialNotes } from './tutorial-note-events.js';
 import { analyzedRanges, remainingRanges } from './tutorial-chunks.js';
 import { keyText, readSpokenTheory } from './spoken-theory.js';
@@ -87,37 +87,51 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
   }
   const candidates = [];
   const techniques = [];
-  if (!fromSound) {
-    const sourceEnd = end;
-    const octaveHabits = habitualOctaveHands(music.filter((n) => windows.some((r) => n.start >= r.start && n.start < r.end)));
-    for (const window of windows) {
+  const featured = [];
+  const sourceEnd = end;
+  for (const window of windows) {
+    const observed = music.filter((n) => n.start >= window.start && n.start < window.end)
+      .map((n) => ({ ...n, end: Math.min(n.end, window.end) }));
+    const localCandidates = [];
+    if (!fromSound) {
       // Les règles harmoniques et les gammes utilisent le centre du passage.
       const cuts = [window.start, ...harmony.parts.filter((p, i, all) => i > 0 && p.start > window.start && p.start < window.end
         && p.key?.name !== all[i - 1].key?.name).map((p) => p.start), window.end];
       for (let i = 0; i + 1 < cuts.length; i++) {
         const [start, end] = cuts.slice(i, i + 2);
         const contextKey = harmony.parts.find((p) => p.end > start && p.start < end)?.key;
-        const local = coverTechniqueCandidates(music.filter((n) => n.start >= start && n.start < end),
+        const loops = scaleLoops.filter((loop) => loop.start < end && loop.end > start);
+        const cycle = harmony.bases.find((base) => base.key.name === (contextKey ?? harmony.key)?.name)?.order;
+        const pulse = loops.length && cycle?.length ? loops[0].period / (cycle.length * 2) : undefined;
+        const local = coverTechniqueCandidates(observed.filter((n) => n.start >= start && n.start < end),
           harmonicGrid.filter((c) => c.start >= start && c.start < end), contextKey, {
-            final: end === sourceEnd, octaveHabits,
-            range: { start, end, key: contextKey ?? harmony.key, loops: scaleLoops.filter((loop) => loop.start < end && loop.end > start) },
+            final: end === sourceEnd, octaveHabits: new Set(),
+            range: { start, end, key: contextKey ?? harmony.key, loops, pulse },
           });
-        candidates.push(...local.candidates.map((t) => ({ ...t, end: Math.min(t.end, end) })));
-        techniques.push(...datedTechniqueTimeline(local.candidates, local.rh, end, local.lh));
+        localCandidates.push(...local.candidates.map((t) => ({ ...t, end: Math.min(t.end, end) })));
       }
     }
+    candidates.push(...localCandidates);
+    const display = sustainedCoverTechniques(localCandidates);
+    featured.push(...display.filter((t) => !t.bassMotif || t.end - t.start >= 4
+      || (t.id === 'bass-notes' && t.end - t.start >= 2)));
+    techniques.push(...coverPerformanceTimeline(observed, display, { fromSound }));
   }
   const parts = consolidateParts(harmony.parts, windows, end);
   const harmonyLimit = !harmony.key && music.some((n) => windows.some((r) => n.start >= r.start && n.start < r.end))
     ? 'Le passage ne fournit pas assez d’indices pour établir une tonalité et des accords de base.' : null;
-  const summary = summarizeTechniques([...candidates,
-    ...techniques.filter((t) => t.id === 'melodic-line').map((t) => ({ ...t, hand: 'rh' }))]);
+  const summary = summarizeTechniques(candidates);
+  const displaySummary = summarizeTechniques(featured);
   const baseAt = (start) => harmony.parts.find((part) => part.start <= start && part.end > start && part.base.length)?.base ?? harmony.base;
-  for (const t of techniques) Object.assign(t, explainCoverTechnique(t, t, harmonicGrid, baseAt(t.occurrenceStart)));
-  for (const t of summary) {
-    t.occurrences = t.occurrences.map((o) => ({ ...o, ...explainCoverTechnique(t, o, harmonicGrid, baseAt(o.start)) }));
+  const scaleContexts = summary.filter((t) => t.id.startsWith('scale-')).flatMap((t) => t.occurrences.filter((o) => o.hand === 'rh')
+    .map((o) => ({ ...o, term: t.term })));
+  const explain = (technique, occurrence) => explainCoverTechnique(technique, occurrence, harmonicGrid,
+    baseAt(occurrence.occurrenceStart ?? occurrence.start), { scales: scaleContexts, parts });
+  for (const t of techniques) Object.assign(t, explain(t, t));
+  for (const t of [...summary, ...displaySummary]) {
+    t.occurrences = t.occurrences.map((o) => ({ ...o, ...explain(t, o) }));
   }
-  return { ...harmony, keys, parts: coverPerformanceParts(measuredHarmony, music, parts), techniques, summary,
+  return { ...harmony, keys, parts: coverPerformanceParts(measuredHarmony, music, parts), techniques, summary, displaySummary,
     coverage: measured === null ? null : windows, partial, fromSound, duration: end, harmonyLimit };
 }
 
@@ -146,6 +160,24 @@ export function coverScaleLines(analysis, window) {
   return lines;
 }
 
+export function coverBassLines(analysis, window) {
+  const items = analysis.summary.filter((t) => BASS_MOTIFS.has(t.id)).flatMap((t) =>
+    t.occurrences.map((o) => ({ ...o, term: t.term })))
+    .filter(({ start, end }) => !window || (start < window.end && end > window.start))
+    .sort((a, b) => a.start - b.start);
+  if (!items.length) return [];
+  return ['Motifs de main gauche (relevé daté) :', ...items.slice(0, 24).map((o) =>
+    `- **${o.term}** ${clock(o.start)}–${clock(o.end)} · ${o.effect} À essayer au piano. ${o.reuse}`)];
+}
+
+export function coverGestureLines(analysis, window) {
+  const gestures = analysis.summary.filter((t) => !t.id.startsWith('scale-') && !BASS_MOTIFS.has(t.id))
+    .map((t) => ({ term: t.term, match: t.occurrences.find(({ start, end }) => !window || (start < window.end && end > window.start)) }))
+    .filter(({ match }) => match).slice(0, 8);
+  return gestures.length ? ['Autres gestes relevés :', ...gestures.map(({ term, match }) =>
+    `- ${term} ${clock(match.start)}–${clock(match.end)} · ${match.effect}`)] : [];
+}
+
 /** Un budget en caractères, avec une date par idée, quel que soit le nombre d'occurrences. */
 export function coverAnalysisLines(analysis) {
   const lines = ['## Analyse du jeu (calculée sur le relevé)'];
@@ -166,8 +198,8 @@ export function coverAnalysisLines(analysis) {
   }
   if (analysis.summary.length) {
     lines.push('Techniques :');
-    lines.push(...coverScaleLines(analysis));
-    for (const t of analysis.summary.filter((technique) => !technique.id.startsWith('scale-'))) {
+    lines.push(...coverScaleLines(analysis), ...coverBassLines(analysis));
+    for (const t of analysis.summary.filter((technique) => !technique.id.startsWith('scale-') && !BASS_MOTIFS.has(technique.id))) {
       const first = t.occurrences[0];
       lines.push(`- **${t.term}** ${clock(first.start)}–${clock(first.end)} (${t.occurrences.length}) · ${first.effect} À essayer au piano. ${first.reuse}`);
     }

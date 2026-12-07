@@ -46,6 +46,27 @@ const noteName = (midi) => NOTE_NAMES[midi % 12];
 const SCALE_ROLES = ['fondamentale', '♭9', '9e', 'tierce mineure', 'tierce majeure', 'quarte',
   '♭5', 'quinte', '♭13', '6te majeure', '♭7', '7e majeure'];
 const SHARP_NAMES = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+const BASS_EFFECTS = {
+  stride: ['La basse grave pose l’appui, puis la dyade ou l’accord lui répond dans le médium.', 'Alterne une basse puis deux notes de l’accord suivant le même rythme.'],
+  'octave-bass': ['L’octave grave suffit à marquer l’accord et laisse davantage de place à la ligne du dessus.', 'Garde une octave par accord et laisse le son de la basse se prolonger.'],
+  'pulsing-octaves': ['Les octaves plus rapprochées resserrent les appuis et donnent davantage d’élan.', 'Répète la même octave à chaque temps avant le changement d’accord.'],
+  'bass-notes': ['Une note grave seule laisse de l’espace à la ligne du dessus.', 'Tiens une note grave pendant que la phrase de l’autre main se termine.'],
+};
+
+function explainBass(id, start, end, { scales = [], parts = [] }) {
+  const [detail, reuse] = BASS_EFFECTS[id];
+  const shared = (span) => Math.min(span.end, end) - Math.max(span.start, start);
+  const colors = [...new Set(scales.filter((span) => shared(span) >= Math.min(1.5, (end - start) * 0.4))
+    .sort((a, b) => a.start - b.start).map((span) => span.term))];
+  const phrase = colors.length === 2 ? `La main droite passe de ${colors[0]} à ${colors[1]} pendant cette plage.`
+    : colors.length ? `La main droite joue notamment en ${colors.slice(0, 3).join(', ')} sur cette plage.` : '';
+  const part = parts.find((span, i) => i > 0 && Math.abs(span.start - start) <= 1.5);
+  const context = [
+    phrase,
+    part ? `Le motif arrive au moment où commence la partie « ${part.name} ».` : '',
+  ].filter(Boolean);
+  return { effect: [detail, ...context].join(' '), reuse };
+}
 
 function explainScale(id, occurrence, chords, base, start, end) {
   const { characteristic, tonic } = occurrence;
@@ -74,11 +95,12 @@ function explainScale(id, occurrence, chords, base, start, end) {
     reuse: route ? `Garde cette gamme pendant que tu joues ${route}.` : 'Garde cette gamme pour jouer une réponse à la phrase.' };
 }
 
-export function explainCoverTechnique(technique, occurrence, chords, base = []) {
+export function explainCoverTechnique(technique, occurrence, chords, base = [], context = {}) {
   const { keys = [], detail, hand } = occurrence;
   const start = occurrence.occurrenceStart ?? occurrence.start;
   const end = occurrence.occurrenceEnd ?? occurrence.end;
   const { id = '' } = technique;
+  if (Object.hasOwn(BASS_EFFECTS, id)) return explainBass(id, start, end, context);
   if (occurrence.scaleRange) return explainScale(id, occurrence, chords, base, start, end);
   const progression = [];
   for (const chord of chords) {

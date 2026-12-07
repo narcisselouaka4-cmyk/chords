@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { analyzeCover, coverAnalysisLines, coverScaleLines } from './cover-analysis.js';
-import { coverTechniqueCandidates, datedTechniqueTimeline } from './cover-techniques.js';
+import { coverPerformanceTimeline, coverTechniqueCandidates, datedTechniqueTimeline, leftHandMotifs } from './cover-techniques.js';
 import { mergeTutorialNotes } from './tutorial-note-events.js';
 import { SCALES, extractScaleRequest } from './scales.js';
 
@@ -67,8 +67,9 @@ pair('stride', { notes: stride.flatMap((p, i) => attack(p, i * 0.45, 'lh')) },
 const strideAnalysis = analyzeCover({ notes: stride.flatMap((p, i) => attack(p, i * 0.45, 'lh')) });
 assert.deepEqual(strideAnalysis.techniques.filter((t) => t.id === 'stride').map((t) => t.scope), ['lh']);
 const alternateOctaves = [[31, 43], [54, 57], [33, 45], [57, 61], [38, 50], [62, 65, 69]];
-assert.ok(!found({ notes: alternateOctaves.flatMap((p, i) => attack(p, i * 0.62, 'lh')) })
-  .some((t) => t.id === 'stride'), 'L’alternance d’octaves et de dyades ne suffit pas à nommer un stride');
+const slowStride = alternateOctaves.flatMap((p, i) => attack(p, i * 0.62, 'lh'));
+assert.ok(found({ notes: slowStride })
+  .some((t) => t.id === 'stride' && t.term === 'Stride (oom-pah)'), 'Trois alternances d’octaves et de dyades à la pulsation');
 pair('shell-voicing', { notes: attack([48, 52, 58], 0), chords: grid(['C7']) },
   { notes: attack([48, 52, 55], 0), chords: grid(['C7']) });
 pair('rootless-voicing', { notes: attack([52, 57, 58, 62], 0), chords: grid(['C13']) },
@@ -118,7 +119,7 @@ for (const a of timeline) for (const b of timeline) {
   }
 }
 const linked = analyzeCover({ notes: attack([57, 62, 65, 72], 1), chords: grid(['Dm7'], 2) });
-assert.ok(linked.techniques.length && linked.techniques.every((t) => t.scope === 'both'));
+assert.ok(linked.techniques.length && linked.techniques.every((t) => t.scope === 'rh'));
 console.log('✓ Analyse harmonique, continuité, couverture, portée des mains, déduplication et son seul');
 
 pair('repeated-note', { notes: line([72, 76, 72, 77, 72, 74], 1, 0.22) },
@@ -203,3 +204,26 @@ assert.deepEqual(datedTechniqueTimeline([scale, gesture], [], 6).map(({ id, scop
   ['scale-blues', 'rh', 0, 2], ['run', 'rh', 2, 3], ['scale-blues', 'rh', 3, 6],
 ]);
 console.log('✓ Gammes datées par main, rôle de la note bleue et retour après un geste bref');
+
+const bassGroups = (pairs, step) => pairs.map(([low, high], i) => ({
+  start: i * step, end: i * step + step * 0.84, notes: attack([low, high], i * step, 'lh', step * 0.84),
+}));
+const bassline = [[38, 50], [43, 55], [46, 58], [45, 57]];
+assert.deepEqual(leftHandMotifs(bassGroups(bassline, 1.3), [], { pulse: 0.65 }).map((t) => t.id), ['octave-bass']);
+assert.deepEqual(leftHandMotifs(bassGroups([bassline[0], ...bassline.slice(0, 3)], 0.65), [], { pulse: 0.65 }).map((t) => t.id), ['pulsing-octaves']);
+const slowGroups = bassGroups(alternateOctaves.map((notes) => notes.slice(0, 2)), 0.62);
+assert.deepEqual(leftHandMotifs(slowGroups, [], { pulse: 1.24 }).map((t) => t.id), ['stride']);
+const notes = mergeTutorialNotes([...slowStride, ...scalePart(blues, 0), ...line([81, 77], 7, .2)]);
+const named = found({ notes: slowStride }).find((t) => t.id === 'stride');
+const coverage = coverPerformanceTimeline(notes, [named, scale]);
+let coveredUntil = notes[0].start;
+for (const item of coverage) {
+  assert.ok(item.start <= coveredUntil, 'La bande couvre la reprise après une respiration');
+  coveredUntil = Math.max(coveredUntil, item.end);
+}
+assert.equal(coveredUntil, notes.at(-1).end);
+assert.ok(coverage.some((t) => t.id === 'stride' && t.scope === 'lh'));
+assert.ok(coverage.some((t) => t.id === 'scale-blues' && t.scope === 'rh'));
+assert.ok(coverage.some((t) => t.id === 'melodic-line' && t.scope === 'rh'));
+const fullCover = analyzeCover({ notes, chords: scaleChords, key: 'Dm', duration: 7.5 });
+assert.ok(fullCover.displaySummary.every((t) => !['repeated-note', 'grace-notes', 'ostinato', 'shell-voicing', 'arpeggio', 'octaves'].includes(t.id)));

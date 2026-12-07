@@ -79,7 +79,7 @@ const DRAWN_READING_REVISION = 14;
 /** Version du lecteur d'images chargé dans le processus principal Electron. */
 export const IMAGE_READER_REVISION = 2;
 /** Révision propre aux barres : les autres claviers dessinés conservent leur relevé. */
-export const ROLL_READING_REVISION = 2;
+export const ROLL_READING_REVISION = 3;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION
