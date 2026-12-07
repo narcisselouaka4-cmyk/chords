@@ -81,7 +81,8 @@ export const IMAGE_READER_REVISION = 2;
 /** Révision propre aux barres : les autres claviers dessinés conservent leur relevé. */
 // 4 : [Claude] — 2026-12-07 — Blanches voisines tenues ensemble (bande sans bord intérieur) : Noir 1:25.
 // 5 : [Claude] — 2026-12-07 — Barres colorées moirées : tenues entières (Just the Two of Us : 1 755 → 158 éclats).
-export const ROLL_READING_REVISION = 5;
+// 6 : [Codex] — 2026-12-07 — Attaques et fins projetées avec une vitesse variable selon la hauteur ou le passage.
+export const ROLL_READING_REVISION = 6;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION

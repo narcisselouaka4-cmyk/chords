@@ -141,6 +141,58 @@ for (const n of notes) {
 }
 assert.equal(rollNoteEvents(observations.map(({ t }) => ({ t, bars: observations[0].bars })), roll, 4.5), null);
 
+// Une tête et une queue passent chacune par la même zone ralentie à leur approche du clavier.
+const scrollingRoll = { strike: 300, width: 14 };
+const scrollingNotes = Array.from({ length: 12 }, (_, i) => ({
+  midi: 48 + i, start: 1.5 + i * 0.1, end: 1.9 + i * 0.1,
+}));
+const scrollingFrames = (distance, expected, length) => Array.from({ length }, (_, i) => {
+  const t = i / 30;
+  const edge = (time) => scrollingRoll.strike - distance(t, time);
+  const bars = expected.flatMap(({ midi, start, end }) => {
+    const bottom = Math.floor(edge(start));
+    const top = Math.ceil(edge(end));
+    if (bottom < 105 || top > 287) return [];
+    return [{ midi, bottom: Math.min(287, bottom), top: Math.max(105, top),
+      head: bottom < 287, tail: top > 105, color: 2 }];
+  });
+  return { t, bars };
+});
+
+const constantScroll = rollNoteEvents(scrollingFrames((t, time) => (time - t) * 280, scrollingNotes, 101), scrollingRoll, 4);
+// Résultat du lecteur à vitesse unique, y compris les arrondis des pixels.
+const legacyDates = [
+  [1.503, 1.904], [1.604, 2.004], [1.703, 2.104], [1.803, 2.204],
+  [1.903, 2.303], [2.003, 2.403], [2.104, 2.504], [2.204, 2.604],
+  [2.303, 2.704], [2.403, 2.803], [2.503, 2.903], [2.604, 3.004],
+];
+assert.deepEqual(constantScroll, {
+  speed: 277.5,
+  notes: legacyDates.map(([start, end], i) => ({
+    midi: scrollingNotes[i].midi, start, end, rollBar: true,
+    durationConfirmed: true, durationSource: 'image', hand: null,
+  })),
+});
+const nearStrike = (t, time) => Math.min(time - t, 0.35) * 160 + Math.max(0, time - t - 0.35) * 280;
+const slowedScroll = rollNoteEvents(scrollingFrames(nearStrike, scrollingNotes, 101), scrollingRoll, 4);
+
+// Le montage vidéo peut aussi ralentir toutes les barres simultanément, à n'importe quelle hauteur.
+const editedNotes = Array.from({ length: 38 }, (_, i) => ({
+  midi: 45 + i, start: 0.95 + i * 0.12, end: 1.41 + i * 0.12,
+}));
+const editedPosition = (t) => t * 280 - Math.max(0, Math.min(t - 1.5, 1.5)) * 140;
+const editedFrames = scrollingFrames((t, time) => editedPosition(time) - editedPosition(t), editedNotes, 182);
+const editedScroll = rollNoteEvents(editedFrames, scrollingRoll, 6.1);
+for (const [result, expectedNotes] of [[slowedScroll, scrollingNotes], [editedScroll, editedNotes]]) {
+  assert.equal(result.notes.length, expectedNotes.length);
+  for (const expected of expectedNotes) {
+    const got = result.notes.find(({ midi }) => midi === expected.midi);
+    assert.ok(got, `Barre absente pour la note MIDI ${expected.midi}`);
+    assert.ok(Math.abs(got.start - expected.start) <= 0.03, `Attaque ${got.start}, attendue à ${expected.start}`);
+    assert.ok(Math.abs(got.end - expected.end) <= 0.03, `Fin ${got.end}, attendue à ${expected.end}`);
+  }
+}
+
 const byMotion = Array.from({ length: 60 }, (_, i) => {
   const t = i / 30;
   const bars = [];

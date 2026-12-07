@@ -6,6 +6,13 @@ import { keyboardPresence } from './key-detection.js';
 const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const round3 = (x) => Math.round(x * 1000) / 1000;
 
+function rollBounds(strike, width) {
+  return {
+    first: Math.max(0, strike - Math.round(Math.min(strike * 0.65, width * 27))),
+    last: strike - Math.max(4, Math.round(width * 0.9)),
+  };
+}
+
 export function pianoRollGeometry(frames, geometry) {
   const hint = geometry.strikeY ?? geometry.blackTop;
   if (!Number.isFinite(hint) || hint < 40) return null;
@@ -67,8 +74,7 @@ export function readRollBars(frame, roll) {
   const { strike, width, lanes, presenceGeometry } = roll;
   // Le carton de fin peut lui aussi contenir un contour animé.
   if (presenceGeometry && keyboardPresence(frame, presenceGeometry) < presenceGeometry.presenceMin) return [];
-  const first = Math.max(0, strike - Math.round(Math.min(strike * 0.65, width * 27)));
-  const last = strike - Math.max(4, Math.round(width * 0.9));
+  const { first, last } = rollBounds(strike, width);
   const span = Math.max(1, Math.round(width * 0.08));
   const prepared = lanes.map((lane) => {
     const radius = (lane.right - lane.left) / 2;
@@ -294,9 +300,7 @@ function withLabels(frame, bars, lanes, { width, last }) {
   return dropped.size ? bars.filter((bar) => !dropped.has(bar)) : bars;
 }
 
-export function measureRollSpeed(frames, roll) {
-  const votes = new Map();
-  let total = 0;
+function visitRollShifts(frames, roll, visit) {
   const lag = 4;
   for (let i = lag; i < frames.length; i++) {
     const a = frames[i - lag];
@@ -311,24 +315,147 @@ export function measureRollSpeed(frames, roll) {
     for (const previous of a.bars) {
       for (const next of byPitch.get(previous.midi) || []) {
         if (next.color !== previous.color) continue;
-        const shifts = [];
-        if (previous.head && next.head) shifts.push(next.bottom - previous.bottom);
-        if (previous.tail && next.tail) shifts.push(next.top - previous.top);
-        if (shifts.length === 2 && Math.abs(shifts[0] - shifts[1]) > roll.width * 0.4) continue;
-        for (const dy of shifts) {
-          const speed = dy / dt;
-          if (speed < roll.width * 2 || speed > roll.strike * 3) continue;
-          const binWidth = Math.max(4, roll.width * 0.45);
-          const bin = Math.round(speed / binWidth);
-          if (!votes.has(bin)) votes.set(bin, []);
-          votes.get(bin).push(speed);
-          total++;
-        }
+        const head = previous.head && next.head;
+        const tail = previous.tail && next.tail;
+        const headShift = next.bottom - previous.bottom;
+        const tailShift = next.top - previous.top;
+        if (head && tail && Math.abs(headShift - tailShift) > roll.width * 0.4) continue;
+        if (head) visit(previous.bottom, next.bottom, dt, b.t, i);
+        if (tail) visit(previous.top, next.top, dt, b.t, i);
       }
     }
   }
+}
+
+export function measureRollSpeed(frames, roll) {
+  const votes = new Map();
+  const binWidth = Math.max(4, roll.width * 0.45);
+  let total = 0;
+  visitRollShifts(frames, roll, (from, to, dt) => {
+    const speed = (to - from) / dt;
+    if (speed < roll.width * 2 || speed > roll.strike * 3) return;
+    const bin = Math.round(speed / binWidth);
+    if (!votes.has(bin)) votes.set(bin, []);
+    votes.get(bin).push(speed);
+    total++;
+  });
   const strongest = [...votes.values()].sort((a, b) => b.length - a.length)[0];
   return strongest?.length >= 8 && strongest.length >= total * 0.25 ? median(strongest) : null;
+}
+
+function heightTravelTime(bins, first, last, band, strike) {
+  const points = bins.flatMap((bin) => bin.length >= 12 ? [{
+    y: median(bin.map((sample) => sample.y)),
+    pace: 1 / median(bin.map((sample) => sample.speed)),
+  }] : []);
+  if (points.length < 4) return null;
+  const top = points[0];
+  const bottom = points.at(-1);
+  if (top.y - first > band * 1.5 || last - bottom.y > band * 1.5
+    || points.some((point, i) => i > 0 && point.y - points[i - 1].y > band * 2.5)) return null;
+  const paces = points.map(({ pace }) => pace);
+  if (Math.max(...paces) / Math.min(...paces) < 1.08) return null;
+
+  // Interpoler les secondes par pixel et intégrer par trapèzes. Au ras du clavier,
+  // où les extrémités disparaissent, prolonger le dernier rythme observé.
+  bottom.remaining = (strike - bottom.y) * bottom.pace;
+  for (let i = points.length - 2; i >= 0; i--) {
+    const a = points[i];
+    const b = points[i + 1];
+    a.remaining = b.remaining + (b.y - a.y) * (a.pace + b.pace) / 2;
+  }
+  return (y) => {
+    if (y <= top.y) return top.remaining + (top.y - y) * top.pace;
+    for (let i = 1; i < points.length; i++) {
+      const b = points[i];
+      if (y > b.y) continue;
+      const a = points[i - 1];
+      const pace = a.pace + (b.pace - a.pace) * (y - a.y) / (b.y - a.y);
+      return b.remaining + (b.y - y) * (pace + b.pace) / 2;
+    }
+    return (strike - y) * bottom.pace;
+  };
+}
+
+function timeTravelDistance(bins, speed, span, step) {
+  const measured = bins.map((bin) => {
+    if (bin.length < 16) return null;
+    const heights = bin.map(({ y }) => y).sort((a, b) => a - b);
+    const speeds = bin.map((sample) => sample.speed).sort((a, b) => a - b);
+    const at = (data, part) => data[Math.floor(data.length * part)];
+    const rate = at(speeds, 0.5);
+    // Un changement de cadence doit être visible simultanément à plusieurs hauteurs.
+    if (at(heights, 0.8) - at(heights, 0.2) < span * 0.27
+      || at(speeds, 0.75) - at(speeds, 0.25) > rate * 0.18) return null;
+    return Math.abs(rate - speed) < speed * 0.06 ? speed : rate;
+  });
+  const filled = measured.map((rate, i) => {
+    if (rate !== null) return rate;
+    const previous = measured[i - 1];
+    const next = measured[i + 1];
+    // Un trou isolé ne coupe pas un passage encadré par deux mesures concordantes.
+    return previous && next && Math.abs(previous - next) < previous * 0.06 ? (previous + next) / 2 : speed;
+  });
+  // Écarter un changement vu dans un seul quart de seconde.
+  const rates = filled.map((rate, i) =>
+    (filled[i - 1] ?? speed) === speed && (filled[i + 1] ?? speed) === speed ? speed : rate);
+  if (rates.every((rate) => rate === speed)) return null;
+  // Relier le déplacement parcouru à l'horloge de la vidéo. Un bord observé
+  // avant un changement de cadence peut atteindre la frappe après celui-ci.
+  const distances = [0];
+  for (const rate of rates) distances.push(distances.at(-1) + rate * step);
+  const distance = (t) => {
+    const i = Math.max(0, Math.min(rates.length, Math.floor(t / step)));
+    return distances[i] + (t - i * step) * (rates[i] ?? speed);
+  };
+  const time = (y) => {
+    let low = 0;
+    let high = rates.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (distances[mid] <= y) low = mid;
+      else high = mid - 1;
+    }
+    return low * step + (y - distances[low]) / (rates[low] ?? speed);
+  };
+  return { distance, time };
+}
+
+function rollProjection(frames, roll, speed) {
+  const { strike, width } = roll;
+  const { first, last } = rollBounds(strike, width);
+  const band = width * 2;
+  const heightBins = Array.from({ length: Math.ceil((last - first) / band) }, () => []);
+  const step = 0.25;
+  const timeBins = Array.from({ length: Math.floor(frames.at(-1).t / step) + 1 }, () => []);
+  const validation = [];
+  visitRollShifts(frames, roll, (from, to, dt, t, i) => {
+    const localSpeed = (to - from) / dt;
+    if (dt > 0.2 || from < first || to > last || localSpeed < speed * 0.35 || localSpeed > speed * 1.65) return;
+    const y = (from + to) / 2;
+    // Chaque quatrième image éprouve les modèles sur des déplacements qui n'ont pas servi à les ajuster.
+    if (i % 4 === 0) validation.push({ from, to, dt, t });
+    else {
+      const sample = { y, speed: localSpeed };
+      heightBins[Math.floor((y - first) / band)]?.push(sample);
+      timeBins[Math.floor((t - dt / 2) / step)]?.push(sample);
+    }
+  });
+  const constant = (t, y) => t + (strike - y) / speed;
+  if (validation.length < 24) return constant;
+  const height = heightTravelTime(heightBins, first, last, band, strike);
+  const temporal = timeTravelDistance(timeBins, speed, last - first, step);
+  // Borner l'influence des faux bords. L'erreur reste exprimée en secondes
+  // pour comparer les deux profils et garder le meilleur sur les images réservées.
+  const error = (residual) => validation.reduce((sum, shift) =>
+    sum + Math.min(0.04, Math.abs(residual(shift))), 0) / validation.length;
+  const constantError = error(({ from, to, dt }) => (to - from) / speed - dt);
+  const heightError = height ? error(({ from, to, dt }) => height(from) - height(to) - dt) : Infinity;
+  const temporalError = temporal ? error(({ from, to, dt, t }) =>
+    temporal.time(temporal.distance(t - dt) + to - from) - t) : Infinity;
+  if (heightError < constantError * 0.85 && heightError <= temporalError) return (t, y) => t + height(y);
+  if (temporalError < constantError * 0.85) return (t, y) => temporal.time(temporal.distance(t) + strike - y);
+  return constant;
 }
 
 function colorHands(notes) {
@@ -363,7 +490,7 @@ export function rollNoteEvents(frames, roll, duration) {
     }
     return median(best);
   };
-  const project = (t, y) => t + (roll.strike - y) / speed;
+  const project = rollProjection(frames, roll, speed);
   for (const { t, bars } of frames) {
     for (const bar of bars) {
       if (!tracks.has(bar.midi)) tracks.set(bar.midi, []);
