@@ -128,20 +128,32 @@ export function readRollBars(frame, roll) {
     }
     return false;
   };
-  const close = (lane) => {
-    if (lane.bottom - lane.top + 1 >= minHeight) {
-      const head = lane.bottom < last && capped(lane, lane.bottom);
-      const tail = lane.top > first && capped(lane, lane.top);
+  const segment = (lane, top, bottom) => {
+    if (bottom - top + 1 >= minHeight) {
+      const head = bottom < last && capped(lane, bottom);
+      const tail = top > first && capped(lane, top);
       if (head || tail) {
-        const samples = [0.2, 0.4, 0.6, 0.8].map((share) => Math.round(lane.top + (lane.bottom - lane.top) * share));
+        const samples = [0.2, 0.4, 0.6, 0.8].map((share) => Math.round(top + (bottom - top) * share));
         const bright = samples.filter((y) => brightAcross(lane, y));
         // Sur les touches noires, une barre blanche pleine peut être grisée.
         // Examiner l’intérieur, en gardant les critères des contours et des extrémités.
         const color = bright.length >= 3 ? barColor(frame, lane.center, bright[1])
           : samples.filter((y) => grayFillAcross(lane, y)).length >= 3 ? 'neutral' : 'outline';
-        bars.push({ midi: lane.midi, top: lane.top, bottom: lane.bottom, head, tail, color });
+        return { midi: lane.midi, top, bottom, head, tail, color };
       }
     }
+  };
+  const close = (lane) => {
+    const bar = segment(lane, lane.top, lane.bottom);
+    if (lane.parts && typeof bar?.color !== 'number') {
+      // Ne pas créer de contour gris en raccordant des franges colorées voisines.
+      for (const { top, bottom } of [...lane.parts, { top: lane.partTop, bottom: lane.bottom }]) {
+        const part = segment(lane, top, bottom);
+        if (part) bars.push(part);
+      }
+    } else if (bar) bars.push(bar);
+    lane.parts = null;
+    lane.partTop = null;
     lane.top = null;
   };
   // [Claude] — 2026-12-07 — Les reflets animés d'une barre colorée (Just the Two of Us) coupent ses bords
@@ -162,8 +174,39 @@ export function readRollBars(frame, roll) {
     }
     return true;
   };
+  // Un glyphe sur le côté ou un reflet peut effacer les bords d'une blanche
+  // colorée. Pour un petit trou, deux colonnes intérieures de même teinte
+  // doivent le traverser. Pour un long trou, exiger un cœur violet/rose plus large.
+  const uninterruptedCore = (lane, from, to) => {
+    const gap = to - from + 1;
+    if (lane.black || gap > width * 12) return false;
+    const short = gap <= width;
+    if (!short && gap <= width * 4) return false;
+    const center = Math.round(lane.center);
+    const radius = Math.max(1, Math.round(width * 0.25));
+    let adjacent = 0;
+    for (let x = center - radius; x <= center + radius; x++) {
+      const hue = barColor(frame, x, from - 3);
+      let y = from;
+      if (hue === 4 || hue === 5) {
+        for (; y <= to + 1; y++) {
+          const shade = barColor(frame, x, y);
+          if (short ? hue !== shade : shade !== 4 && shade !== 5) break;
+        }
+      }
+      adjacent = y > to + 1 ? adjacent + 1 : 0;
+      if (adjacent >= (short ? 2 : 3)) return true;
+    }
+    return false;
+  };
   const hit = (lane, y) => {
-    if (lane.top !== null && y - lane.bottom > 2 && !colouredGap(lane, lane.bottom + 1, y - 1)) close(lane);
+    if (lane.top !== null && y - lane.bottom > 2 && !colouredGap(lane, lane.bottom + 1, y - 1)) {
+      if (uninterruptedCore(lane, lane.bottom + 1, y - 1)) {
+        lane.parts ??= [];
+        lane.parts.push({ top: lane.partTop ?? lane.top, bottom: lane.bottom });
+        lane.partTop = y;
+      } else close(lane);
+    }
     lane.top ??= y;
     lane.bottom = y;
   };
@@ -259,7 +302,56 @@ export function readRollBars(frame, roll) {
     }
   }
   for (const lane of prepared) if (lane.top !== null) close(lane);
-  return withLabels(frame, bars, prepared, { width, last });
+  const labelled = withLabels(frame, bars, prepared, { width, last });
+  return roll.overlays ? labelled : separatePinkBars(frame, labelled, blacks, { first, last, width });
+}
+
+// Résoudre le cas de deux petits corps roses au bord de la même blanche
+// violette : la luminance confond leurs bords, le rouge par rapport au bleu
+// délimite les deux corps de la noire même lorsque la blanche continue.
+function separatePinkBars(frame, bars, lanes, { first, last, width }) {
+  const remove = new Set();
+  const added = [];
+  for (const lane of lanes) {
+    const host = bars.find((bar) => Math.abs(bar.midi - lane.midi) === 1 && bar.color === 4 && bar.bottom - bar.top >= width * 5);
+    if (!host) continue;
+    const x = Math.round(lane.center);
+    const pink = (y) => [-1, 0, 1].some((dx) => {
+      const [r, g, b] = getPixel(frame, x + dx, y);
+      return r >= 110 && r - b >= 14 && r - g >= 30;
+    });
+    const printedLabel = (y) => [-2, -1, 0, 1, 2].some((dx) => Math.min(...getPixel(frame, x + dx, y)) >= 130);
+    const marks = [];
+    let top = -1;
+    let bottom = -1;
+    const close = () => {
+      if (bottom - top < width * 0.55 || bottom - top > width * 2.2) return;
+      let end = bottom;
+      const limit = Math.min(last, bottom + Math.round(width * 1.15));
+      for (let y = Math.max(top, bottom - 7); y <= limit; y++) {
+        if (printedLabel(y)) end = Math.max(end, y);
+        if (y - end >= 4) break;
+      }
+      marks.push({ midi: lane.midi, top, bottom: end, head: end < last - width * 0.75, tail: top > first, color: 5 });
+    };
+    for (let y = Math.max(first, Math.round(host.top - width * 3)); y <= Math.min(last, host.bottom); y++) {
+      if (!pink(y)) continue;
+      if (top < 0 || y - bottom > 3) {
+        if (top >= 0) close();
+        top = y;
+      }
+      bottom = y;
+    }
+    if (top >= 0) close();
+    if (marks.length !== 2 || marks[1].top - marks[0].bottom < width * 0.5) continue;
+    const [upper, lower] = marks;
+    // Garder les autres barres de la noire au-dessus et au-dessous du recouvrement.
+    for (const bar of bars) {
+      if (bar.midi === lane.midi && bar.bottom >= upper.top - width * 0.5 && bar.top <= lower.bottom + width * 0.5) remove.add(bar);
+    }
+    added.push(...marks);
+  }
+  return remove.size || added.length ? [...bars.filter((bar) => !remove.has(bar)), ...added] : bars;
 }
 
 /**
@@ -448,6 +540,18 @@ function timeTravelDistance(bins, speed, span, step, frames, roll) {
   });
   const fine = rates.map((rate, i) => alternating[i] && (alternating[i - 1] || alternating[i + 1])
     ? alternating[i] : rate);
+  // Un quart à cheval sur une rupture peut mêler les deux cadences au lag
+  // de quatre images. Si la cadence suivante domine déjà les pas courts et
+  // que les cellules encadrantes diffèrent, éviter le retour à la vitesse globale.
+  for (let j = 1; j < rates.length - 1; j++) {
+    if (rates[j] !== speed || rates[j - 1] === speed || rates[j + 1] === speed) continue;
+    if (Math.abs(rates[j - 1] - rates[j + 1]) < speed * 0.23) continue;
+    const start = Math.ceil(j * step / interval);
+    const count = Math.ceil((j + 1) * step / interval) - start;
+    const following = localRates.slice(start + 1, start + count + 1)
+      .filter((rate) => rate !== null && Math.abs(rate - rates[j + 1]) <= speed * 0.12);
+    if (following.length >= count * 0.7) fine[j] = median(following);
+  }
   return fine.every((rate) => rate === speed) ? null : travelDistance(fine, speed, step);
 }
 

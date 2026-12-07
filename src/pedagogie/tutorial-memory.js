@@ -83,7 +83,8 @@ export const IMAGE_READER_REVISION = 2;
 // 5 : [Claude] — 2026-12-07 — Barres colorées moirées : tenues entières (Just the Two of Us : 1 755 → 158 éclats).
 // 6 : [Codex] — 2026-12-07 — Attaques et fins projetées avec une vitesse variable selon la hauteur ou le passage.
 // 7 : [Codex] — 2026-12-07 — Cadences alternées, appuis près d'une fin commune et contours immobiles.
-export const ROLL_READING_REVISION = 7;
+// 8 : [Codex] — 2026-12-07 — Bords masqués, deux barres superposées et transitions de cadence.
+export const ROLL_READING_REVISION = 8;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION

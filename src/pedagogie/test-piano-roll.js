@@ -86,6 +86,44 @@ fillRect(labelled, 13, 142, 14, 12, [255, 255, 255]);
 fillRect(labelled, 13, 154, 14, 4, purple);
 assert.deepEqual(readRollBars(labelled, neighbours).map(({ midi, top, bottom, head }) => [midi, top, bottom, head]),
   [[65, 80, 157, true]], 'La lettre rejoint sa barre, qui finit à son vrai bout');
+
+const colouredLanes = { strike: 250, width: 14, lanes: [
+  { midi: 62, left: 13, right: 27, center: 20 },
+  { midi: 63, left: 23, right: 31, center: 27, black: true },
+] };
+const violet = [90, 40, 220];
+const pink = [215, 45, 145];
+// Le glyphe de la noire coupe le contour de la blanche, mais sa partie gauche est continue.
+const sideCut = createBlankFrame(90, 270, [14, 14, 14]);
+fillRect(sideCut, 13, 100, 14, 80, violet);
+fillRect(sideCut, 13, 140, 14, 8, [14, 14, 14]);
+fillRect(sideCut, 17, 140, 3, 8, violet);
+assert.deepEqual(readRollBars(sideCut, colouredLanes).map(({ midi, top, bottom }) => [midi, top, bottom]),
+  [[62, 100, 179]], 'Un bord masqué sur un côté ne donne pas une seconde attaque');
+const colouredFringe = createBlankFrame(90, 270, [14, 14, 14]);
+fillRect(colouredFringe, 13, 100, 14, 8, violet);
+fillRect(colouredFringe, 13, 115, 14, 8, violet);
+fillRect(colouredFringe, 17, 108, 3, 7, [48, 22, 100]);
+assert.deepEqual(readRollBars(colouredFringe, colouredLanes), [], 'Deux franges ne deviennent pas un contour gris');
+
+// Sous les reflets, le cœur change du violet au rose sans interruption jusqu'au clavier.
+const oblongCut = createBlankFrame(90, 270, [14, 14, 14]);
+fillRect(oblongCut, 13, 95, 14, 137, violet);
+fillRect(oblongCut, 13, 130, 14, 70, [14, 14, 14]);
+fillRect(oblongCut, 18, 130, 5, 70, violet);
+fillRect(oblongCut, 18, 162, 5, 10, pink);
+assert.deepEqual(readRollBars(oblongCut, colouredLanes).map(({ midi, top, bottom, head }) => [midi, top, bottom, head]),
+  [[62, 95, 231, false]], 'La longue tenue qui atteint le clavier reste sans tête intermédiaire');
+
+const colouredOverlap = createBlankFrame(90, 270, [14, 14, 14]);
+fillRect(colouredOverlap, 13, 100, 14, 105, violet);
+for (const y of [114, 155]) {
+  fillRect(colouredOverlap, 26, y, 3, 13, pink);
+  fillRect(colouredOverlap, 26, y + 13, 3, 4, [230, 230, 230]);
+}
+assert.deepEqual(readRollBars(colouredOverlap, colouredLanes).map(({ midi, top, bottom }) => [midi, top, bottom]),
+  [[62, 100, 204], [63, 114, 130], [63, 155, 171]], 'Deux noires roses se distinguent au bord de la blanche violette');
+
 // Tenue plus longue que l'écran ; deux fausses fins près du haut (reflets) ne la raccourcissent pas.
 const heldRoll = { strike: 210, width: 14, lanes: [{ midi: 65, left: 13, right: 27, center: 20 }] };
 const held = Array.from({ length: 120 }, (_, i) => {
@@ -213,6 +251,21 @@ const alternatingScroll = rollNoteEvents(alternatingFrames, scrollingRoll, 6.35)
 for (const expected of alternatingNotes) {
   const got = alternatingScroll.notes.find(({ midi }) => midi === expected.midi);
   assert.ok(got && Math.abs(got.start - expected.start) < 0.03, `Attaque après alternance du déplacement : MIDI ${expected.midi}`);
+}
+
+// Une cellule mêle les votes sur deux cadences lentes. Les déplacements courts attestent la suivante.
+const transitionNotes = Array.from({ length: 48 }, (_, i) => ({
+  midi: 35 + i, start: 1 + i * 0.11, end: 1.42 + i * 0.11,
+}));
+const changeAt = 2.5;
+const transitionPosition = (t) => t * 300
+  - Math.max(0, Math.min(t - 1.5, changeAt - 1.5)) * 60 - Math.max(0, Math.min(t - changeAt, 4 - changeAt)) * 170;
+const transitionFrames = scrollingFrames((t, time) => transitionPosition(time) - transitionPosition(t), transitionNotes, 205);
+const transitionScroll = rollNoteEvents(transitionFrames, scrollingRoll, 6.8);
+for (const expected of transitionNotes.filter(({ midi }) => midi === 49 || midi === 50)) {
+  const got = transitionScroll.notes.filter(({ midi }) => midi === expected.midi);
+  assert.ok(got.length === 1 && Math.abs(got[0].start - expected.start) < 0.015,
+    `Attaque après rupture de cadence : MIDI ${expected.midi}`);
 }
 
 const steadyDistance = (t, time) => (time - t) * 280;
