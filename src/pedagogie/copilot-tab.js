@@ -191,8 +191,8 @@ function getTutorialContext() {
     path: currentTutorialPath,
     name: currentTutorialPath.split('/').pop(),
     notesUnavailable: availableTutorialPath === currentTutorialPath
-      ? 'le tutoriel n\'a pas encore été analysé dans Pédagogie IA (son analyse démarre quand on l\'importe ou qu\'on l\'ouvre)'
-      : 'ce tutoriel n\'est pas ouvert en ce moment dans Pédagogie IA (il faut le rouvrir pour retrouver sa grille et ses notes)',
+      ? 'la vidéo n\'a pas encore été analysée dans Pédagogie IA (son analyse démarre quand on l\'importe ou qu\'on l\'ouvre)'
+      : 'cette vidéo n\'est pas ouverte en ce moment dans Pédagogie IA (il faut la rouvrir pour retrouver sa grille et ses notes)',
   };
 }
 
@@ -439,7 +439,7 @@ function buildApplyChooser() {
   const box = el('div', { className: 'copilot-chooser is-apply', role: 'group', 'aria-label': 'Appliquer ce passage à une progression' }, [
     el('span', { className: 'copilot-chooser-title', text: 'Reprendre de ce passage' }), kinds,
     el('span', { className: 'copilot-chooser-title', text: 'Sur la progression' }), progs, custom,
-    el('span', { className: 'copilot-chooser-title', text: `En (tonalité du tuto : ${keyLabel(tutorialKeyId())})` }), keys,
+    el('span', { className: 'copilot-chooser-title', text: `En (tonalité de la vidéo : ${keyLabel(tutorialKeyId())})` }), keys,
     send, chooserCancel(),
   ]);
   pick(kinds, 'kind', choice.kind);
@@ -849,7 +849,7 @@ function renderExampleCard(msg) {
     pedalToggle = el('button', {
       type: 'button', className: 'copilot-card-toggle copilot-card-pedal-btn', 'data-action': 'pedal', text: 'Pédale',
       'aria-pressed': String(example.pedalChoice !== 'none'),
-      title: 'Pédale du rejeu (retenue pour ce tuto). Cliquer pour l\'allumer ou l\'éteindre.',
+      title: 'Pédale du rejeu (retenue pour cette vidéo). Cliquer pour l\'allumer ou l\'éteindre.',
       onClick: () => example.togglePedalReplay(),
     });
   }
@@ -2122,9 +2122,9 @@ function updateHeaderForMode() {
     const context = getTutorialContext();
     let intro;
     if (!context?.chords) {
-      intro = 'Ce tutoriel n\'est pas encore analysé : ouvrez-le dans Pédagogie IA, son analyse démarre. Le Copilot connaîtra alors sa grille, la parole du pianiste et les notes jouées.';
+      intro = 'Cette vidéo n\'est pas encore analysée : ouvrez-la dans Pédagogie IA, son analyse démarre. Le Copilot connaîtra alors sa grille, la parole du pianiste et les notes jouées.';
     } else if (context.noteEvents?.length) {
-      intro = `Le Copilot connaît ce tutoriel : grille, parole du pianiste${context.summary ? ', résumé du cours' : ''} et notes jouées (${context.sourceLabel}). Demandez-lui de rejouer un lick ou un voicing de la vidéo, ou de l'appliquer dans une autre tonalité.`;
+      intro = `Le Copilot connaît cette vidéo : grille, parole du pianiste${context.summary ? ', résumé du cours' : ''} et notes jouées (${context.sourceLabel}). Demandez-lui de rejouer un lick ou un voicing de la vidéo, ou de l'appliquer dans une autre tonalité.`;
     } else {
       intro = `Le Copilot connaît la grille et la parole du pianiste ; les notes exactes ne sont pas disponibles (${context.notesUnavailable}).`;
     }
@@ -2246,17 +2246,17 @@ function renderContextOffer() {
   }
   const name = labelForConversationPath(source.key);
   bar.replaceChildren(
-    el('span', { className: 'copilot-context-offer-text', text: `Tutoriel ouvert : ${name}. Cette conversation continue.` }),
+    el('span', { className: 'copilot-context-offer-text', text: `Vidéo ouverte : ${name}. Cette conversation continue.` }),
     el('button', {
       type: 'button',
       className: 'copilot-context-offer-btn',
-      text: 'Parler de ce tutoriel',
+      text: 'Parler de cette vidéo',
       onClick: () => switchToTutorialMode(source.key),
     }),
     el('button', {
       type: 'button',
       className: 'copilot-context-offer-close',
-      'aria-label': 'Ne pas proposer ce tutoriel',
+      'aria-label': 'Ne pas proposer cette vidéo',
       title: 'Fermer',
       text: '×',
       onClick: () => { offeredSource = null; renderContextOffer(); },

@@ -2,7 +2,7 @@ export const MAX_TUTORIAL_SECONDS = 2 * 60 * 60;
 export const LONG_TUTORIAL_SECONDS = 10 * 60;
 export const TUTORIAL_CHUNK_SECONDS = 5 * 60;
 export const TUTORIAL_OVERLAP_SECONDS = 3;
-export const TUTORIAL_LIMIT_MESSAGE = 'Pédagogie IA analyse les tutoriels de 2 heures au plus.';
+export const TUTORIAL_LIMIT_MESSAGE = 'Pédagogie IA analyse les vidéos de 2 heures au plus.';
 // Secondes de calcul par minute sur le banc FFmpeg/Electron (i5-10310U).
 const CUT_SECONDS = 7.53;
 const IMAGE_SECONDS = 2.85;

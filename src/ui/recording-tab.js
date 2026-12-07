@@ -172,6 +172,7 @@ function registerSessionPlayback() {
     getVolume: playbackAudio.getVolume, setVolume: playbackAudio.setVolume,
     seek: (time) => { player.seek(time); updateTransportUI(); },
     goTo: () => goToPlayback('practice', 'midi-sessions'),
+    origin: { tab: 'practice', subtab: 'midi-sessions' },
   });
 }
 
@@ -1455,7 +1456,7 @@ function startTransportLoop() {
       // rend la main (pause manuelle comprise).
       const duration = player?.getDuration() || 0;
       if (transportLoopEnabled && player?.state === 'stopped' && duration > 0 && player.getCurrentTime() >= duration
-          && (nowPlaying.isSimultaneous() || !nowPlaying.list().some((entry) => entry.playing))) {
+          && !nowPlaying.list().some((entry) => entry.playing)) {
         player.seek(0);
         player.play();
         updateTransportUI();

@@ -654,7 +654,7 @@ export function passageExample(notes, {
   })), {
     kind: 'tutorial',
     minimumDurationMs: preserveTiming ? 1 : undefined,
-    title: title || `Passage du tutoriel ${clock(from)}–${clock(to)}`,
+    title: title || `Passage de la vidéo ${clock(from)}–${clock(to)}`,
     subtitle: `${out.length} notes jouées par le pianiste${hand ? ` (${handOf(hand) === 'lh' ? 'main gauche' : 'main droite'})` : ''}`
       + `${shift ? ` · transposées de ${shift > 0 ? '+' : ''}${shift} demi-ton${Math.abs(shift) > 1 ? 's' : ''}` : ''}`
       + `${pedalEvents.length ? (fromSound.length ? ' · avec sa pédale' : ' · pédale à chaque accord') : ''}`

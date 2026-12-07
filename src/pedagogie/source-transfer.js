@@ -56,7 +56,7 @@ export function sourceTransferRequest(message, context = {}, options = {}) {
     }
     label = 'passage vidéo';
   } else {
-    if (teacher) return refused('Ouvre le tutoriel ou la cover et sélectionne le passage à reprendre. Je ne remplace pas ce passage par ton propre jeu.');
+    if (teacher) return refused('Ouvre la vidéo ou la cover et sélectionne le passage à reprendre. Je ne remplace pas ce passage par ton propre jeu.');
     const wantsSession = options.resume?.playingSource === 'session' || /\bsession\b/i.test(message);
     const data = wantsSession ? context.playing?.session : context.playing?.passage || context.playing?.session;
     // [Claude] — 2026-12-04 — Sans tuto ouvert ni jeu joint, une question qui ne nomme pas SON jeu (« quels accords pour

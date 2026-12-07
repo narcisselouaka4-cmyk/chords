@@ -34,7 +34,7 @@ import { pickPreferredInput } from './midi-ports.js';
 import { createChordHistory } from './chord-history.js';
 import { initCopilotTab } from './pedagogie/copilot-tab.js';
 import { nowPlaying, goToPlayback } from './audio/now-playing.js';
-import { mountNowPlayingDock } from './ui/components/now-playing-dock.js';
+import { mountNowPlayingFloat } from './ui/components/now-playing-dock.js';
 import { writtenGestureLabel } from './written-gesture-label.js';
 import { replayIsLinked } from './ui/components/tutorial-replay-link.js';
 import { createPlayingHighlights } from './ui/playing-highlights.js';
@@ -2956,6 +2956,9 @@ function initPracticeExercise() {
       play: () => demoPlayer.resume(), pause: () => demoPlayer.pause(), stop: () => demoPlayer.stop(),
       seek: (seconds) => { demoPlayer.seek(seconds / perBeat); sendExampleProgress(); updateExerciseTransports(); },
       goTo: () => goToPlayback('practice', context.view),
+      origin: { tab: ['copilot', 'pedagogie'].includes(context.view) ? 'copilot' : 'practice', subtab: context.view },
+      video: () => context.source === 'pedagogie-replay' && replayIsLinked(context.id)
+        ? document.getElementById('pedagogie-video-player') : null,
     });
     demoPlayer.play(score, options);
   }
@@ -3528,7 +3531,7 @@ function initPracticeExercise() {
   // Copilote joue et que je bascule sur Temps réel, il s'arrête ; on a envie que ça continue, et
   // que ça ne s'arrête que quand c'est moi qui l'ai décidé », comme une relecture de Sessions
   // MIDI). Le clavier, l'accord et l'animation du Temps réel suivent déjà la démo (feedDemoEvent).
-  mountNowPlayingDock(document.getElementById('now-playing-dock'), nowPlaying);
+  mountNowPlayingFloat(document.getElementById('now-playing-float'), nowPlaying);
   if (els.exerciseLibrary && typeof MutationObserver !== 'undefined') {
     new MutationObserver(() => {
       if (!els.exerciseLibrary.hidden) return;
@@ -4561,9 +4564,6 @@ function initTabNavigation() {
   const practiceTab = document.getElementById('practice-tab');
   const analysisTab = document.getElementById('analysis-tab');
   const studioTab = document.getElementById('studio-tab');
-  const playbackDock = document.getElementById('now-playing-dock');
-  const practicePlaybackRow = practiceTab?.querySelector('.practice-subnav-actions');
-  const globalPlaybackRow = document.getElementById('global-playback-row');
 
   function switchToTab(tab) {
     // Copilote IA vit dans le même cadre qu'Entraînement : même visibilité, autres vues.
@@ -4593,11 +4593,6 @@ function initTabNavigation() {
     else if (tab === 'practice' && wasCopilot) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: lastPracticeView } }));
     else if (tab === 'practice') document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: document.querySelector('#practice-tab')?.dataset.trainingView || 'realtime' } }));
     else document.documentElement.dataset.appTab = tab;
-
-    const playbackRow = tab === 'practice' ? practicePlaybackRow : globalPlaybackRow;
-    if (playbackDock && playbackRow && playbackDock.parentElement !== playbackRow) {
-      playbackRow.appendChild(playbackDock);
-    }
 
     // Le chapitre Studio n'a de sens qu'une fois le Studio à l'écran : ses
     // étapes visent des éléments qui n'existent nulle part ailleurs.

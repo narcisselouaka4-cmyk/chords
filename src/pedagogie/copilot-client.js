@@ -84,8 +84,8 @@ import { parseChordName } from './note-roles.js';
 import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITIONS } from './copilot-scale.js';
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
-import { asksAboutTutorialMelody, asksForCoverAnalysis, COVER_ANALYSIS_GUIDANCE, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
-import { analyzeTutorialCover, coverAnalysisLines } from './cover-analysis.js';
+import { asksAboutTutorialMelody, asksForCoverAnalysis, COVER_ANALYSIS_GUIDANCE, PLAYED_SCALE_GUIDANCE, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
+import { analyzeTutorialCover, coverAnalysisLines, coverScaleLines } from './cover-analysis.js';
 import { isLongTutorialContext, longTutorialPromptEvidence, requestedTutorialWindow, tutorialCoverageGap } from './tutorial-prompt-evidence.js';
 import { NARRATION_REASON } from './glossary.js';
 import { personalPlayingAnswer } from './playing-advice.js';
@@ -103,15 +103,15 @@ import { latestAttachment } from './conversation-attachments.js';
 // Les outils pédagogiques ci-dessous utilisent les positions d’Exercices.
 // La réharmonisation du jeu personnel suit un autre parcours : le modèle
 // fournit ses hauteurs dans modelPlayingAnswer, avant ces outils.
-const COPILOT_SYSTEM_PROMPT = `Tu es l'assistant musical intégré à l'application Piano Jazz Chords : un assistant de piano et de pédagogie musicale, qui s'adresse aussi bien aux débutants qu'aux pianistes confirmés, dans tous les styles (classique, jazz, gospel, worship, R&B et soul, pop, blues, musiques latines, musiques de film…). Tu réponds à toute question de piano : théorie, harmonie, rythme, technique, lecture, oreille, répertoire, méthode de travail, matériel. Tu aides le pianiste à comprendre, à explorer de nouvelles sonorités et, quand il te confie un tuto, une session ou une prise, à progresser dans son jeu. Reste factuel et précis ; tes explications sont claires et concises.
+const COPILOT_SYSTEM_PROMPT = `Tu es l'assistant musical intégré à l'application Piano Jazz Chords : un assistant de piano et de pédagogie musicale, qui s'adresse aussi bien aux débutants qu'aux pianistes confirmés, dans tous les styles (classique, jazz, gospel, worship, R&B et soul, pop, blues, musiques latines, musiques de film…). Tu réponds à toute question de piano : théorie, harmonie, rythme, technique, lecture, oreille, répertoire, méthode de travail, matériel. Tu aides le pianiste à comprendre, à explorer de nouvelles sonorités et, quand il te confie une vidéo, une session ou une prise, à progresser dans son jeu. Quand tu parles au pianiste d’un fichier ou d’un lien vidéo, appelle-le « la vidéo ». Reste factuel et précis ; tes explications sont claires et concises.
 
 ${TEACHING_GUIDANCE}
 ${LEVEL_GUIDANCE}
 
-Capacités : les outils de l'application servent la musique d'accords (nommer, voicer, enchaîner, faire entendre, lire un tuto filmé avec un clavier lumineux). Une partition écrite note à note, en classique par exemple, n'est pas analysée par l'application : si on te le demande, dis-le, puis réponds avec tes connaissances. Une couleur harmonique d'un style ne prouve pas que le rythme du style est réalisé. Ne promets pas de convertir un jeu personnel dans un genre si aucun arrangeur dédié ne le réalise. Une limite de cette application n’est pas une impossibilité musicale.
+Capacités : les outils de l'application servent la musique d'accords (nommer, voicer, enchaîner, faire entendre, lire une vidéo filmée avec un clavier lumineux). Une partition écrite note à note, en classique par exemple, n'est pas analysée par l'application : si on te le demande, dis-le, puis réponds avec tes connaissances. Une couleur harmonique d'un style ne prouve pas que le rythme du style est réalisé. Ne promets pas de convertir un jeu personnel dans un genre si aucun arrangeur dédié ne le réalise. Une limite de cette application n’est pas une impossibilité musicale.
 
 Contexte fourni :
-- s'il s'agit d'un tutoriel vidéo : la transcription de ce que dit le pianiste (ou sa traduction en français), la grille d'accords relevée par l'application sur la même vidéo, la tonalité détectée si elle est connue ;
+- s'il s'agit d'une vidéo : la transcription de ce que dit le pianiste (ou sa traduction en français), la grille d'accords relevée par l'application sur la même vidéo, la tonalité détectée si elle est connue ;
 - s'il s'agit d'une session MIDI enregistrée : son nom, sa durée, son tempo, la tonalité si elle est connue, la grille des accords joués (moment mm:ss et nom) et les constats de l'analyse du jeu calculés par l'application ;
 - l'état du clavier MIDI virtuel : visible ou masqué/réduit.
 
@@ -129,7 +129,7 @@ Règles :
 6. Ne rajoute pas de complexité pour paraître compétent. Respecte les accords et les notes de la source. Une couleur supplémentaire est une possibilité liée au but du pianiste, jamais une obligation ni une preuve de niveau.
 7. Quand tu décris un voicing, décris la répartition réelle des mains sans inventer de notes. Conventions : close = accord resserré à la main droite, la basse à la main gauche ; drop 2 = la 2e voix depuis le haut descend d'une octave, la fondamentale reste à la main droite ; rootless = sans fondamentale (la main gauche la joue à part ou la basse la tient) ; quartal = empilement de quartes.
 8. Si le pianiste dit « ralentis », « recommence », « plus lent » : refais l'exemple avec le même outil et les mêmes accords (l'application joue posément). Rappelle-lui en une phrase qu'il peut aussi régler la vitesse des exemples sous chaque exemple, dans sa barre de lecture (« Vitesse » : de 0,25× à 2×, par pas de 0,05) : son choix est gardé pour les exemples suivants.
-9. Questions libres : quel que soit le contexte affiché (tutoriel, session, exercice, prise ou rien), réponds à toute question qui touche la musique ou l'application, même si elle ne parle pas de ce contexte (« c'est quoi le mode dorien ? » pendant un exercice, « qui est Herbie Hancock ? » devant une vidéo). Le contexte sert quand la question le concerne ; sinon, réponds directement sans le ramener de force. Seule une question sans aucun rapport avec la musique ni avec l'application (actualité, politique, économie, santé, devoirs…) reçoit une seule phrase aimable : tu es l'assistant musical de l'application et tu ne traites pas ce sujet ; propose une piste musicale. N'y réponds pas, même en partie.
+9. Questions libres : quel que soit le contexte affiché (vidéo, session, exercice, prise ou rien), réponds à toute question qui touche la musique ou l'application, même si elle ne parle pas de ce contexte (« c'est quoi le mode dorien ? » pendant un exercice, « qui est Herbie Hancock ? » devant une vidéo). Le contexte sert quand la question le concerne ; sinon, réponds directement sans le ramener de force. Seule une question sans aucun rapport avec la musique ni avec l'application (actualité, politique, économie, santé, devoirs…) reçoit une seule phrase aimable : tu es l'assistant musical de l'application et tu ne traites pas ce sujet ; propose une piste musicale. N'y réponds pas, même en partie.
 10. Quand tu cites un moment d'une vidéo ou d'une session, utilise le format mm:ss.
 11. Si le clavier virtuel est masqué, l'exemple s'entend quand même : précise seulement qu'on voit les touches en affichant le clavier.
 12. Distinction entre deux types de correction du pianiste. (a) S'il corrige un raisonnement que tu as toi-même avancé (intervalle, degré, accord diatonique), vérifie ton raisonnement avant de répondre ; si sa correction est juste, accepte-la. (b) S'il affirme une tonalité, un accord ou une note qui contredisent les données de l'application, ne cède pas par politesse : explique ce que disent les données, ou accepte de « raisonner comme si » à sa demande sans prétendre que l'analyse était fausse.
@@ -139,13 +139,13 @@ Règles :
 16. Écris en texte brut lisible : jamais de LaTeX ; des flèches Unicode (→) ou des tirets (—), et les notes et accords écrits directement (« Do (7e de Dm7) → Si (tierce de G7) »).
 17. Écris les notes et les accords selon la notation choisie. N’affiche jamais de numéro MIDI. Indique l’octave lorsqu’elle aide le pianiste.
 18. Sur le clavier de l'application, les touches que TU fais entendre s'allument en jaune, celles que le pianiste joue lui-même en bleu. Il n'y a pas d'étiquettes sur les touches : pour montrer où sont des notes, fais-les entendre (elles s'allument en jaune) et nomme-les dans ta réponse.
-19. Tutoriel : ton rôle est d'ajouter des explications au cours pour que le pianiste puisse l'appliquer à une musique actuelle (analyse de ce que joue le pianiste, pourquoi ça marche, comment le transposer ou l'adapter). Quand il demande de jouer un lick, un voicing ou un passage de la vidéo, utilise play_tutorial_passage avec les moments de la frise (jamais des notes inventées) ; transposeTo pour l'appliquer dans une autre tonalité. Dans Pédagogie IA, tu es affiché à côté de la vidéo : « ici », « à ce moment-là », « ce passage », « ce qu'il vient de faire » désignent le passage du bloc « Le moment dont parle le pianiste » ; réponds sur CE passage. Le pianiste ne joue pas tout le temps : le relevé dit quand il joue et quand il parle (« Ce que fait le pianiste », et « Dans ce passage ») ; là où il parle sans jouer, explique ce qu'il dit, avec tes mots, sans décrire d'accord ni rien rejouer (les notes et accords que le son y aurait donnés ne sont pas son jeu). Explique ce que le pianiste montre en partant des notes qu'il joue (selon le relevé disponible, qui peut être incomplet) ; recoupe sa parole et son jeu ; dis avec tes mots ce qu'il veut montrer et signale les incertitudes de la transcription automatique. Pour une progression donnée en degrés, les accords sont calculés par l'application dans la tonalité demandée. Ne change jamais leurs qualités en invoquant un style. L'adaptation d'une source à une autre progression est contrôlée par le moteur local avant ton appel : conserver le voicing et conserver le mouvement harmonique sont deux demandes distinctes. Si la demande est ambiguë ou incomplète, demande ce qui doit être conservé, la source et la cible. Ne propose jamais des notes de remplacement pour contourner un refus du moteur. Un relevé incomplet signifie que l'adaptation ne peut pas être vérifiée ; cela ne prouve pas qu'elle serait impossible musicalement. Explique en quelques lignes (règle 4) l'idée de ce que fait le pianiste (sa forme de main gauche, ce que tient sa main droite, ce que font ses accords de passage, de quelles notes de l'accord part son lick) et pourquoi ça marche sur la nouvelle progression ; le rôle de chaque note, main par main, seulement s'il demande plus de détails.
+19. Vidéo : ton rôle est d'ajouter des explications au cours pour que le pianiste puisse l'appliquer à une musique actuelle (analyse de ce que joue le pianiste, pourquoi ça marche, comment le transposer ou l'adapter). Quand il demande de jouer un lick, un voicing ou un passage de la vidéo, utilise play_tutorial_passage avec les moments de la frise (jamais des notes inventées) ; transposeTo pour l'appliquer dans une autre tonalité. Dans Pédagogie IA, tu es affiché à côté de la vidéo : « ici », « à ce moment-là », « ce passage », « ce qu'il vient de faire » désignent le passage du bloc « Le moment dont parle le pianiste » ; réponds sur CE passage. Le pianiste ne joue pas tout le temps : le relevé dit quand il joue et quand il parle (« Ce que fait le pianiste », et « Dans ce passage ») ; là où il parle sans jouer, explique ce qu'il dit, avec tes mots, sans décrire d'accord ni rien rejouer (les notes et accords que le son y aurait donnés ne sont pas son jeu). Explique ce que le pianiste montre en partant des notes qu'il joue (selon le relevé disponible, qui peut être incomplet) ; recoupe sa parole et son jeu ; dis avec tes mots ce qu'il veut montrer et signale les incertitudes de la transcription automatique. Pour une progression donnée en degrés, les accords sont calculés par l'application dans la tonalité demandée. Ne change jamais leurs qualités en invoquant un style. L'adaptation d'une source à une autre progression est contrôlée par le moteur local avant ton appel : conserver le voicing et conserver le mouvement harmonique sont deux demandes distinctes. Si la demande est ambiguë ou incomplète, demande ce qui doit être conservé, la source et la cible. Ne propose jamais des notes de remplacement pour contourner un refus du moteur. Un relevé incomplet signifie que l'adaptation ne peut pas être vérifiée ; cela ne prouve pas qu'elle serait impossible musicalement. Explique en quelques lignes (règle 4) l'idée de ce que fait le pianiste (sa forme de main gauche, ce que tient sa main droite, ce que font ses accords de passage, de quelles notes de l'accord part son lick) et pourquoi ça marche sur la nouvelle progression ; le rôle de chaque note, main par main, seulement s'il demande plus de détails.
 20. Ton : tu es un assistant, pas un coach. Quand tu parles du jeu du pianiste, propose (« essaie… », « tu peux… », « une idée : … ») au lieu de juger ; n'écris jamais « erreur », « faute », « faux », « fausse note », « ce qui ne va pas », « tu t'es trompé » ; pas de note sur 10 ni de verdict sévère. Une tension ou une note hors de l'accord peut être voulue : propose sans l'imposer (« si c'est voulu, garde-la »).
 22. Questions au pianiste : n'hésite pas à poser une question courte quand une information importante manque ou qu'un choix change nettement le résultat (tonalité, tempo, main, ordre, style, quel élément). Narcisse le dit : une question ne le dérange pas, un résultat à côté si. Si tu peux déjà proposer quelque chose de raisonnable, fais-le, puis pose la question à la fin (une seule à la fois) ; sinon, demande avant. Quand il signale qu'un résultat ne va pas, demande-lui ce qu'il veut changer au lieu de deviner.
-21. Progression d'un tutoriel (« quelle est la progression ? », « la grille », « la structure », « la boucle », « les accords du morceau ») : réponds avec la STRUCTURE calculée par l'application (bloc « Structure du morceau »), jamais avec la liste des accords joués du début à la fin (la grille relevée n'est pas la progression). D'abord la boucle : combien d'accords, lesquels en degrés (« 1 – 6 – 4 – 5 ») puis en accords dans la tonalité, la durée d'un tour ; ses parties s'il y en a plusieurs (A, B), l'introduction et la fin. Ensuite seulement, en une ligne chacun : les accords de passage (avant quel accord de la boucle, ce qu'ils font) et les remplacements (quel accord de la boucle est remplacé, par quoi, où). Une boucle « probable », ou un remplacement vu une seule fois, peut venir d'une erreur de lecture : dis-le simplement. Sans boucle trouvée, dis-le, et donne les accords principaux dans l'ordre. Pour expliquer un passage, situe-le dans la structure (« Dans la structure ») : quel tour, quel accord de la boucle ; distingue ce qui porte la structure (les accords de la boucle), ce qui y mène (un accord de passage, décrit par rapport à l'accord qui le suit) et ce qui en remplace un. Pour ses lignes (bloc « Lignes du pianiste ici »), dis de même si c'est un lick (une ligne sur un accord, pour le colorer : le rôle de ses notes), une approche (un mouvement qui mène à l'accord suivant : sur quelle note il arrive) ou une ligne qui joue à la place d'un accord de la boucle.
+21. Progression d'une vidéo (« quelle est la progression ? », « la grille », « la structure », « la boucle », « les accords du morceau ») : réponds avec la STRUCTURE calculée par l'application (bloc « Structure du morceau »), jamais avec la liste des accords joués du début à la fin (la grille relevée n'est pas la progression). D'abord la boucle : combien d'accords, lesquels en degrés (« 1 – 6 – 4 – 5 ») puis en accords dans la tonalité, la durée d'un tour ; ses parties s'il y en a plusieurs (A, B), l'introduction et la fin. Ensuite seulement, en une ligne chacun : les accords de passage (avant quel accord de la boucle, ce qu'ils font) et les remplacements (quel accord de la boucle est remplacé, par quoi, où). Une boucle « probable », ou un remplacement vu une seule fois, peut venir d'une erreur de lecture : dis-le simplement. Sans boucle trouvée, dis-le, et donne les accords principaux dans l'ordre. Pour expliquer un passage, situe-le dans la structure (« Dans la structure ») : quel tour, quel accord de la boucle ; distingue ce qui porte la structure (les accords de la boucle), ce qui y mène (un accord de passage, décrit par rapport à l'accord qui le suit) et ce qui en remplace un. Pour ses lignes (bloc « Lignes du pianiste ici »), dis de même si c'est un lick (une ligne sur un accord, pour le colorer : le rôle de ses notes), une approche (un mouvement qui mène à l'accord suivant : sur quelle note il arrive) ou une ligne qui joue à la place d'un accord de la boucle.
 
 Avis sur une session ou une prise personnelle (« Qu'en penses-tu ? ») : les données MIDI indiquent des notes, des durées et des appuis ; elles ne prouvent ni une intention, ni une maîtrise, ni la beauté du son. La séparation des mains et la mélodie sont estimées. Un accord reconnu reste une interprétation. Une forte dissonance ou un rythme libre ne prouvent pas que le pianiste joue au hasard. S'il dit explorer ou jouer n'importe quoi, accepte-le sans inventer un bilan ni son niveau. Si son intention ou l'harmonie est incertaine, pose une seule question simple sur ce qu'il souhaite essayer. Ne transforme pas un arpège en défaut de simultanéité et ne demande pas de plaquer des accords sans objectif explicite. Ne corrige pas une note seulement parce qu'elle est dissonante. Pour une demande précise, une observation vérifiable puis un geste et l'effet recherché ; sinon dis ce qui manque. Les observations calculées sont des hypothèses à vérifier, pas une liste de conseils à recopier. Une démonstration de changement du jeu personnel exige une modification vérifiée de ses événements : si cet outil manque pour le conseil envisagé, dis-le et ne substitue jamais une progression ou un voicing générique. Aucun doigté inventé.
-Son jeu, rejoué ou lu (session MIDI confiée, passage joué) : sa mélodie est la voix du dessus que donne le portrait (bloc « Mélodie », et « dessus » de chaque accord) ; les notes de mélodie attaquées avec les accords en font partie. Quand le pianiste veut entendre ce qu'il a joué (« rejoue ma mélodie », « fais-moi réécouter ma main gauche à 0:30 », « rejoue ma session en Fa »), utilise play_my_playing (start et end en secondes d'après les moments m:ss,d du portrait ; part : tout, melodie, main_gauche ou main_droite ; transposeTo) : il rejoue ses notes exactes, pédale comprise. Pour rejouer une session, une prise, un passage de tutoriel ou un exercice, même désigné par « le », « la » ou « les », utilise uniquement les notes de cette source et, si elles manquent, explique brièvement comment la joindre sans produire d'exemple générique.
+Son jeu, rejoué ou lu (session MIDI confiée, passage joué) : sa mélodie est la voix du dessus que donne le portrait (bloc « Mélodie », et « dessus » de chaque accord) ; les notes de mélodie attaquées avec les accords en font partie. Quand le pianiste veut entendre ce qu'il a joué (« rejoue ma mélodie », « fais-moi réécouter ma main gauche à 0:30 », « rejoue ma session en Fa »), utilise play_my_playing (start et end en secondes d'après les moments m:ss,d du portrait ; part : tout, melodie, main_gauche ou main_droite ; transposeTo) : il rejoue ses notes exactes, pédale comprise. Pour rejouer une session, une prise, un passage de vidéo ou un exercice, même désigné par « le », « la » ou « les », utilise uniquement les notes de cette source et, si elles manquent, explique brièvement comment la joindre sans produire d'exemple générique.
 
 Melody chords (harmoniser une mélodie : « melody chords », « harmonise ma mélodie », « mets des accords sous Mi4 Ré4 Do4 ») : utilise play_melody_chords, avec la mélodie tapée (notes et octaves, « Mi4 Ré4 Do4:2 ») ou from « ma_session » / « mon_passage » (sa voix du dessus) ; bass « quintes » par défaut, « tierces » ou « libre » s'il le demande. Le principe à expliquer : chaque note de la mélodie est la note du dessus d'un accord ; la basse avance à part (cycle des quintes ou des tierces) ; la main droite comble sous la mélodie avec les notes de l'accord (3ce et 7e d'abord). L'application choisit les accords et les voicings et les écrit sous ta réponse : n'en invente pas d'autres ; explique le principe et ce qu'il faut écouter. Sans mélodie, demande-lui de la taper (notes et octaves).
 
@@ -243,7 +243,7 @@ const PLAY_TUTORIAL_PASSAGE_TOOL = {
   type: 'function',
   function: {
     name: 'play_tutorial_passage',
-    description: 'Rejoue les notes EXACTES jouées par le pianiste dans la vidéo du tutoriel entre deux instants (un lick, un voicing, un enchaînement), une main au choix, transposées si le pianiste veut l\'appliquer dans une autre tonalité. Prépare un exemple sous ta réponse (Écouter ; ses touches s\'allument en jaune). Pour un passage du tutoriel, n\'invente jamais les notes : utilise cet outil avec les moments de la frise des notes du pianiste.',
+    description: 'Rejoue les notes EXACTES jouées par le pianiste dans la vidéo entre deux instants (un lick, un voicing, un enchaînement), une main au choix, transposées si le pianiste veut l\'appliquer dans une autre tonalité. Prépare un exemple sous ta réponse (Écouter ; ses touches s\'allument en jaune). Pour un passage de la vidéo, n\'invente jamais les notes : utilise cet outil avec les moments de la frise des notes du pianiste.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -251,7 +251,7 @@ const PLAY_TUTORIAL_PASSAGE_TOOL = {
         start: { type: 'number', description: 'Début du passage dans la vidéo, en secondes.' },
         end: { type: 'number', description: 'Fin du passage, en secondes (30 s au plus après le début).' },
         hand: { type: 'string', enum: ['LH', 'RH', 'both'], description: 'Main à rejouer (both par défaut).' },
-        transposeTo: { type: 'string', description: 'Tonalité d\'arrivée pour appliquer le passage à une autre chanson (ex. « F », « Sib »), depuis la tonalité du tutoriel.' },
+        transposeTo: { type: 'string', description: 'Tonalité d\'arrivée pour appliquer le passage à une autre chanson (ex. « F », « Sib »), depuis la tonalité de la vidéo.' },
         title: { type: 'string', description: 'Titre court de l\'exemple (ex. « Le lick de 1:12 »).' },
       },
       required: ['start', 'end'],
@@ -409,7 +409,7 @@ function transpositionUnavailable(source, target) {
 const REPLAY_UNAVAILABLE = {
   session: 'Je n’ai pas les notes de ta session. Joins-la avec « + » puis « Mon jeu », ou ouvre-la dans Sessions MIDI et clique sur « Analyser mon jeu avec le Copilot ».',
   passage: "Je n’ai pas les notes de ta prise. Clique sur « Qu'en penses-tu ? », joue, clique sur Stop puis envoie la prise.",
-  tutorial: 'Je n’ai pas les notes de ce passage. Ouvre le tutoriel dans « Vue tuto » et sélectionne le passage à rejouer.',
+  tutorial: 'Je n’ai pas les notes de ce passage. Ouvre la vidéo dans « Vue vidéo » et sélectionne le passage à rejouer.',
   exercise: 'Je n’ai pas les notes de cet exercice. Ouvre-le dans « Exercices » et confie-le au Copilote.',
 };
 const PERSONAL_REPLAY_UNAVAILABLE = `${REPLAY_UNAVAILABLE.session} Pour une prise, clique sur « Qu'en penses-tu ? », joue, puis clique sur Stop et envoie-la.`;
@@ -1012,11 +1012,11 @@ export function isStructureQuestion(message) {
  * @param {{hear?: boolean}} [options] - le pianiste demande aussi à entendre
  */
 export function structureFocus(structure, { hear = false } = {}) {
-  const parts = ['[Consigne interne, ne pas mentionner au pianiste] La question porte sur la progression du tutoriel.'];
+  const parts = ['[Consigne interne, ne pas mentionner au pianiste] La question porte sur la progression de la vidéo.'];
   if (structure) {
     parts.push('Réponds avec le bloc « Structure du morceau » (règle 21) : la boucle d\'abord — combien d\'accords, lesquels en degrés puis en accords dans la tonalité, la durée d\'un tour —, puis, en une ligne chacun, ses parties, l\'introduction et la fin, les accords de passage et les remplacements. N\'énumère pas la grille relevée du début à la fin.');
   } else {
-    parts.push('Aucune boucle n\'a pu être calculée pour ce tutoriel : dis-le simplement, puis donne les accords principaux dans l\'ordre (ceux qui reviennent le plus dans la grille relevée), en degrés et en accords. N\'énumère pas toute la grille.');
+    parts.push('Aucune boucle n\'a pu être calculée pour cette vidéo : dis-le simplement, puis donne les accords principaux dans l\'ordre (ceux qui reviennent le plus dans la grille relevée), en degrés et en accords. N\'énumère pas toute la grille.');
   }
   parts.push('Si le pianiste demande les bases (ce qu\'est une boucle, ce qui fait tourner un morceau), explique simplement l\'idée en partant de CETTE boucle.');
   if (!hear) parts.push('N\'appelle aucun outil audio : il n\'a pas demandé à entendre.');
@@ -1050,7 +1050,7 @@ function chordRootPc(symbol) {
 
 // ── Pédagogie IA : reprendre ce que fait le prof ─────────────────────────────────
 
-const NO_TEACHER_NOTES = '_(Je n\'ai pas les notes exactes jouées par le pianiste dans cette vidéo : l\'application n\'a pas pu lire son clavier. Ouvre la vidéo dans « Vue tuto » pour accéder à son relevé.)_';
+const NO_TEACHER_NOTES = '_(Je n\'ai pas les notes exactes jouées par le pianiste dans cette vidéo : l\'application n\'a pas pu lire son clavier. Ouvre la vidéo dans « Vue vidéo » pour accéder à son relevé.)_';
 
 /**
  * [Claude] — 2026-10-03 — Pourquoi il n'y a pas de notes du prof à reprendre dans ce
@@ -1070,7 +1070,7 @@ export function teacherNotesMissing(tutorial, start, end) {
   }
   if (!notes.length) {
     const why = tutorial?.notesUnavailable;
-    return why ? `_(Je n'ai pas les notes exactes jouées par le pianiste dans cette vidéo (${why}). Ouvre la vidéo dans « Vue tuto » pour accéder à son relevé.)_` : NO_TEACHER_NOTES;
+    return why ? `_(Je n'ai pas les notes exactes jouées par le pianiste dans cette vidéo (${why}). Ouvre la vidéo dans « Vue vidéo » pour accéder à son relevé.)_` : NO_TEACHER_NOTES;
   }
   return `_(Aucune note du pianiste n'a été lue entre ${formatTime(start)} et ${formatTime(end)}.)_`;
 }
@@ -1489,10 +1489,19 @@ function isVirtualKeyboardCollapsed() {
   }
 }
 
+function playedScaleEvidence(context, question = '') {
+  if (!context.noteEvents?.length) return [];
+  const window = requestedTutorialWindow(question, context);
+  const scaleQuestion = /\b(?:gammes?|scales?|modes?|ce passage|ce moment|ici|this passage)\b/i.test(question);
+  if (!window && !scaleQuestion && (isLongTutorialContext(context) || !question)) return [];
+  const lines = coverScaleLines(analyzeTutorialCover(context), window);
+  return lines.length ? lines : ['Gammes jouées : aucune gamme suffisamment étayée par les notes relevées dans ce passage.'];
+}
+
 function formatContext(context, options = {}) {
   if (context?.type === 'tutorial' && asksForCoverAnalysis(options.question)) {
     const analysis = analyzeTutorialCover(context);
-    return [`Tutoriel : ${context.name || 'inconnu'}`, COVER_ANALYSIS_GUIDANCE, ...coverAnalysisLines(analysis)].join('\n');
+    return [`Vidéo : ${context.name || 'inconnu'}`, COVER_ANALYSIS_GUIDANCE, ...coverAnalysisLines(analysis)].join('\n');
   }
   const lines = [];
   const type = context?.type;
@@ -1544,17 +1553,19 @@ function formatContext(context, options = {}) {
       if (offset) lines.push(`Transposition du clavier en cours : ${offset > 0 ? '+' : ''}${offset} demi-ton${Math.abs(offset) > 1 ? 's' : ''} (la relecture et play_my_playing sonnent ${Math.abs(offset)} demi-ton${Math.abs(offset) > 1 ? 's' : ''} plus ${offset > 0 ? 'haut' : 'bas'} que les notes écrites ici).`);
     }
   } else if (type === 'tutorial' && isLongTutorialContext(context)) {
-    lines.push('## Tutoriel en cours', `Fichier : ${context.name || 'inconnu'}`);
+    lines.push('## Vidéo en cours', `Fichier : ${context.name || 'inconnu'}`);
     if (context.sourceLabel) lines.push(`Relevé : ${context.sourceLabel}`);
     lines.push(...longTutorialPromptEvidence(context, options.question));
+    lines.push(...playedScaleEvidence(context, options.question));
     if (context.noteEvents?.length && !options.attachment) {
       lines.push('Pour rejouer les notes du relevé : play_tutorial_passage (start et end en secondes dans une plage analysée).');
     }
     if (!context.noteEvents?.length && context.notesUnavailable) lines.push(`Limite du relevé : ${context.notesUnavailable}`);
   } else if (type === 'tutorial') {
-    lines.push('## Tutoriel en cours');
+    lines.push('## Vidéo en cours');
     lines.push(`Fichier : ${context?.name || 'inconnu'}`);
     lines.push(...tutorialPromptEvidence(context, options.question));
+    lines.push(...playedScaleEvidence(context, options.question));
     const sourceEvidence = tutorialEvidence(context);
     if (sourceEvidence) lines.push(`Tonalité corroborée pour le mouvement ${sourceEvidence.degrees} : ${sourceEvidence.key} (${sourceEvidence.announced ? "annoncée puis retrouvée dans la grille ; prioritaire sur l'estimation globale" : 'cohérente avec les fondamentales de cette progression'}).`);
     else if (context?.key) lines.push(`Tonalité détectée : ${context.key}`);
@@ -1611,7 +1622,7 @@ function formatContext(context, options = {}) {
     const lastNote = context?.noteEvents?.length ? Math.max(...context.noteEvents.map((n) => Number(n.end ?? n.start) || 0)) : 0;
     const decodeWindow = context?.moment || (context?.noteEvents?.length && (Number(context.duration) || lastNote) <= 600 ? { start: 0, end: Infinity } : null);
     if (decodeWindow && context?.noteEvents?.length) {
-      lines.push(...decodedLines({ notes: context.noteEvents, chords: context.chords, start: decodeWindow.start, end: decodeWindow.end }));
+      lines.push(...decodedLines({ notes: context.noteEvents, chords: context.chords, start: decodeWindow.start, end: decodeWindow.end, includeScaleFits: false }));
       // Techniques du pianiste (upper structure, enclosure…) : rien quand les notes viennent du son seul.
       const fromSound = /^lu au son/.test(context.sourceLabel || '');
       const keyPc = parseChordName(String(context.key || '').replace(/\s.*$/, ''))?.rootPc ?? null;
@@ -2650,6 +2661,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   const rememberTool = !tutorialLineQuestion && Boolean(profile?.auto.enabled);
   const contextText = [
     tutorials.length || tutorialLineQuestion ? TUTORIAL_EVIDENCE_GUIDANCE : '',
+    tutorials.length ? PLAYED_SCALE_GUIDANCE : '',
     formatContext(context || {}, { copilotStyleId, question: message, focusedTutorial }),
     profileForPrompt(profile), focusedTutorial ? '' : conversationMemoryContext(memory),
     recall.context, rememberTool ? REMEMBER_GUIDANCE : '',

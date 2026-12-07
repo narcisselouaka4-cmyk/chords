@@ -229,7 +229,7 @@ try {
     return [selector, { y, height, width }];
   })));
   const video = '#pedagogie-video-player';
-  const dock = '#now-playing-dock';
+  const float = '#now-playing-float';
   const midiState = () => page.$eval('#practice-midi-status', (button) => {
     const dot = button.firstElementChild;
     return {
@@ -259,23 +259,22 @@ try {
   await page.evaluate(() => window.onPortLostFixture({ name: 'Clavier de test', portId: 0 }));
   assert.deepEqual(await midiState(), absent);
   assert.equal(absent.color, await parseColor(absent.expected));
-  const assertDock = async (row) => {
-    await visible(dock);
-    assert.equal(await page.$$eval(dock, (nodes) => nodes.length), 1);
-    assert.ok(await page.$eval(dock, (node, row) => {
+  const assertFloat = async () => {
+    await visible(float);
+    assert.equal(await page.$$eval(float, (nodes) => nodes.length), 1);
+    assert.ok(await page.$eval(float, (node) => {
       const bounds = node.getBoundingClientRect();
-      const subnav = node.closest(row);
-      if (!subnav || node.closest('#keyboard-panel')) return false;
-      const host = subnav.getBoundingClientRect();
-      return bounds.right > host.right - 60 && bounds.top >= host.top && bounds.bottom <= host.bottom;
-    }, row));
+      const keyboard = document.getElementById('keyboard-panel').getBoundingClientRect();
+      return getComputedStyle(node).position === 'fixed' && !node.closest('#practice-subnav')
+        && bounds.right <= innerWidth - 15 && bounds.bottom <= keyboard.top - 15;
+    }));
   };
   for (const theme of ['light', 'dark']) {
     await themeIs(theme);
     const before = await boxes();
     await page.$eval(video, async (player) => { player.currentTime = 2; await player.play(); });
     await visible('#cover-keyboard > span:not([hidden])');
-    await assertDock('#practice-subnav');
+    await page.waitForSelector(float, { hidden: true });
     const during = await boxes();
     assert.deepEqual(during, before);
     assert.ok(during['#keyboard-container svg'].height > 0);
@@ -283,15 +282,15 @@ try {
       button.title === button.getAttribute('aria-label') && /absent ou éteint/.test(button.title)
       && button.previousElementSibling.contains(document.getElementById('silent-mode'))));
     await page.screenshot({ path: path.join(root, `copilote-lecture-${theme}.png`) });
-    await page.click(dock + ' [data-action="list"]');
-    await visible('#vk-now-panel');
-    assert.ok(await page.$eval('#vk-now-panel', (panel) => {
-      const { top, bottom, left, right } = panel.getBoundingClientRect();
-      const dock = document.getElementById('now-playing-dock').getBoundingClientRect();
-      return top >= dock.bottom && bottom <= innerHeight - 7 && left >= 8 && right <= innerWidth - 8;
-    }));
-    await page.screenshot({ path: path.join(root, `lectures-${theme}.png`) });
-    await page.keyboard.press('Escape');
+    await page.click('.tab-btn[data-tab="analysis"]');
+    await assertFloat();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('#now-playing-float canvas');
+      return canvas?.getContext('2d')?.getImageData(144, 81, 1, 1).data[3] === 255;
+    });
+    await page.screenshot({ path: path.join(root, `lecteur-flottant-${theme}.png`) });
+    await page.click(float + ' .vk-now-picture');
+    await page.waitForSelector(float, { hidden: true });
     await page.$eval(video, (player) => player.pause());
     await page.waitForFunction(() => document.getElementById('cover-keyboard').getAttribute('aria-hidden') === 'true');
     assert.deepEqual(await boxes(), before);
@@ -299,7 +298,7 @@ try {
   }
   for (const tab of ['practice', 'analysis', 'studio', 'copilot']) {
     await page.click(`.tab-btn[data-tab="${tab}"]`);
-    await assertDock(['practice', 'copilot'].includes(tab) ? '#practice-subnav' : '#global-playback-row');
+    await page.waitForSelector(float, { hidden: tab === 'copilot', visible: tab !== 'copilot' });
     if (tab === 'practice') {
       for (const theme of ['light', 'dark']) {
         await themeIs(theme);

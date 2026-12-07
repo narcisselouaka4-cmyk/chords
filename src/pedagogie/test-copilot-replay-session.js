@@ -99,7 +99,7 @@ try {
     { ...tutorial, ref: { ...tutorial.ref, context: { notesUnavailable: 'le relevé est vide' } } }, session,
   ]));
   assert.equal(noNotes.toolResult.example, null);
-  assert.match(noNotes.content, /relevé est vide.*Vue tuto/);
+  assert.match(noNotes.content, /relevé est vide.*Vue vidéo/);
 
   mock.reset();
   mock.enqueue(generic(['Gm7', 'C7', 'Fmaj7']));

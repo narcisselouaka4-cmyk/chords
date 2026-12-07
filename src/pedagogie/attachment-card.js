@@ -30,7 +30,7 @@ const partialReading = (attachment) => attachment.status === 'ready'
 export function statusText(a) {
   if (a.status === 'failed') return a.error || 'Échec';
   // 05/12 (Narcisse : « un nouvel utilisateur ne saurait pas ») : une vidéo prête dit où la regarder.
-  const where = ['tutorial', 'youtube'].includes(a.kind) ? ' · à voir dans « Vue tuto »' : '';
+  const where = ['tutorial', 'youtube'].includes(a.kind) ? ' · à voir dans « Vue vidéo »' : '';
   if (a.status === 'ready') {
     if (partialReading(a)) return `${a.step}${where}`;
     return a.keyboard?.readable === false ? `Pas de clavier lumineux · lu par le son${where}` : `Prêt${where}`;

@@ -1,17 +1,13 @@
 import { createAudioFocusManager, globalAudioFocusManager } from './audio-focus-manager.js';
 
-const SIMULTANEOUS_KEY = 'pjc.nowPlaying.simultaneous';
 const clampVolume = (volume) => Math.max(0, Math.min(volume, 1));
 
 /** Les lecteurs gardent leur transport. Le registre arbitre les départs et retient les lecteurs actifs. */
-export function createNowPlaying({ eventTarget = globalThis.document, focus = createAudioFocusManager(), storage } = {}) {
+export function createNowPlaying({ eventTarget = globalThis.document, focus = createAudioFocusManager() } = {}) {
   const sources = new Map();
-  const activeIds = new Set();
+  const activeOrigins = new Map();
   const volumes = new Map();
   const listeners = new Set();
-  const preferences = () => storage === undefined ? globalThis.window?.localStorage : storage;
-  let simultaneous = false;
-  try { simultaneous = preferences()?.getItem(SIMULTANEOUS_KEY) === 'true'; } catch { /* Stockage inaccessible. */ }
 
   function getVolume(source) {
     const volume = source?.setVolume && source.getVolume?.();
@@ -20,7 +16,7 @@ export function createNowPlaying({ eventTarget = globalThis.document, focus = cr
 
   function list() {
     const snapshots = [];
-    for (const id of [...activeIds].reverse()) {
+    for (const [id, origin] of [...activeOrigins].reverse()) {
       const source = sources.get(id);
       const playing = Boolean(source.isPlaying());
       const paused = Boolean(source.isPaused());
@@ -28,6 +24,7 @@ export function createNowPlaying({ eventTarget = globalThis.document, focus = cr
       snapshots.push({
         id, kind: source.kind, label: source.label, title: source.title(), playing, paused,
         position: source.position(), duration: source.duration(), volume: getVolume(source),
+        origin, video: source.video?.() ?? null,
       });
     }
     return snapshots;
@@ -58,32 +55,22 @@ export function createNowPlaying({ eventTarget = globalThis.document, focus = cr
   }
 
   function notifyStarted(id) {
-    if (!sources.get(id)?.isPlaying()) return;
+    const source = sources.get(id);
+    if (!source?.isPlaying()) return;
+    const origin = activeOrigins.get(id) ?? source.origin ?? readPlaybackView(eventTarget);
     // Ordonner avant l'arbitrage : un lecteur qui cède le focus peut notifier sa pause en retour.
-    activeIds.delete(id);
-    activeIds.add(id);
-    if (!simultaneous) focus.requestFocus(id);
+    activeOrigins.delete(id);
+    activeOrigins.set(id, origin);
+    focus.requestFocus(id);
     publish();
   }
 
   function notifyStopped(id) {
-    if (activeIds.delete(id)) publish();
+    if (activeOrigins.delete(id)) publish();
   }
 
   function notifyPaused(id) {
-    if (activeIds.has(id)) publish();
-  }
-
-  function setSimultaneous(on) {
-    const next = Boolean(on);
-    if (simultaneous === next) return;
-    simultaneous = next;
-    try { preferences()?.setItem(SIMULTANEOUS_KEY, String(next)); } catch { /* La séance conserve le réglage. */ }
-    if (!simultaneous) {
-      const latestPlaying = list().find((entry) => entry.playing);
-      if (latestPlaying) focus.requestFocus(latestPlaying.id);
-    }
-    publish();
+    if (activeOrigins.has(id)) publish();
   }
 
   function notifyVolumeChanged(id) {
@@ -99,7 +86,7 @@ export function createNowPlaying({ eventTarget = globalThis.document, focus = cr
   }
 
   function activeSource(id = current()?.id) {
-    const source = activeIds.has(id) ? sources.get(id) : undefined;
+    const source = activeOrigins.has(id) ? sources.get(id) : undefined;
     if (source?.isPlaying() || source?.isPaused()) return source;
   }
 
@@ -119,28 +106,26 @@ export function createNowPlaying({ eventTarget = globalThis.document, focus = cr
     publish();
   }
 
-  function setVolume(id, volume) {
-    const source = activeSource(id);
-    if (!Number.isFinite(volume) || getVolume(source) === null) return;
-    source.setVolume(clampVolume(volume));
-    notifyVolumeChanged(source.id);
-  }
-
   return {
     registerSource, unregisterSource, notifyStarted, notifyStopped, notifyPaused, notifyVolumeChanged, current, list, subscribe,
-    isSimultaneous: () => simultaneous, setSimultaneous, toggle, seek, setVolume,
+    toggle, seek,
     stop: (id) => activeSource(id)?.stop(),
     goTo: (id) => activeSource(id)?.goTo(),
-    pauseAll: () => { for (const entry of list()) if (entry.playing) activeSource(entry.id)?.pause(); },
-    stopAll: () => { for (const entry of list()) activeSource(entry.id)?.stop(); },
   };
 }
 
 export const nowPlaying = createNowPlaying({ focus: globalAudioFocusManager });
 export const {
   registerSource, unregisterSource, notifyStarted, notifyStopped, notifyPaused, notifyVolumeChanged, current, list, subscribe,
-  isSimultaneous, setSimultaneous, toggle, stop, seek, goTo, setVolume, pauseAll, stopAll,
+  toggle, stop, seek, goTo,
 } = nowPlaying;
+
+export function readPlaybackView(doc = globalThis.document) {
+  const tab = doc?.documentElement?.dataset.appTab;
+  if (!tab) return null;
+  const subtab = tab === 'practice' || tab === 'copilot' ? doc.getElementById('practice-tab')?.dataset.trainingView : null;
+  return { tab, subtab: subtab ?? null };
+}
 
 export function goToPlayback(tab, view) {
   document.dispatchEvent(new CustomEvent('app-switch-tab', { detail: { tab } }));
@@ -148,11 +133,11 @@ export function goToPlayback(tab, view) {
 }
 
 /** Un média peut être piloté par un autre transport, comme la vidéo muette d'un rejeu lié. */
-export function bindMediaSource(media, { id, kind, label, title, goTo, canOwn = () => true, onStop, pause = () => media.pause() }, registry = nowPlaying) {
+export function bindMediaSource(media, { id, kind, label, title, goTo, origin, video, canOwn = () => true, onStop, pause = () => media.pause() }, registry = nowPlaying) {
   const duration = () => Number.isFinite(media.duration) ? media.duration : 0;
   const seek = (seconds) => { media.currentTime = Math.max(0, Math.min(seconds, duration())); };
   const adapter = {
-    id, kind, label, title, goTo, pause, seek, duration, position: () => media.currentTime,
+    id, kind, label, title, goTo, origin, video, pause, seek, duration, position: () => media.currentTime,
     isPlaying: () => canOwn() && !media.paused && !media.ended,
     isPaused: () => canOwn() && media.paused && !media.ended,
     getVolume: () => canOwn() ? media.volume : null,

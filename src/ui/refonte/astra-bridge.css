@@ -2808,7 +2808,7 @@
    ============================================================================ */
 #practice-subnav .practice-mode-btn:is([data-view="copilot"], [data-view="pedagogie"]) { display: none !important; }
 :root[data-app-tab="copilot"] #practice-subnav .practice-mode-tabs { display: none !important; }
-:root[data-app-tab="copilot"] #practice-tab[data-training-view="copilot"] #practice-subnav:not(:has(.vk-now:not([hidden]))) { display: none !important; }
+:root[data-app-tab="copilot"] #practice-tab[data-training-view="copilot"] #practice-subnav { display: none !important; }
 /* Vue tuto : le « + » et « Mes tutos » du Copilote remplacent Importer et Tutoriels (aucune répétition). */
 :root[data-app-tab="copilot"] #pedagogie-subnav-actions :is(#pedagogie-import-btn, #pedagogie-library-btn) { display: none; }
 .copilot-tuto-bar { display: none; }

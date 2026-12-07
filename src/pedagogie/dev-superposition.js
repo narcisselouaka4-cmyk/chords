@@ -15,7 +15,7 @@ export function bindDevSuperposition({ root, video, getPath, unlink, onStop }) {
   let offset = 0, balance = .5, samples = [], total = { sum: 0, count: 0, max: 0 }, timers = new Map(), timerId = 0;
   const emit = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
   const paint = () => {
-    const reason = !replay ? 'Aucun rejeu de ce tutoriel' : replayLinkReason(replay.example, getPath());
+    const reason = !replay ? 'Aucun rejeu de cette vidéo' : replayLinkReason(replay.example, getPath());
     button.disabled = Boolean(reason); button.textContent = label + (reason ? ` — ${reason}` : '');
   };
   const virtualNow = () => (replayTimeAt(replay.example, video.currentTime) - offset / 1000) * 1000;

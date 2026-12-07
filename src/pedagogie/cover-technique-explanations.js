@@ -1,5 +1,6 @@
 import { frenchNoteName } from './example-guide.js';
 import { clock } from './tutorial-moment.js';
+import { parseChordName } from './note-roles.js';
 
 const REUSE = {
   arpeggio: 'Sur un accord de Do majeur, joue Do–Mi–Sol–Do l’un après l’autre.',
@@ -42,12 +43,43 @@ const REUSE = {
 
 const NOTE_NAMES = ['Do', 'Ré♭', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
 const noteName = (midi) => NOTE_NAMES[midi % 12];
+const SCALE_ROLES = ['fondamentale', '♭9', '9e', 'tierce mineure', 'tierce majeure', 'quarte',
+  '♭5', 'quinte', '♭13', '6te majeure', '♭7', '7e majeure'];
+const SHARP_NAMES = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
 
-export function explainCoverTechnique(technique, occurrence, chords) {
+function explainScale(id, occurrence, chords, base, start, end) {
+  const { characteristic, tonic } = occurrence;
+  const progression = [];
+  const supported = base.map((chord) => parseChordName(chord.chord)).filter(Boolean);
+  for (const chord of chords) {
+    if (Math.min(chord.end, end) - Math.max(chord.start, start) < 0.1) continue;
+    const played = parseChordName(chord.label);
+    if (!played) continue;
+    const anchor = supported.find((item) => item.rootPc === played.bassPc)
+      || supported.find((item) => item.rootPc === played.rootPc);
+    const item = anchor || (supported.length ? null : played);
+    if (item && !progression.some((previous) => previous.name === item.name)) progression.push(item);
+  }
+  const route = progression.map((chord) => chord.name).join(' → ');
+  const name = characteristic && (id === 'scale-harmonic-minor' ? SHARP_NAMES[characteristic.pitch] : noteName(characteristic.pitch));
+  const roles = name ? progression.map(({ rootPc, name: chord }) => {
+    const interval = (characteristic.pitch - rootPc + 12) % 12;
+    const leading = id === 'scale-harmonic-minor' && (rootPc - tonic + 12) % 12 === 7;
+    return `${SCALE_ROLES[interval]} sur ${chord}${leading ? `, sensible qui ramène à ${noteName(tonic)}` : ''}`;
+  }) : [];
+  const effect = name
+    ? `${name} donne sa couleur à la gamme${roles.length ? ` : ${roles.join(' · ')}` : ''}.`
+    : `La phrase reste sur les notes de cette gamme${route ? ` pendant que les accords font ${route}` : ''}.`;
+  return { effect, characteristicName: name || null,
+    reuse: route ? `Garde cette gamme pendant que tu joues ${route}.` : 'Garde cette gamme pour jouer une réponse à la phrase.' };
+}
+
+export function explainCoverTechnique(technique, occurrence, chords, base = []) {
   const { keys = [], detail, hand } = occurrence;
   const start = occurrence.occurrenceStart ?? occurrence.start;
   const end = occurrence.occurrenceEnd ?? occurrence.end;
   const { id = '' } = technique;
+  if (occurrence.scaleRange) return explainScale(id, occurrence, chords, base, start, end);
   const progression = [];
   for (const chord of chords) {
     if (Math.min(chord.end, end) - Math.max(chord.start, start) < 0.1) continue;

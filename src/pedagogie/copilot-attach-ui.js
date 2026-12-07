@@ -19,15 +19,15 @@ export { attachmentPath };
 // Les entrées du « + », dans l'ordre des maquettes. « Jouer maintenant » reste le bouton « Qu'en penses-tu ? » du champ :
 // pas de seconde entrée pour la même chose.
 const ENTRIES = [
-  { id: 'video', label: 'Vidéo', hint: 'Un fichier MP4 de tuto', run: (options) => attachVideoFile(undefined, options) },
+  { id: 'video', label: 'Vidéo', hint: 'Un fichier vidéo MP4', run: (options) => attachVideoFile(undefined, options) },
   { id: 'youtube', label: 'Lien YouTube', hint: 'Colle l’adresse d’une vidéo', sub: 'youtube' },
-  { id: 'tutos', label: 'Mes tutos', hint: 'Un tuto déjà analysé', sub: 'tutos' },
+  { id: 'tutos', label: 'Mes vidéos', hint: 'Une vidéo déjà analysée', sub: 'tutos' },
   { id: 'session', label: 'Mon jeu', hint: 'Une session MIDI enregistrée', sub: 'session' },
   { id: 'studio', label: 'Morceau du Studio', hint: 'Un morceau importé, ou une de ses pistes', sub: 'studio' },
   { id: 'analysis', label: 'Grille d’Analyse', hint: 'Les accords relevés d’un morceau', sub: 'analysis' },
 ];
 const SUBS = {
-  tutos: { title: 'Mes tutos', empty: 'Aucun tuto analysé pour l’instant. Joins une vidéo : elle sera analysée ici.',
+  tutos: { title: 'Mes vidéos', empty: 'Aucune vidéo analysée pour l’instant. Joins une vidéo : elle sera analysée ici.',
     list: async () => (await listAnalyzedTutorials()).map((t) => ({ id: t.key, title: t.title, meta: [duration(t.duration), day(t.analyzedAt)] })),
     pick: (item) => attachAnalyzedTutorial(item.id) },
   session: { title: 'Mon jeu', empty: 'Aucune session enregistrée. Pour jouer maintenant, utilise « Qu’en penses-tu ? ».',
@@ -73,7 +73,7 @@ const isTuto = (a) => ['tutorial', 'youtube'].includes(a?.kind) && a.status === 
 export function bindGalleryAddMenu(plus, menu, onResult, onError) {
   bindAttachmentMenu({
     plus, menu, returnFocus: plus, onResult, onError, options: { gallery: true },
-    label: 'Ajouter un tuto', entries: ENTRIES.slice(0, 2).map((entry) =>
+    label: '+ Ajouter une vidéo', entries: ENTRIES.slice(0, 2).map((entry) =>
       entry.id === 'video' ? { ...entry, label: 'Vidéo MP4', hint: '' } : { ...entry, hint: '' }),
   });
 }
@@ -140,7 +140,7 @@ function bindAttachmentMenu({
         const url = field.value.trim();
         if (url) void run(() => attachYoutube(url, options));
       };
-      menu.append(subHeader('Lien YouTube'), form, el('p', 'copilot-plus-note', 'La vidéo est téléchargée puis analysée comme un tuto.'));
+      menu.append(subHeader('Lien YouTube'), form, el('p', 'copilot-plus-note', 'La vidéo est téléchargée puis analysée.'));
       field.focus();
       return;
     }
@@ -284,7 +284,7 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
       void tutoButton.offsetWidth;
       tutoButton.classList.add('is-new');
     }
-    tutoButton.innerHTML = `${ICONS.video}<span>Vue tuto</span>`;
+    tutoButton.innerHTML = `${ICONS.video}<span>Vue vidéo</span>`;
     if (tutos.length > 1) {
       tutoButton.insertAdjacentHTML('beforeend', `<span class="tr-count">${tutos.length}</span>${ICONS.chevron}`);
     }
@@ -322,14 +322,14 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
   backToChat.type = 'button';
   backToChat.innerHTML = `${ICONS.back}<span>Retour au chat</span>`;
   backToChat.onclick = () => document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'copilot' } }));
-  const backToGallery = el('button', 'tr-button copilot-tuto-gallery', 'Tes tutoriels');
+  const backToGallery = el('button', 'tr-button copilot-tuto-gallery', 'Tes vidéos');
   backToGallery.type = 'button';
   backToGallery.onclick = () => import('../ui/pedagogie-tab.js').then(({ openTutorialAnywhere }) => openTutorialAnywhere());
   const tabs = el('div', 'copilot-tuto-tabs');
   tabs.setAttribute('role', 'tablist');
-  tabs.setAttribute('aria-label', 'Tutos de la conversation');
+  tabs.setAttribute('aria-label', 'Vidéos de la conversation');
   const badge = el('span', 'copilot-tuto-badge');
-  badge.innerHTML = `${ICONS.video}<span>Vue tuto</span>`;
+  badge.innerHTML = `${ICONS.video}<span>Vue vidéo</span>`;
   bar.append(backToChat, backToGallery, tabs, badge);
   subnav?.prepend(bar);
   function renderTutoBar(attachments) {

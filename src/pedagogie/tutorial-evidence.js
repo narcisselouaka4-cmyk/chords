@@ -116,7 +116,7 @@ export function tutorialPlayback(message, context, { messages = [], replay = fal
   const accompany = /combl.{0,30}lick.{0,30}accord|accord.{0,20}(?:sous|avec).{0,20}lick/i.test(text);
   const bareDemo = /^(?:fais|fait|joue|montre)(?:[- ]moi)?\s+(?:une? )?(?:démonstration|demonstration|exemple)(?:\s+(?:s'il te pla[iî]t|stp))?[.!? ]*$/i.test(text);
   if (!(replay || ask?.kind === 'replay' || ask?.kind === 'otherKey' || (hear && (reference || bareDemo)) || accompany)) return null;
-  if (!context.noteEvents?.length) return { example: null, error: `Je n’ai pas les notes exactes de ce passage : ${context.notesUnavailable || 'le relevé n’a pas fourni de notes'}. Ouvre la vidéo dans « Vue tuto » pour accéder à son relevé.` };
+  if (!context.noteEvents?.length) return { example: null, error: `Je n’ai pas les notes exactes de ce passage : ${context.notesUnavailable || 'le relevé n’a pas fourni de notes'}. Ouvre la vidéo dans « Vue vidéo » pour accéder à son relevé.` };
   const named = text.match(/(?:^|[^\d])([1-7](?:\s*-\s*[1-7]){1,11})(?![\d-])/);
   const evidence = tutorialEvidence(context, named?.[1]?.replace(/\s/g, ''));
   if (named && !evidence) return { example: null, error: `Je ne retrouve pas un ${named[1]} complet et vérifiable dans ce relevé. Je ne le remplace pas par une progression ou un lick généré.` };
@@ -131,7 +131,7 @@ export function tutorialPlayback(message, context, { messages = [], replay = fal
     window = { start: at, end: Math.min(context.moment?.chosen ? context.moment.end : context.duration || Infinity, requestedEnd ?? at + 8) };
     // [Claude] — 2026-12-05 — « de 0:40 à 1:10 » : la fin dite est respectée (avant, 8 s depuis le début seulement).
   }
-  if (!window || !Number.isFinite(window.start) || !Number.isFinite(window.end) || window.end <= window.start) return { example: null, error: 'Sélectionne le passage complet de la vidéo à rejouer. Je ne remplace pas les notes de cette source par un exemple généré. Dans « Vue tuto », trace-le sur la barre sous la vidéo, ou donne-moi ses minutes (par exemple « de 0:40 à 1:10 »).' };
+  if (!window || !Number.isFinite(window.start) || !Number.isFinite(window.end) || window.end <= window.start) return { example: null, error: 'Sélectionne le passage complet de la vidéo à rejouer. Je ne remplace pas les notes de cette source par un exemple généré. Dans « Vue vidéo », trace-le sur la barre sous la vidéo, ou donne-moi ses minutes (par exemple « de 0:40 à 1:10 »).' };
   if (named && evidence && !occurrence) return { example: null, error: `La région sélectionnée ne contient pas un ${evidence.degrees} complet. Élargis-la jusqu’à son accord d’arrivée.` };
   // La transposition reste contrôlée dans le client commun, avec la tonalité corroborée.
   const previous = [...messages].reverse().find((m) => m.role === 'assistant' && !m.isError);

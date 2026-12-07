@@ -63,7 +63,7 @@ export function createPassageTimeline({
   region.append(regionLabel, handleStart, handleEnd);
   track.append(follow, savedRanges, region, ghost, playhead);
   const scale = node('div', 'passage-timeline-scale', { 'aria-hidden': 'true' });
-  const chapters = node('div', 'passage-timeline-chapters', { role: 'group', 'aria-label': 'Chapitres du tutoriel' });
+  const chapters = node('div', 'passage-timeline-chapters', { role: 'group', 'aria-label': 'Chapitres de la vidéo' });
   chapters.hidden = true;
   const scaleStart = node('span', '', { text: '0:00' });
   const scaleEnd = node('span', '', { text: '0:00' });

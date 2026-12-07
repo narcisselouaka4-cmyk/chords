@@ -467,7 +467,7 @@ export async function locateGalleryTutorial(tutorial, api = globalThis.window?.e
   const media = await identifyPath(api, memory, path);
   const card = tutorial.card;
   if (!matchesGalleryCard(card, media) || (!cardFingerprint(card) && card.analyzedSize == null && path !== tutorial.path)) {
-    throw new Error('Cette vidéo ne correspond pas au tuto analysé. Choisis le fichier d’origine.');
+    throw new Error('Ce fichier ne correspond pas à la vidéo analysée. Choisis le fichier d’origine.');
   }
   if (path === tutorial.path) return path;
   const target = await memory?.restoreGalleryPath(tutorial.path, path, card, media);

@@ -36,7 +36,7 @@ export const GLOSSARY = [
     short: 'Fondamentale, tierce majeure, quinte juste.',
     body: 'Trois notes : la fondamentale, la note située quatre demi-tons au-dessus '
       + '(tierce majeure) et celle située sept demi-tons au-dessus (quinte juste). '
-      + 'C\'est l\'accord de ré, de la et de mi de ce tutoriel.',
+      + 'C\'est l\'accord de ré, de la et de mi de cette vidéo.',
     source: 'définition',
   },
   {
@@ -44,7 +44,7 @@ export const GLOSSARY = [
     title: 'Accord parfait mineur',
     short: 'Fondamentale, tierce mineure, quinte juste.',
     body: 'Même construction que l\'accord majeur, mais la tierce est abaissée d\'un '
-      + 'demi-ton (trois demi-tons au-dessus de la fondamentale). Dans ce tutoriel, '
+      + 'demi-ton (trois demi-tons au-dessus de la fondamentale). Dans cette vidéo, '
       + 'fa dièse mineur est le seul accord mineur de la grille.',
     source: 'vérité terrain',
   },
@@ -75,7 +75,7 @@ export const GLOSSARY = [
     title: 'Progression diatonique',
     short: 'Tous les accords appartiennent à la même tonalité.',
     body: 'Une progression est diatonique quand tous ses accords se construisent sur '
-      + 'les notes de la gamme, sans emprunt ni altération. Le tutoriel de référence '
+      + 'les notes de la gamme, sans emprunt ni altération. La vidéo de référence '
       + 'est entièrement diatonique en la majeur : IV-I-V-vi à l\'intro, V-IV-I au '
       + 'refrain.',
     source: 'vérité terrain',

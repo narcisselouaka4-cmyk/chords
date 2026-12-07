@@ -85,7 +85,7 @@ export function createRegionPlayer(root, { duration, start, end, onChange, title
   const detachPlayback = bindMediaSource(audio, {
     id: 'analysis-region', kind: 'analysis', label: 'Analyse', title,
     onStop: () => { excerptPlaying = false; },
-    goTo: () => goToPlayback('analysis'),
+    goTo: () => goToPlayback('analysis'), origin: { tab: 'analysis', subtab: null },
   });
   sync();
   enable(false);

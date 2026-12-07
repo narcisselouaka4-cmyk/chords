@@ -325,7 +325,7 @@ async function testAutonomousModeNoPhantomContext() {
   check('Le corps de requête a été capturé (contexte null)', capturedBody !== null);
 
   const systemMessage = capturedBody?.messages?.find((m) => m.role === 'system')?.content || '';
-  check('Mode autonome (null) : PAS de section "Tutoriel en cours"', !systemMessage.includes('## Tutoriel en cours'));
+  check('Mode autonome (null) : PAS de section "Tutoriel en cours"', !systemMessage.includes('## Vidéo en cours'));
   check('Mode autonome (null) : PAS de section "Session MIDI en cours"', !systemMessage.includes('## Session MIDI en cours'));
   check('Mode autonome (null) : contient toujours "Clavier MIDI virtuel"', systemMessage.includes('Clavier MIDI virtuel :'));
 
@@ -335,7 +335,7 @@ async function testAutonomousModeNoPhantomContext() {
   check('Le corps de requête a été capturé (contexte {})', capturedBody !== null);
 
   const systemMessage2 = capturedBody?.messages?.find((m) => m.role === 'system')?.content || '';
-  check('Mode autonome ({}) : PAS de section "Tutoriel en cours"', !systemMessage2.includes('## Tutoriel en cours'));
+  check('Mode autonome ({}) : PAS de section "Tutoriel en cours"', !systemMessage2.includes('## Vidéo en cours'));
   check('Mode autonome ({}) : PAS de section "Session MIDI en cours"', !systemMessage2.includes('## Session MIDI en cours'));
   check('Mode autonome ({}) : contient toujours "Clavier MIDI virtuel"', systemMessage2.includes('Clavier MIDI virtuel :'));
 
@@ -1532,7 +1532,7 @@ async function testTutorialStructureInPrompt() {
   check('Les lignes du pianiste dans le passage : un lick sur G (le 1), décrit par ses notes',
     /Lignes du pianiste ici \(calculées d'après ses notes/.test(system) && /- 0:16 main droite : lick sur G \(le 1\) — 5 · 13 · 5 · 3\./.test(system), system.slice(system.indexOf('Lignes du pianiste'), system.indexOf('Lignes du pianiste') + 300));
   check('Règle 21 : la progression, c\'est la boucle, jamais la liste des accords',
-    /21\. Progression d'un tutoriel/.test(system) && /jamais avec la liste des accords joués du début à la fin/.test(system)
+    /21\. Progression d'une vidéo/.test(system) && /jamais avec la liste des accords joués du début à la fin/.test(system)
     && /D'abord la boucle : combien d'accords, lesquels en degrés/.test(system)
     && /un lick \(une ligne sur un accord, pour le colorer : le rôle de ses notes\), une approche/.test(system));
   global.fetch = originalFetch;

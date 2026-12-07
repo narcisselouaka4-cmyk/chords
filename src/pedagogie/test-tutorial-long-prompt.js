@@ -60,7 +60,7 @@ for (const context of contexts) {
   assert.equal(reply.ok, true, JSON.stringify(reply));
   const prompt = payload.messages[0].content;
   assert.match(prompt, /Démonstration en cours/);
-  assert.equal((prompt.match(/## Chapitres du tutoriel/g) || []).length, 1);
+  assert.equal((prompt.match(/## Chapitres de la vidéo/g) || []).length, 1);
   assert.match(prompt, /87:42,0.*Cet ornement prismatique/);
   assert.doesNotMatch(prompt, /ARCHIVE_INUTILE_MARQUEUR/);
   const tokens = Math.ceil(JSON.stringify({ messages: payload.messages, tools: payload.tools || [] }).length / 3.2)

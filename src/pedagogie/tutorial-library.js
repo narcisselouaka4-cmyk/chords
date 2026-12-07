@@ -175,7 +175,7 @@ export async function copyTutorialIntoFolder(sourcePath, folderPath) {
     return { ok: false, fileName: null, alreadyThere: false, error: 'Seuls les fichiers .mp4 peuvent être importés.' };
   }
   if (!folderPath) {
-    return { ok: false, fileName: null, alreadyThere: false, error: 'Aucun dossier de tutoriels n\'est configuré.' };
+    return { ok: false, fileName: null, alreadyThere: false, error: 'Aucun dossier de vidéos n\'est configuré.' };
   }
 
   const files = getElectronFiles();

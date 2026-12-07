@@ -331,7 +331,7 @@ function renderLegacyHint() {
       return;
     }
     els.legacyHint.appendChild(el('p', {
-      text: 'Ton ancien dossier de tutoriels n’est plus accessible. Tu peux le retrouver pour récupérer tes vidéos.',
+      text: 'Ton ancien dossier de vidéos n’est plus accessible. Tu peux le retrouver pour récupérer tes vidéos.',
     }));
     els.legacyHint.appendChild(recover);
     els.legacyHint.appendChild(el('button', {
@@ -853,7 +853,7 @@ function startRename(row, name, tut) {
 /** Supprime un tuto de la bibliothèque : sa vidéo (copiée par l'application), sa fiche et son relevé. */
 async function removeTutorial(tut) {
   if (activeJob()?.path === tut.path) {
-    importNotice('Ce tutoriel est en cours d\'analyse : attends la fin avant de le supprimer.', 'error');
+    importNotice('Cette vidéo est en cours d\'analyse : attends la fin avant de la supprimer.', 'error');
     return;
   }
   if (!await appConfirm({
@@ -863,7 +863,7 @@ async function removeTutorial(tut) {
     danger: true,
   })) return;
   if (activeJob()?.path === tut.path) {
-    importNotice('Ce tutoriel est en cours d’analyse : attends la fin avant de le supprimer.', 'error');
+    importNotice('Cette vidéo est en cours d’analyse : attends la fin avant de la supprimer.', 'error');
     return;
   }
   const queued = pendingJobForPath(tut.path);
@@ -884,7 +884,7 @@ async function removeTutorial(tut) {
 /** La liste du tiroir : filtrée par la recherche et le filtre ; le compteur du bouton aussi. */
 function renderLibraryDrawer() {
   if (els.libraryCount) els.libraryCount.textContent = String(tutorials.length);
-  document.getElementById('pedagogie-library-btn')?.setAttribute('aria-label', `Tutoriels, ${tutorials.length}`);
+  document.getElementById('pedagogie-library-btn')?.setAttribute('aria-label', `Vidéos, ${tutorials.length}`);
   if (els.libraryCountAll) els.libraryCountAll.textContent = String(tutorials.length);
   const list = els.libraryList;
   if (!list) return;
@@ -895,8 +895,8 @@ function renderLibraryDrawer() {
   list.innerHTML = '';
   if (!rows.length) {
     const empty = el('div', { className: 'tr-empty' }, [
-      el('h3', { text: tutorials.length ? 'Aucun résultat' : 'Aucun tutoriel pour l\'instant' }),
-      el('p', { text: tutorials.length ? 'Aucun tutoriel ne correspond à cette recherche.' : 'Importe une vidéo .mp4 : elle sera gardée ici, avec son analyse.' }),
+      el('h3', { text: tutorials.length ? 'Aucun résultat' : 'Aucune vidéo pour l\'instant' }),
+      el('p', { text: tutorials.length ? 'Aucune vidéo ne correspond à cette recherche.' : 'Importe une vidéo .mp4 : elle sera gardée ici, avec son analyse.' }),
     ]);
     list.appendChild(empty);
     return;
@@ -1080,7 +1080,7 @@ function renderTools() {
     speedMenu = createSpeedMenu({
       value: speed,
       name: 'Vitesse de la vidéo',
-      hint: 'La hauteur du son ne change pas. Gardée d\'un tuto à l\'autre, jusqu\'à la fermeture.',
+      hint: 'La hauteur du son ne change pas. Gardée d\'une vidéo à l\'autre, jusqu\'à la fermeture.',
       onChange: (value) => setSpeed(value),
     });
     els.speed.replaceChildren(el('span', { className: 'pedago-tools-label', text: 'Vitesse' }), speedMenu);
@@ -1573,6 +1573,8 @@ async function mountVideo(path) {
       pause: () => devSuperposition?.pause(),
       onStop: () => devSuperposition?.stop(),
       goTo: () => goToPlayback('practice', 'pedagogie'),
+      origin: { tab: 'copilot', subtab: 'pedagogie' },
+      video: () => els.videoPlayer,
     });
     applySpeed();
   } catch (err) {
@@ -1756,13 +1758,13 @@ function render() {
 /** Accueil (aucun tutoriel ouvert) : choisir un tutoriel de la bibliothèque (en cartes). */
 function renderHome(count = galleryRows().length) {
   if (!els.homeTitle) return;
-  els.homeTitle.textContent = 'Tes tutoriels';
+  els.homeTitle.textContent = 'Tes vidéos';
   if (libraryProblem) {
     els.homeText.textContent = libraryProblem;
   } else if (count) {
-    els.homeText.textContent = 'Ouvre un tuto pour revoir la vidéo et poser tes questions au Copilote.';
+    els.homeText.textContent = 'Ouvre une vidéo pour la revoir et poser tes questions au Copilote.';
   } else {
-    els.homeText.textContent = 'Aucun tuto pour le moment.';
+    els.homeText.textContent = 'Aucune vidéo pour le moment.';
   }
   renderLegacyHint();
 }
@@ -1884,10 +1886,10 @@ function renderReading() {
   box.hidden = !show;
   if (!show) return;
   const name = tutorialTitle(path);
-  let title = 'Analyse du tutoriel';
+  let title = 'Analyse de la vidéo';
   let step = '';
   let elapsed = '';
-  let hint = 'Tu peux aller dans les autres onglets, ou revenir à tes tutoriels : l\'analyse continue. Le Copilote s\'ouvrira quand elle sera finie.';
+  let hint = 'Tu peux aller dans les autres onglets, ou revenir à tes vidéos : l\'analyse continue. Le Copilote s\'ouvrira quand elle sera finie.';
   let still = false;
   if (status === 'reading') {
     const reading = pendingJobForPath(path);
@@ -1904,9 +1906,9 @@ function renderReading() {
     hint = lastFailure.status?.details || '';
     still = true;
   } else if (status === 'tooLong') {
-    title = 'Tutoriel trop long';
+    title = 'Vidéo trop longue';
     const d = Number(cards[path]?.duration) || Number(els.videoPlayer?.duration);
-    step = `Ce tuto dure ${cardDuration(d)}. ${TUTORIAL_LIMIT_MESSAGE}`;
+    step = `Cette vidéo dure ${cardDuration(d)}. ${TUTORIAL_LIMIT_MESSAGE}`;
     hint = '';
     still = true;
   } else {

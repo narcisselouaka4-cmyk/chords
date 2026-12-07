@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { analyzeCover, coverAnalysisLines } from './cover-analysis.js';
+import { analyzeCover, coverAnalysisLines, coverScaleLines } from './cover-analysis.js';
 import { coverTechniqueCandidates, datedTechniqueTimeline } from './cover-techniques.js';
 import { mergeTutorialNotes } from './tutorial-note-events.js';
 import { SCALES, extractScaleRequest } from './scales.js';
@@ -85,7 +85,8 @@ pair('drop-2-4', { notes: attack([50, 57, 65, 72], 0), chords: grid(['Dm7']) },
 pair('drop-2-3', { notes: attack([53, 57, 62, 72], 0), chords: grid(['Dm7']) },
   { notes: attack([62, 65, 69, 72], 0), chords: grid(['Dm7']) });
 const octaves = [60, 62, 64].flatMap((m, i) => attack([m, m + 12], i * 0.4));
-pair('octaves', { notes: octaves }, { notes: octaves.map((n) => ({ ...n, hand: 'lh' })) });
+const occasionalOctaves = [...octaves, ...line([64, 65, 67, 69, 71, 72], 2, 0.4, 'rh', 0.4)];
+pair('octaves', { notes: occasionalOctaves }, { notes: octaves });
 pair('grace-notes', { notes: [...attack([63], 0, 'rh', 0.08), ...attack([64], 0.09)] },
   { notes: [...attack([63], 0, 'rh', 0.12), ...attack([64], 0.22)] });
 const montuno = (times) => [0, 1, 2].flatMap((repeat) => times.flatMap((time, i) =>
@@ -160,3 +161,45 @@ const pivot = pivotOverChords.summary.find((t) => t.id === 'repeated-note').occu
 assert.match(pivot.effect, /Ré.*Dm → Gm/);
 assert.match(pivot.reuse, /C → Am → F → G/);
 assert.match(coverAnalysisLines(pivotOverChords).join('\n'), /À essayer au piano/);
+
+const scaleKey = { rootPc: 2, minor: true };
+const scaleChords = grid(['Dm', 'Gm', 'Bb', 'A'], 1.5);
+const scalePart = (classes, start = 0, hand = 'rh') =>
+  line(Array.from({ length: 18 }, (_, i) => 62 + classes[i % classes.length]), start, 1 / 3, hand);
+function playedScales(notes, chords = scaleChords, end = 6, loops = []) {
+  return coverTechniqueCandidates(mergeTutorialNotes(notes), chords, scaleKey, { range: { start: 0, end, loops } })
+    .candidates.filter((t) => t.scaleRange);
+}
+const scaleCases = [
+  ['blues', 'Blues scale', [0, 7, 5, 6, 3, 10]],
+  ['harmonic-minor', 'Harmonic minor', [0, 7, 3, 5, 11, 8, 2]],
+  ['aeolian', 'Natural minor', [0, 7, 3, 5, 2, 10, 8]],
+  ['dorian', 'Dorian', [0, 9, 3, 5, 7, 10, 2]],
+  ['minor-pentatonic', 'Minor pentatonic', [0, 7, 3, 5, 10]],
+];
+for (const [id, term, notes] of scaleCases) {
+  const found = playedScales(scalePart(notes));
+  assert.deepEqual(found.map((t) => [t.id, t.term, t.hand, t.start, t.end]), [[`scale-${id}`, `${term} (Ré)`, 'rh', 0, 6]]);
+  assert.deepEqual(found[0].keys, notes.map((n) => 62 + n).sort((a, b) => a - b));
+}
+const blues = scaleCases[0][2];
+const chorus = [...scalePart(blues), ...scalePart(blues, 6)];
+const loop = { start: 0, end: 12, period: 6, starts: [0, 6] };
+assert.deepEqual(playedScales(chorus, scaleChords, 12, [loop]).map(({ start, end }) => [start, end]), [[0, 12]]);
+assert.ok(!playedScales(scalePart(blues)).some((t) => /bebop|major-blues/.test(t.id)), 'Le bebop ne gagne pas par inclusion');
+assert.ok(!playedScales(scalePart([0, 7, 3, 5, 10, 2, 8]).map((n, i) => i < 2 ? { ...n, midi: 71 } : n))
+  .some((t) => t.id === 'scale-dorian'), 'Deux si naturels ne prouvent pas le dorien');
+const leftScale = scalePart([0, 3, 5, 6, 7, 10, 7, 6, 5, 3], 0, 'lh');
+assert.equal(playedScales(leftScale)[0]?.hand, 'lh', 'La main gauche est retenue quand elle joue une ligne');
+const leftComping = grid(['Dm', 'Gm', 'Bb', 'A'], 1.5).flatMap(({ start }, i) => attack([[38, 41, 45], [43, 46, 50], [46, 50, 53], [45, 49, 52]][i], start, 'lh', 1));
+assert.ok(!playedScales(leftComping).length, 'Les accords d’accompagnement ne suffisent pas à établir une gamme');
+const bluesCover = analyzeCover({ notes: chorus, chords: [...scaleChords, ...grid(['Dm', 'Gm', 'Bb', 'A'], 1.5, 6)], key: 'Dm', duration: 12 });
+assert.equal(bluesCover.summary[0].id, 'scale-blues');
+assert.match(coverScaleLines(bluesCover, { start: 2, end: 6 }).join('\n'), /Blues scale \(Ré\).*main droite.*La♭.*♭5 sur Dm.*♭9 sur Gm.*♭7 sur Bb/);
+assert.deepEqual(coverScaleLines(bluesCover, { start: 13, end: 15 }), []);
+const scale = playedScales(scalePart(blues))[0];
+const gesture = { id: 'run', term: 'Run', start: 2, end: 3, hand: 'rh', keys: [67] };
+assert.deepEqual(datedTechniqueTimeline([scale, gesture], [], 6).map(({ id, scope, start, end }) => [id, scope, start, end]), [
+  ['scale-blues', 'rh', 0, 2], ['run', 'rh', 2, 3], ['scale-blues', 'rh', 3, 6],
+]);
+console.log('✓ Gammes datées par main, rôle de la note bleue et retour après un geste bref');

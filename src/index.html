@@ -177,7 +177,6 @@
         </div>
       </header>
 
-      <div class="tr-subnavigation" id="global-playback-row"></div>
       <main class="app-main practice-layout" id="practice-tab">
         <!-- [Refonte Astra 12/09] — Sous-navigation recopiée de la maquette. Les
              six pilules gardent .practice-mode-btn et data-view : c'est ce que
@@ -192,16 +191,15 @@
                  #practice-view-coach et coach-tab.js restent intacts : retirer `hidden`
                  suffit à le faire revenir. -->
             <button class="practice-mode-btn" type="button" role="tab" aria-selected="false" data-view="coach" hidden title="Accompagner une voix isolée et faire analyser votre placement"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg><span>Coach d'accompagnement</span><span class="tr-active-underline" aria-hidden="true"></span></button>
-            <button class="practice-mode-btn" type="button" role="tab" aria-selected="false" data-view="pedagogie" title="Lire un tutoriel vidéo et en extraire la grille d'accords"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg><span>Pédagogie IA</span><span class="tr-active-underline" aria-hidden="true"></span></button>
-            <button class="practice-mode-btn" type="button" role="tab" aria-selected="false" data-view="copilot" title="Assistant IA conversationnel pour le tutoriel en cours"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.29 1.29L3 12l5.81 1.9a2 2 0 0 1 1.29 1.29L12 21l1.9-5.81a2 2 0 0 1 1.29-1.29L21 12l-5.81-1.9a2 2 0 0 1-1.29-1.29z"/><path d="M5 3v4M19 17v4M3 5h4M17 19h4"/></svg><span>Copilot IA</span><span class="tr-active-underline" aria-hidden="true"></span></button>
+            <button class="practice-mode-btn" type="button" role="tab" aria-selected="false" data-view="pedagogie" title="Lire une vidéo et en extraire la grille d'accords"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg><span>Pédagogie IA</span><span class="tr-active-underline" aria-hidden="true"></span></button>
+            <button class="practice-mode-btn" type="button" role="tab" aria-selected="false" data-view="copilot" title="Assistant IA conversationnel pour la vidéo en cours"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.29 1.29L3 12l5.81 1.9a2 2 0 0 1 1.29 1.29L12 21l1.9-5.81a2 2 0 0 1 1.29-1.29L21 12l-5.81-1.9a2 2 0 0 1-1.29-1.29z"/><path d="M5 3v4M19 17v4M3 5h4M17 19h4"/></svg><span>Copilot IA</span><span class="tr-active-underline" aria-hidden="true"></span></button>
             <button class="practice-mode-btn" type="button" role="tab" aria-selected="false" data-view="exercise" title="Ouvrir Exercices"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg><span>Exercices</span><span class="practice-exercise-progress tr-points" id="exercise-collapsed-progress" style="display: none;"></span><span class="tr-active-underline" aria-hidden="true"></span></button>
           </nav>
           <div class="tr-session-tools practice-subnav-actions">
             <div class="pedago-subnav-actions" id="pedagogie-subnav-actions">
-              <button class="tr-button tr-library-trigger" type="button" id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 6H3M16 12H3M13 18H3"/><path d="M21 6v12a2 2 0 0 1-2 2"/></svg><span>Tutoriels</span><span class="tr-count" id="pedagogie-library-count">0</span></button>
+              <button class="tr-button tr-library-trigger" type="button" id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 6H3M16 12H3M13 18H3"/><path d="M21 6v12a2 2 0 0 1-2 2"/></svg><span>Vidéos</span><span class="tr-count" id="pedagogie-library-count">0</span></button>
               <button class="tr-button tr-primary panel-action" id="pedagogie-import-btn" type="button"><svg class="tr-i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>Importer</button>
             </div>
-            <div id="now-playing-dock" role="group" hidden></div>
             <!-- [Claude] — 2026-10-02 — « Enregistrer » ne sert qu'aux Sessions MIDI : il a
                  quitté cette barre, visible de tout Entraînement, pour devenir le bouton
                  principal de Sessions MIDI (#midi-session-new-btn). -->
@@ -991,12 +989,12 @@
                affiché en haut du panneau. Retirés à sa demande : « Résumé du cours » (« trop
                court »), les fiches du glossaire, la question « Tutoriel ou Cover ? », la
                transcription (« souvent mal traduite »). -->
-          <section class="pedago-home" id="pedagogie-home" aria-label="Tes tutoriels">
+          <section class="pedago-home" id="pedagogie-home" aria-label="Tes vidéos">
             <div class="pedago-home-heading">
-              <h2 id="pedagogie-home-title">Tes tutoriels</h2>
-              <p id="pedagogie-home-text">Ouvre un tuto : la vidéo du pianiste s'affiche à gauche, et le Copilote à droite répond à tes questions sur ce qu'il vient de jouer.</p>
+              <h2 id="pedagogie-home-title">Tes vidéos</h2>
+              <p id="pedagogie-home-text">Ouvre une vidéo : elle apparaît à gauche, et le Copilote à droite répond à tes questions sur ce qu'il vient de jouer.</p>
               <details class="pedago-gallery-options" id="pedagogie-gallery-options" hidden>
-                <summary class="tr-button" aria-label="Options des tutoriels" title="Options des tutoriels">⋯</summary>
+                <summary class="tr-button" aria-label="Options des vidéos" title="Options des vidéos">⋯</summary>
                 <div class="pedago-gallery-menu" id="pedagogie-gallery-options-menu"></div>
               </details>
             </div>
@@ -1006,11 +1004,11 @@
               <span role="status">Retiré de la liste</span><span aria-hidden="true">·</span>
               <button type="button" class="tr-button">Annuler</button>
             </div>
-            <div class="pedago-home-grid" id="pedagogie-home-grid" role="list" aria-label="Tes tutoriels">
+            <div class="pedago-home-grid" id="pedagogie-home-grid" role="list" aria-label="Tes vidéos">
               <div class="pedago-gallery-add" id="pedagogie-gallery-add" role="listitem">
                 <button class="pedago-card is-add" type="button" id="pedagogie-gallery-add-btn">
                   <span class="pedago-gallery-plus" aria-hidden="true">+</span>
-                  <span>Ajouter un tuto</span>
+                  <span>Ajouter une vidéo</span>
                 </button>
                 <div class="copilot-plus-menu pedago-gallery-menu" id="pedagogie-gallery-add-menu" hidden></div>
               </div>
@@ -1020,20 +1018,20 @@
           <!-- [Claude] — 2026-10-13 — Tiroir « Bibliothèque » de Pédagogie IA : mêmes classes que celui des
                Sessions MIDI (recherche, filtre, rangées, actions). La liste est remplie par pedagogie-tab.js. -->
           <div class="tr-overlay tr-drawer-overlay" id="pedagogie-library-drawer" hidden>
-            <div class="tr-dialog tr-dialog-wide tr-drawer" role="dialog" aria-modal="true" aria-label="Votre bibliothèque de tutoriels">
-              <div class="tr-dialog-title"><h2>Votre bibliothèque de tutoriels</h2>
+            <div class="tr-dialog tr-dialog-wide tr-drawer" role="dialog" aria-modal="true" aria-label="Votre bibliothèque de vidéos">
+              <div class="tr-dialog-title"><h2>Votre bibliothèque de vidéos</h2>
                 <button class="tr-icon-button" type="button" data-astra-close aria-label="Fermer">✕</button></div>
               <div class="tr-dialog-body">
                 <div class="tr-library-toolbar">
-                  <label class="tr-search"><svg class="tr-i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="text" id="pedagogie-library-search" placeholder="Rechercher un tutoriel..." aria-label="Rechercher un tutoriel"><kbd>ESC</kbd></label>
-                  <div class="tr-segment-control" id="pedagogie-library-filters" role="group" aria-label="Filtrer les tutoriels">
+                  <label class="tr-search"><svg class="tr-i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input type="text" id="pedagogie-library-search" placeholder="Rechercher une vidéo..." aria-label="Rechercher une vidéo"><kbd>ESC</kbd></label>
+                  <div class="tr-segment-control" id="pedagogie-library-filters" role="group" aria-label="Filtrer les vidéos">
                     <button type="button" data-library-filter="all" class="is-active" aria-pressed="true">Tous <span id="pedagogie-library-count-all">0</span></button>
                     <button type="button" data-library-filter="read" aria-pressed="false">Analysés</button>
                   </div>
                   <button class="tr-button tr-primary" type="button" data-astra-close data-astra-click="#pedagogie-import-btn">Importer une vidéo</button>
                 </div>
                 <div class="tr-library-table-head" aria-hidden="true">
-                  <span>TUTORIEL</span><span>APERÇU</span><span>DURÉE</span><span>ÉTAT</span><span></span>
+                  <span>VIDÉO</span><span>APERÇU</span><span>DURÉE</span><span>ÉTAT</span><span></span>
                 </div>
                 <div class="pedago-library-list" id="pedagogie-library-list" data-astra-close-on-click></div>
               </div>
@@ -1050,7 +1048,7 @@
             <div class="pedago-reading" id="pedagogie-reading" hidden>
               <div class="pedago-reading-box">
                 <div data-chroma-stage></div>
-                <h3 class="pedago-reading-title" id="pedagogie-reading-title">Analyse du tutoriel</h3>
+                <h3 class="pedago-reading-title" id="pedagogie-reading-title">Analyse de la vidéo</h3>
                 <p class="pedago-reading-name" id="pedagogie-reading-name"></p>
                 <p class="pedago-reading-step" id="pedagogie-reading-step" aria-live="polite"></p>
                 <p class="pedago-reading-elapsed" id="pedagogie-reading-elapsed"></p>
@@ -1062,7 +1060,7 @@
               </div>
             </div>
             <div class="pedago-stage">
-              <section class="tr-cinema-shell" id="pedagogie-main" aria-label="Lecteur de tutoriel">
+              <section class="tr-cinema-shell" id="pedagogie-main" aria-label="Lecteur de vidéo">
                 <div class="tr-cinema-stage" id="pedagogie-video-frame">
                   <section class="pedagogie-card is-video" id="pedagogie-video-card" style="display: none;">
                     <video class="pedagogie-video-player" id="pedagogie-video-player" preload="metadata" controls playsinline controlslist="nodownload nofullscreen noremoteplayback noplaybackrate" disablepictureinpicture></video>
@@ -1070,7 +1068,7 @@
                   <button type="button" class="pedago-video-size" id="pedagogie-video-size" aria-label="Agrandir la vidéo" aria-pressed="false" aria-controls="pedagogie-video-frame" title="Agrandir la vidéo"><span aria-hidden="true">⤢</span></button>
 
                   <div class="tr-video-topline">
-                    <span><svg class="tr-i" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>TUTORIEL</span>
+                    <span><svg class="tr-i" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>VIDÉO</span>
                     <span class="pedagogie-format" id="pedagogie-format" style="display: none;"></span>
                   </div>
 
@@ -1133,7 +1131,7 @@
                   <span class="pedago-tools-spacer"></span>
                   <div class="pedago-options">
                     <button type="button" id="pedagogie-options-btn" aria-label="Plus d'options" title="Plus d'options" aria-haspopup="menu" aria-expanded="false" aria-controls="pedagogie-options-menu">⋯</button>
-                    <div id="pedagogie-options-menu" role="menu" aria-label="Options du tutoriel" hidden>
+                    <div id="pedagogie-options-menu" role="menu" aria-label="Options de la vidéo" hidden>
                       <button type="button" role="menuitem" class="tr-text-button pedagogie-secondary-btn" id="pedagogie-calibrate-btn" hidden title="Cliquez ensuite les 4 coins du clavier sur la vidéo : l'application lira les touches à l'image">Calibrer</button>
                       <button type="button" role="menuitem" class="tr-text-button pedagogie-secondary-btn" id="pedagogie-redo-btn" hidden title="Relire toute la vidéo et refaire l'analyse de ce que joue le pianiste">Refaire l'analyse</button>
                     </div>
@@ -1153,7 +1151,7 @@
                  aria-valuemin="25" aria-valuemax="72" aria-valuenow="38" tabindex="0"
                  title="Tirer pour agrandir le Copilote ou la vidéo · double-clic : largeur normale"></div>
 
-            <aside class="pedago-copilot" id="pedagogie-copilot-panel" aria-label="Copilote du tutoriel">
+            <aside class="pedago-copilot" id="pedagogie-copilot-panel" aria-label="Copilote de la vidéo">
               <header class="pedago-copilot-head">
                 <small class="pedago-copilot-name" id="pedagogie-copilot-name" hidden></small>
                 <div class="pedago-moment" id="pedagogie-moment" hidden>
@@ -2243,6 +2241,7 @@
 
     </div>
 
+    <section id="now-playing-float" role="region" aria-label="En cours de lecture" hidden></section>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

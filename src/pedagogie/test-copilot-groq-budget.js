@@ -46,6 +46,21 @@ for (const body of [compact, full]) {
   assert.ok(body.messages.some((m) => m.content === 'Phrase à conserver intégralement.'));
   assert.equal(body.messages.at(-1).content, params.message);
 }
+const chords = ['Dm', 'Gm', 'Bb', 'A', 'Dm', 'Gm', 'Bb', 'A'].map((label, i) => ({ label, start: i * 1.5, end: (i + 1) * 1.5 }));
+const bluesPitches = [74, 81, 77, 80, 84, 79];
+const noteEvents = Array.from({ length: 36 }, (_, i) => ({
+  midi: bluesPitches[i % bluesPitches.length], hand: 'rh', start: i / 3, end: i / 3 + 0.2,
+}));
+const scaleContext = { type: 'tutorial', name: 'Blues synthétique', key: 'Dm', duration: 12, chords, noteEvents,
+  moment: { start: 0, end: 6, now: 3, chosen: true } };
+for (const baseUrl of ['https://api.groq.com/openai/v1', 'https://example.test/v1']) {
+  store.set('piano-jazz-ai-config', JSON.stringify({ apiKey: 'fake-test', baseUrl, model: 'openai/gpt-oss-20b' }));
+  assert.ok((await sendCopilotMessage({ message: 'Explique-moi ce passage', context: scaleContext })).ok);
+  const prompt = captured.messages[0].content;
+  assert.match(prompt, /Blues scale \(Ré\).*main droite.*La♭.*♭5 sur Dm/);
+  assert.match(prompt, /uniquement les gammes jouées du relevé daté/);
+  assert.doesNotMatch(prompt, /bebop dominante|Dominant bebop/);
+}
 let calls = 0;
 global.fetch = async () => { calls++; return { ok: false, status: 413, text: async () => 'Limit 8000 Requested 11269' }; };
 store.set('piano-jazz-ai-config', JSON.stringify({ apiKey: 'fake-test', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-20b' }));
@@ -151,7 +166,7 @@ console.log('Groq 10503/8000 : réserve 8192 → 5561, prise identique, plan val
   const body = {
     max_completion_tokens: 1200,
     messages: [
-      { role: 'system', content: `Consignes.\n\n## Bibliothèque de mouvements de référence\n- ${filler}\n\n## Tutoriel en cours\nFichier : Amazing Grace\n${'note '.repeat(2400)}` },
+      { role: 'system', content: `Consignes.\n\n## Bibliothèque de mouvements de référence\n- ${filler}\n\n## Vidéo en cours\nFichier : Amazing Grace\n${'note '.repeat(2400)}` },
       { role: 'user', content: 'c’est qui Cory Henry ?' },
     ],
     tools: [{ function: { name: 'play_melody_chords', parameters: { description: 'y'.repeat(1800) } } }, { function: { name: 'play_voicing' } }],
@@ -159,7 +174,7 @@ console.log('Groq 10503/8000 : réserve 8192 → 5561, prise identique, plan val
   const fitted = fitGroqRequest('https://api.groq.com/openai/v1', body);
   const system = fitted.messages[0].content;
   assert.ok(!system.includes('Bibliothèque de mouvements'), 'bibliothèque retirée pour une question qui n’en parle pas');
-  assert.ok(system.includes('## Tutoriel en cours') && system.includes('Amazing Grace'), 'le tuto joint reste entier');
+  assert.ok(system.includes('## Vidéo en cours') && system.includes('Amazing Grace'), 'le tuto joint reste entier');
   assert.equal(fitted.messages[1].content, 'c’est qui Cory Henry ?');
   assert.ok(JSON.stringify({ m: fitted.messages, t: fitted.tools }).length / 3.2 + fitted.max_completion_tokens <= 8000, 'tient dans 8 000 jetons');
   assert.equal(body.messages[0].content.includes('Bibliothèque de mouvements'), true, 'la requête d’origine n’est pas modifiée');

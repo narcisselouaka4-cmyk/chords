@@ -161,10 +161,10 @@ export function attackGroups(notes, chords = []) {
 
 /**
  * Les faits décodés d'un passage, regroupés : une phrase par idée, pas une par note.
- * @param {{notes: object[], chords: object[], start?: number, end?: number}} params
+ * @param {{notes: object[], chords: object[], start?: number, end?: number, includeScaleFits?: boolean}} params
  * @returns {string[]} lignes pour le contexte du Copilote ; vide si rien n'est reconnu
  */
-export function decodedLines({ notes = [], chords = [], start = 0, end = Infinity } = {}) {
+export function decodedLines({ notes = [], chords = [], start = 0, end = Infinity, includeScaleFits = true } = {}) {
   const inWindow = mergeTutorialNotes(notes || []).filter((n) => n.start >= start && n.start < end);
   if (!inWindow.length) return [];
   const facts = new Map();
@@ -191,7 +191,7 @@ export function decodedLines({ notes = [], chords = [], start = 0, end = Infinit
   }
 
   // Lignes : la gamme qui contient leurs notes ; les lignes voisines de même gamme regroupées.
-  const lines = linePhrases(inWindow).map((p) => lineScale(p, chords)).filter(Boolean);
+  const lines = includeScaleFits ? linePhrases(inWindow).map((p) => lineScale(p, chords)).filter(Boolean) : [];
   for (let i = 0; i < lines.length;) {
     let j = i;
     while (j + 1 < lines.length && lines[j + 1].scale === lines[i].scale) j += 1;
@@ -220,5 +220,7 @@ export function decodedLines({ notes = [], chords = [], start = 0, end = Infinit
   return ['', '## Ce que l\'application reconnaît ici (calculé d\'après ses notes : à expliquer simplement, sans liste de notes)',
     ...excerpt,
     ...(excerpt.length < summary.length ? [`${summary.length - excerpt.length} autres types repérés dans le relevé.`] : []),
-    'Pars de l\'idée (le nom de la gamme ou du voicing), puis comment la retrouver au clavier ; relie-la à ce que dit le prof. N\'ajoute pas de gamme ni de type de voicing qui ne figure pas ici.'];
+    includeScaleFits
+      ? 'Pars de l\'idée (le nom de la gamme ou du voicing), puis comment la retrouver au clavier ; relie-la à ce que dit le prof. N\'ajoute pas de gamme ni de type de voicing qui ne figure pas ici.'
+      : 'Pars du type de voicing calculé et explique comment le retrouver au clavier.'];
 }

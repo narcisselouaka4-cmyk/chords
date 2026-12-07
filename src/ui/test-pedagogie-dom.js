@@ -434,7 +434,7 @@ check('Prêt : un message ouvre le tuto quand il n’est pas déjà visible dans
   && tabCode.includes("id: 'pedagogie-ready-toast'")
   && /function openTutorialAnywhere\(path[,)]/.test(tabCode));
 check('Un tuto trop long, ou une analyse qui n\'aboutit pas, est dit (et « Relancer l\'analyse »)',
-  tabCode.includes("title = 'Tutoriel trop long'") && tabCode.includes("title = 'L\\'analyse n\\'a pas abouti'")
+  tabCode.includes("title = 'Vidéo trop longue'") && tabCode.includes("title = 'L\\'analyse n\\'a pas abouti'")
   && /els\.readingRetry\?\.addEventListener\('click', \(\) => \{ analyzeSelected\(\); \}\)/.test(tabCode));
 
 // ---------------------------------------------------------------------------
@@ -445,7 +445,7 @@ check('Une seule entrée Tutoriels dans la sous-navigation, plus de bande ni ret
   !html.includes('id="pedagogie-back-btn"')
   && html.indexOf('id="pedagogie-library-btn"') < html.indexOf('id="practice-body"')
   && /id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"/.test(html)
-  && html.includes('<span>Tutoriels</span>') && tabCode.includes('`Tutoriels, ${tutorials.length}`')
+  && html.includes('<span>Vidéos</span>') && tabCode.includes('`Vidéos, ${tutorials.length}`')
   && !/<div class="tr-view-heading">/.test(html.slice(html.indexOf('id="practice-view-pedagogie"'), html.indexOf('id="pedagogie-home"'))));
 check('Le tiroir « Bibliothèque » (recherche, filtre, renommer, supprimer) remplace le dossier ; pas de liste « Mes tutoriels »',
   html.includes('id="pedagogie-library-drawer"') && html.includes('id="pedagogie-library-list"') && html.includes('data-astra-open="pedagogie-library-drawer"')
@@ -667,7 +667,7 @@ check('Le contexte : la structure avant la grille, le passage situé dans la str
   && /lines\.push\(\.\.\.structureMomentLines\(context\.structure, context\.moment\)\);/.test(clientCode)
   && /lines\.push\(\.\.\.movesLines\(lineMoves\(\{ notes: context\.noteEvents, chords: context\.chords, structure: context\.structure, start: context\.moment\.start, end: context\.moment\.end \}\)\)\);/.test(clientCode));
 check('Règle 21 : la progression est la boucle, jamais la liste des accords joués',
-  readText('src/pedagogie/copilot-client.js').includes("21. Progression d'un tutoriel") && readText('src/pedagogie/copilot-client.js').includes('jamais avec la liste des accords joués du début à la fin'));
+  readText('src/pedagogie/copilot-client.js').includes("21. Progression d'une vidéo") && readText('src/pedagogie/copilot-client.js').includes('jamais avec la liste des accords joués du début à la fin'));
 
 // ---------------------------------------------------------------------------
 // 20. [Claude] — 2026-10-04 — La vitesse des exemples (Narcisse : « régler la vitesse selon ce

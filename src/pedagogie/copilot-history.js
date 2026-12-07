@@ -320,7 +320,7 @@ export function labelForConversationPath(tutorialPath) {
   // [Claude] — 2026-09-25 — Conversation d'un exercice (« exercice:<titre> ») : le titre tel quel (C6/9 garde sa barre).
   if (tutorialPath.startsWith('exercice:')) return tutorialPath.slice('exercice:'.length) || 'Exercice';
   const name = tutorialPath.split('/').pop();
-  return name || 'Tutoriel';
+  return name || 'Vidéo';
 }
 
 /** Texte complet à partager, sans les états d'attente ni les données internes. */

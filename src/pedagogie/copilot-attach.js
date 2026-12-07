@@ -232,10 +232,10 @@ export function createCopilotAttachments({
   }
 
   function attachAnalyzedTutorial(key, options) {
-    return attach(typeof key === 'string' && key.startsWith('youtube:') ? 'youtube' : 'tutorial', 'Tutoriel analysé', key, options, async () => {
+    return attach(typeof key === 'string' && key.startsWith('youtube:') ? 'youtube' : 'tutorial', 'Vidéo analysée', key, options, async () => {
       const source = await analyzedTutorial(key);
-      return source ? ready(mediaRef(source), source.title, { keyboard: source.keyboard, step: source.step }) : failure('Ce relevé de tutoriel est introuvable.');
-    }, 'Ce relevé de tutoriel ne peut pas être ouvert.');
+      return source ? ready(mediaRef(source), source.title, { keyboard: source.keyboard, step: source.step }) : failure('Ce relevé de vidéo est introuvable.');
+    }, 'Ce relevé de vidéo ne peut pas être ouvert.');
   }
 
   async function list(read) {

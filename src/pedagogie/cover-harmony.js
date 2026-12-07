@@ -149,8 +149,11 @@ function baseBuilder(chords, key) {
   const pattern = patterns[0]?.hits.size >= 2 && patterns[0].hits.size > (patterns[1]?.hits.size || 0)
     && (patterns[0].hits.size * base.length) / timeline.length >= 0.45 ? patterns[0] : null;
   const hits = pattern ? [...pattern.hits].sort((a, b) => a - b) : [];
+  const periods = hits.slice(1).map((at, i) => at - hits[i]).filter((seconds) => seconds >= 4).sort((a, b) => a - b);
+  const scaleLoop = periods.length ? { period: periods[Math.floor(periods.length / 2)], starts: hits } : null;
   return { base: base.sort((a, b) => a.index - b.index),
     order: pattern?.degrees.map((d) => base.find((item) => item.index === d).degree) ?? null,
+    scaleLoop,
     repriseStarts: hits.slice(1).filter((t, i) => t - hits[i] >= 10) };
 }
 
@@ -204,6 +207,7 @@ export function coverHarmony(chords, notes, key, coverage, announcedKey = null) 
   const boundaryRoot = clips.length === 1 ? repeatedBoundaryBass(notes, clips[0].span) : null;
   const overall = announced ?? bestKey(heard, hint, boundaryRoot);
   const parts = [];
+  const scaleLoops = [];
   const tonalities = new Map();
   for (const { span, clip } of clips) {
     const runs = tonalRuns(clip, hint, boundaryRoot);
@@ -220,6 +224,7 @@ export function coverHarmony(chords, notes, key, coverage, announcedKey = null) 
         tonalities.get(id).chords.push(...group);
       }
       const data = tonic ? baseBuilder(group, tonic) : { base: [], order: null, repriseStarts: [] };
+      if (data.scaleLoop) scaleLoops.push({ start, end, ...data.scaleLoop });
       const entry = data.order && group.find((c) => isTonic(c, tonic));
       const introEnd = !parts.length && entry && entry.start - start >= 1.5
         && entry.start < 8 ? entry.start : null;
@@ -240,5 +245,5 @@ export function coverHarmony(chords, notes, key, coverage, announcedKey = null) 
     const { base, order } = baseBuilder(items, tonic);
     return { key: tonic, base, order, seconds: items.reduce((sum, c) => sum + c.dur, 0) };
   }).sort((a, b) => Number(sameKey(b.key, announced)) - Number(sameKey(a.key, announced)) || b.seconds - a.seconds);
-  return { key: bases[0]?.key ?? overall, base: bases[0]?.base ?? [], order: bases[0]?.order ?? null, bases, parts, grid };
+  return { key: bases[0]?.key ?? overall, base: bases[0]?.base ?? [], order: bases[0]?.order ?? null, bases, parts, grid, scaleLoops };
 }

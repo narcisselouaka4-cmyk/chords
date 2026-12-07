@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bindMediaSource, createNowPlaying } from './now-playing.js';
+import { floatVisible } from '../ui/components/now-playing-dock.js';
 import { bindTutorialReplayLink } from '../ui/components/tutorial-replay-link.js';
 
 function source(registry, id, kind = id, { withVolume = false } = {}) {
@@ -59,7 +60,7 @@ test('instantané, abonnement, événement DOM, transport et désinscription', (
   registry.seek(8);
   registry.toggle();
   assert.deepEqual(registry.current(), {
-    id: 'studio', kind: 'studio', label: 'studio', title: 'Morceau studio', playing: false, paused: true, position: 8, duration: 20, volume: null,
+    id: 'studio', kind: 'studio', label: 'studio', title: 'Morceau studio', playing: false, paused: true, position: 8, duration: 20, volume: null, origin: null, video: null,
   });
   registry.goTo();
   registry.toggle();
@@ -74,117 +75,53 @@ test('instantané, abonnement, événement DOM, transport et désinscription', (
   assert.equal(registry.current(), null);
 });
 
-test('mode simultané, ordre des départs et retour à une seule lecture', () => {
+test('les commandes ciblées reprennent un lecteur en pause et mettent le précédent en pause', () => {
   const registry = createNowPlaying();
   const a = source(registry, 'studio');
   const b = source(registry, 'analysis');
-  assert.equal(registry.isSimultaneous(), false);
-  registry.setSimultaneous(true);
   a.play();
+  a.seek(6);
   b.play();
-  assert.deepEqual(registry.list().map(({ id, playing }) => [id, playing]), [['analysis', true], ['studio', true]]);
-  assert.deepEqual(registry.current(), registry.list()[0]);
-  registry.setSimultaneous(false);
-  assert.deepEqual(registry.list().map(({ id, playing, paused }) => [id, playing, paused]), [['analysis', true, false], ['studio', false, true]]);
+  assert.equal(registry.current().id, 'analysis');
   registry.toggle('studio');
   assert.equal(registry.current().id, 'studio');
+  assert.equal(registry.current().position, 6);
   assert.deepEqual(a.actions, ['play', 'pause', 'play']);
   assert.deepEqual(b.actions, ['play', 'pause']);
 });
 
-test('le retour au mode exclusif conserve une lecture déjà en cours si la dernière est en pause', () => {
-  const registry = createNowPlaying();
-  const a = source(registry, 'a');
-  const b = source(registry, 'b');
-  registry.setSimultaneous(true);
+test('la fenêtre suit la vue d’origine pendant la lecture et la pause', () => {
+  const origin = { tab: 'copilot', subtab: 'copilot' };
+  const views = [
+    { tab: 'copilot', subtab: 'copilot' },
+    { tab: 'copilot', subtab: 'pedagogie' },
+    { tab: 'practice', subtab: 'exercise' },
+    { tab: 'studio', subtab: null },
+  ];
+  for (const [view, expected] of views.map((view, index) => [view, index > 0])) {
+    assert.equal(floatVisible({ entry: { origin, playing: true }, view }), expected);
+    assert.equal(floatVisible({ entry: { origin, paused: true }, view }), expected);
+    assert.equal(floatVisible({ entry: { origin }, view }), false);
+  }
+  assert.equal(floatVisible({ entry: null, view: views[1] }), false);
+  assert.equal(floatVisible({ entry: { playing: true }, view: views[1] }), false);
+});
+
+test('le départ capture la vue, la reprise depuis une autre vue conserve l’origine', () => {
+  const doc = new EventTarget();
+  doc.documentElement = { dataset: { appTab: 'copilot' } };
+  const practice = { dataset: { trainingView: 'copilot' } };
+  doc.getElementById = () => practice;
+  const registry = createNowPlaying({ eventTarget: doc });
+  const a = source(registry, 'copilote');
   a.play();
-  b.play();
-  registry.toggle('b');
-  registry.setSimultaneous(false);
-  assert.equal(a.isPlaying(), true);
-  assert.equal(b.isPaused(), true);
-});
-
-test('commandes par identifiant, volume borné et retenu par source', () => {
-  const registry = createNowPlaying();
-  const a = source(registry, 'a', 'analysis', { withVolume: true });
-  const b = source(registry, 'b', 'studio', { withVolume: true });
-  const c = source(registry, 'c');
-  registry.setSimultaneous(true);
-  a.play(); b.play(); c.play();
-  registry.seek('a', 30);
-  registry.seek('b', 7);
-  registry.goTo('a');
-  registry.setVolume('a', 0.25);
-  registry.setVolume('b', -1);
-  registry.setVolume('c', 0.5);
-  registry.setVolume('a', NaN);
-  assert.deepEqual(registry.list().map(({ id, position, volume }) => [id, position, volume]), [['c', 0, null], ['b', 7, 0], ['a', 20, 0.25]]);
-  assert.deepEqual(a.actions, ['play', 'goTo']);
-  registry.setVolume('b', 3);
-  assert.equal(b.getVolume(), 1);
-  registry.stop('a');
-  assert.deepEqual(registry.list().map(({ id }) => id), ['c', 'b']);
-  registry.unregisterSource('a');
-  const reopened = source(registry, 'a', 'analysis', { withVolume: true });
-  reopened.play();
-  assert.equal(reopened.getVolume(), 0.25);
-});
-
-test('pause générale, reprise individuelle et arrêt général, y compris des lectures en pause', () => {
-  const registry = createNowPlaying();
-  const a = source(registry, 'a');
-  const b = source(registry, 'b');
-  registry.setSimultaneous(true);
-  a.play(); b.play();
-  a.seek(4);
-  registry.pauseAll();
-  assert.equal(registry.list().length, 2);
-  assert.ok(registry.list().every((entry) => entry.paused));
-  registry.toggle('a');
-  assert.equal(registry.current().position, 4);
-  registry.stopAll();
-  assert.deepEqual(registry.list(), []);
-  assert.equal(registry.current(), null);
-  assert.deepEqual(a.actions, ['play', 'pause', 'play', 'stop']);
-  assert.deepEqual(b.actions, ['play', 'pause', 'stop']);
-});
-
-test('abonnement et événement DOM au changement de mode, de liste et de volume', () => {
-  const eventTarget = new EventTarget();
-  const registry = createNowPlaying({ eventTarget });
-  const observations = [];
-  const events = [];
-  registry.subscribe((state) => observations.push([state?.id, registry.isSimultaneous(), registry.list().map(({ volume }) => volume)]));
-  eventTarget.addEventListener('now-playing-change', ({ detail }) => events.push(detail?.id));
-  const a = source(registry, 'a', 'analysis', { withVolume: true });
-  const b = source(registry, 'b');
-  registry.setSimultaneous(true);
-  a.play(); b.play();
-  registry.setVolume('a', 0.33);
-  registry.unregisterSource('a');
-  assert.deepEqual(observations, [[undefined, true, []], ['a', true, [1]], ['b', true, [null, 1]], ['b', true, [null, 0.33]], ['b', true, [null]]]);
-  assert.deepEqual(events, observations.map(([id]) => id));
-});
-
-test('le mode est retenu après rechargement et reste utilisable sans stockage', () => {
-  const stored = new Map();
-  const storage = { getItem: (key) => stored.get(key), setItem: (key, value) => stored.set(key, value) };
-  const registry = createNowPlaying({ storage });
-  assert.equal(registry.isSimultaneous(), false);
-  registry.setSimultaneous(true);
-  assert.equal(stored.get('pjc.nowPlaying.simultaneous'), 'true');
-  const reloaded = createNowPlaying({ storage });
-  assert.equal(reloaded.isSimultaneous(), true);
-  reloaded.setSimultaneous(false);
-  assert.equal(createNowPlaying({ storage }).isSimultaneous(), false);
-
-  const inaccessible = { getItem() { throw Error('stockage inaccessible'); }, setItem() { throw Error('stockage inaccessible'); } };
-  const restricted = createNowPlaying({ storage: inaccessible });
-  assert.equal(restricted.isSimultaneous(), false);
-  restricted.setSimultaneous(true);
-  assert.equal(restricted.isSimultaneous(), true);
-  assert.equal(createNowPlaying({ storage: null }).isSimultaneous(), false);
+  practice.dataset.trainingView = 'pedagogie';
+  registry.toggle();
+  registry.toggle();
+  assert.deepEqual(registry.current().origin, { tab: 'copilot', subtab: 'copilot' });
+  registry.stop();
+  a.play();
+  assert.deepEqual(registry.current().origin, { tab: 'copilot', subtab: 'pedagogie' });
 });
 
 class Video extends EventTarget {
@@ -278,8 +215,6 @@ test('le volume natif suit le registre, y compris après remontage du média', a
   const options = { id: 'video', kind: 'pedagogie', label: 'Pédagogie', title: () => 'Vidéo', goTo() {} };
   const detach = bindMediaSource(video, options, registry);
   await video.play();
-  registry.setVolume('video', 0.45);
-  assert.equal(video.volume, 0.45);
   video.volume = 0.6;
   video.dispatchEvent(new Event('volumechange'));
   assert.equal(registry.current().volume, 0.6);

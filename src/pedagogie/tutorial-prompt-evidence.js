@@ -30,6 +30,7 @@ export function asksForCoverAnalysis(question = '') {
 }
 
 export const COVER_ANALYSIS_GUIDANCE = 'Réponds directement avec les rubriques Tonalité, Accords de base, Parties et Techniques. Donne les tonalités et les degrés fournis, les parties datées et les premières occurrences des techniques avec leur nom anglais. Signale les éléments indéterminés et la couverture partielle si elle est indiquée. Utilise uniquement les résultats calculés. Aucune phrase d’accroche, aucun commentaire général.';
+export const PLAYED_SCALE_GUIDANCE = 'Pour attribuer une gamme au jeu dans la vidéo, nomme uniquement les gammes jouées du relevé daté et explique la note caractéristique et son rôle sur les accords. Si une autre gamme contient les mêmes notes sans être confirmée, précise que le relevé ne la montre pas jouée en entier.';
 
 function stamp(seconds) {
   const tenths = Math.round(seconds * 10);
@@ -130,7 +131,7 @@ export function longTutorialPromptEvidence(context, question = '') {
   })), 16, 950);
   const lines = [];
   if (plan.length) {
-    lines.push('## Chapitres du tutoriel', ...plan);
+    lines.push('## Chapitres de la vidéo', ...plan);
     if (plan.length < chapters.length) lines.push(`${chapters.length - plan.length} autres chapitres.`);
   }
   if (Array.isArray(context.coverage)) {
@@ -286,4 +287,4 @@ function phraseLines(attacks) {
   return phrases.map((phrase) => `${datedRange(phrase[0].start, phrase.at(-1).start)} ${phrase.map(({ midi }) => frenchNoteName(midi)).join(' → ')}`);
 }
 
-export const TUTORIAL_EVIDENCE_GUIDANCE = "Pour expliquer le tutoriel, croise la parole datée du professeur et ce qu'il joue. Réponds en français et conserve les citations dans la langue d’origine. Ses explications priment pour comprendre son intention. Si la parole et le relevé divergent, signale le désaccord et l'incertitude de la transcription ou du relevé. La voix du dessus est calculée à partir des attaques relevées : relie-la au passage montré et distingue-la de la basse, des noms d'accords et du jeu MIDI de l'utilisateur. Si les données ne permettent pas d'identifier les notes ou le passage, dis que tu ne sais pas. N'invente aucune note ni parole. Ne nomme que les techniques, gammes et voicings fournis par l'application.";
+export const TUTORIAL_EVIDENCE_GUIDANCE = "Pour expliquer la vidéo, croise la parole datée du professeur et ce qu'il joue. Réponds en français et conserve les citations dans la langue d’origine. Ses explications priment pour comprendre son intention. Si la parole et le relevé divergent, signale le désaccord et l'incertitude de la transcription ou du relevé. La voix du dessus est calculée à partir des attaques relevées : relie-la au passage montré et distingue-la de la basse, des noms d'accords et du jeu MIDI de l'utilisateur. Si les données ne permettent pas d'identifier les notes ou le passage, dis que tu ne sais pas. N'invente aucune note ni parole. Ne nomme que les techniques, gammes et voicings fournis par l'application.";

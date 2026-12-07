@@ -70,7 +70,7 @@ const inferred = inferredTutorialChapters({ coverage: [{ start: 0, end: 240 }], 
   parts: [{ start: 0, end: 140, key: 'C' }, { start: 140, end: 240, key: 'Ab' }],
   speech: [{ start: 200, text: 'Maintenant, essayons avec une autre mélodie.' }] });
 assert.deepEqual(inferred.map(({ start, title }) => [start, title]), [
-  [0, 'Début du tutoriel'], [60, 'Changement de progression repéré'], [140, 'Tonalité estimée : Ab'],
+  [0, 'Début de la vidéo'], [60, 'Changement de progression repéré'], [140, 'Tonalité estimée : Ab'],
   [200, 'Maintenant, essayons avec une autre mélodie.'],
 ]);
 

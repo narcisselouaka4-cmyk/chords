@@ -2184,7 +2184,7 @@ async function createPlayerForAnalysis(analysis) {
     const { element } = currentPlayer;
     const detach = bindMediaSource(element, {
       id: 'analysis', kind: 'analysis', label: 'Analyse', title: () => currentFileName,
-      goTo: () => goToPlayback('analysis'),
+      goTo: () => goToPlayback('analysis'), origin: { tab: 'analysis', subtab: null },
     });
     detachPlayback = () => { detach(); URL.revokeObjectURL(blobUrl); };
     for (const event of ['playing', 'pause', 'ended']) element.addEventListener(event, updatePlayButton);

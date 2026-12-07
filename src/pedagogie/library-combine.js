@@ -143,11 +143,11 @@ export function libraryCatalogue(tutorials = [], { compact = false } = {}) {
   // Petits budgets (Groq gratuit : 8 000 jetons par minute) : identifiant et nom seulement.
   if (compact) {
     return ['Exercices (transposables) :', ...movementsLibrary.movements.map((m) => `- ${m.id} : ${m.name}`),
-      'Tutoriels relevés :', ...tutorials.filter((t) => t.notes.length).map((t) => `- ${t.id} : ${t.title}${t.key ? ` (${t.key})` : ''}`)].join('\n');
+      'Vidéos relevées :', ...tutorials.filter((t) => t.notes.length).map((t) => `- ${t.id} : ${t.title}${t.key ? ` (${t.key})` : ''}`)].join('\n');
   }
   if (!exerciseLines) exerciseLines = buildExerciseLines();
   const lines = [...exerciseLines];
-  lines.push('', '### Tutoriels relevés (Pédagogie IA : notes lues dans la vidéo du pianiste)');
+  lines.push('', '### Vidéos relevées (Pédagogie IA : notes lues dans la vidéo du pianiste)');
   if (!tutorials.length) lines.push('- (aucun relevé disponible)');
   for (const t of tutorials) {
     lines.push(`- ${t.id} : ${t.title} — ${t.key ? `en ${t.key}, ` : ''}${clock(t.duration)}, ${t.notes.length ? `${t.notes.length} notes relevées` : 'aucune note relevée (pas combinable)'}`);
@@ -201,7 +201,7 @@ export function consultLibrary(rawArgs, tutorials = []) {
     const notes = tutorial.notes.filter((n) => n.start >= from && n.start < to);
     const segs = tutorial.segments.filter((s) => s.start >= from && s.start < to);
     const lines = compactTimeline(notes, segs, { maxLines: 60 });
-    return { ok: true, content: `Tutoriel ${tutorial.id} — ${tutorial.title}\n${tutorial.key ? `Tonalité relevée : ${tutorial.key} ; ` : ''}durée ${clock(tutorial.duration)} ; extrait ${clock(from)}–${clock(to)} (mm:ss ; « MG | MD »).\n${lines.join('\n')}` };
+    return { ok: true, content: `Vidéo ${tutorial.id} — ${tutorial.title}\n${tutorial.key ? `Tonalité relevée : ${tutorial.key} ; ` : ''}durée ${clock(tutorial.duration)} ; extrait ${clock(from)}–${clock(to)} (mm:ss ; « MG | MD »).\n${lines.join('\n')}` };
   }
   return { ok: false, error: `élément inconnu : ${String(args?.id || '').slice(0, 60)} (utilise un identifiant du catalogue)` };
 }
@@ -555,15 +555,15 @@ export const CONSULT_LIBRARY_TOOL = {
   type: 'function',
   function: {
     name: 'consult_library',
-    description: 'Détail d\'un élément de la bibliothèque (identifiant du catalogue) : pour un exercice, ses accords et les notes de chaque main dans la tonalité demandée ; pour un tutoriel, la chronologie relevée (accords et notes, mm:ss) entre deux instants. À utiliser avant de combiner, pour choisir ce qui va ensemble.',
+    description: 'Détail d\'un élément de la bibliothèque (identifiant du catalogue) : pour un exercice, ses accords et les notes de chaque main dans la tonalité demandée ; pour une vidéo, la chronologie relevée (accords et notes, mm:ss) entre deux instants. À utiliser avant de combiner, pour choisir ce qui va ensemble.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         id: { type: 'string', description: 'Identifiant du catalogue (ex. « latin-ellen-lick-3 », « study-turnaround », « tuto-04028adb »).' },
         key: { type: 'string', description: 'Exercice : tonalité voulue (« D », « Ré », « Am »). Par défaut, celle où il est écrit.' },
-        start: { type: 'number', description: 'Tutoriel : début de l\'extrait, en secondes.' },
-        end: { type: 'number', description: 'Tutoriel : fin de l\'extrait, en secondes.' },
+        start: { type: 'number', description: 'Vidéo : début de l\'extrait, en secondes.' },
+        end: { type: 'number', description: 'Vidéo : fin de l\'extrait, en secondes.' },
       },
       required: ['id'],
     },
@@ -574,7 +574,7 @@ export const COMBINE_LIBRARY_TOOL = {
   type: 'function',
   function: {
     name: 'combine_library',
-    description: 'Assemble des éléments de la bibliothèque (exercices et tutoriels relevés) et prépare un exemple sous ta réponse (Écouter). mode « chain » : bout à bout ; « overlay » : ensemble (ex. la main droite du Lick 3 sur la main gauche du II–V–I). Chaque élément peut être transposé (key), mis à un tempo (tempo) ou ralenti (speed), réduit à une main (hand), répété (repeat) ; pour un tutoriel, choisis l\'extrait (start, end en secondes, 60 s au plus). Les notes viennent des sources : ne prétends pas avoir ajouté ce que l\'outil ne fait pas (pas de nouvelle note, pas d\'ornement inventé).',
+    description: 'Assemble des éléments de la bibliothèque (exercices et vidéos relevées) et prépare un exemple sous ta réponse (Écouter). mode « chain » : bout à bout ; « overlay » : ensemble (ex. la main droite du Lick 3 sur la main gauche du II–V–I). Chaque élément peut être transposé (key), mis à un tempo (tempo) ou ralenti (speed), réduit à une main (hand), répété (repeat) ; pour une vidéo, choisis l\'extrait (start, end en secondes, 60 s au plus). Les notes viennent des sources : ne prétends pas avoir ajouté ce que l\'outil ne fait pas (pas de nouvelle note, pas d\'ornement inventé).',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -593,8 +593,8 @@ export const COMBINE_LIBRARY_TOOL = {
               hand: { type: 'string', enum: ['both', 'left', 'right'], description: 'Les deux mains (défaut), la gauche ou la droite.' },
               tempo: { type: 'number', description: 'Exercice : tempo de cet élément, à la noire.' },
               speed: { type: 'number', description: 'Vitesse relative, de 0.5 à 1.5.' },
-              start: { type: 'number', description: 'Tutoriel : début de l\'extrait, en secondes.' },
-              end: { type: 'number', description: 'Tutoriel : fin de l\'extrait, en secondes.' },
+              start: { type: 'number', description: 'Vidéo : début de l\'extrait, en secondes.' },
+              end: { type: 'number', description: 'Vidéo : fin de l\'extrait, en secondes.' },
               repeat: { type: 'integer', description: 'Nombre de fois (1 à 8).' },
               at: { type: 'number', description: 'Superposition : départ de cet élément, en secondes après le début.' },
             },
@@ -607,7 +607,7 @@ export const COMBINE_LIBRARY_TOOL = {
   },
 };
 
-export const COMPACT_LIBRARY_GUIDANCE = `## Bibliothèque (exercices, tutoriels)
+export const COMPACT_LIBRARY_GUIDANCE = `## Bibliothèque (exercices, vidéos)
 Pour faire entendre des éléments de la bibliothèque, seuls ou combinés (enchaînés, superposés, transposés, au même tempo), appelle combine_library avec leurs identifiants ; ne dis jamais que tu ne peux pas les jouer. Nomme-les par leur nom.`;
 
 /** Version courte de l'outil, pour les petits budgets. */
@@ -629,5 +629,5 @@ export const COMPACT_COMBINE_LIBRARY_TOOL = {
   },
 };
 
-export const LIBRARY_GUIDANCE = `## Bibliothèque de l'application (exercices et tutoriels)
+export const LIBRARY_GUIDANCE = `## Bibliothèque de l'application (exercices et vidéos)
 Tu peux puiser dans toute la bibliothèque ci-dessous pour réutiliser son contenu et faire des combinaisons : enchaîner des éléments, les superposer (une main de l'un, une main de l'autre), les transposer dans une autre tonalité, les mettre au même tempo. consult_library donne le détail d'un élément ; combine_library prépare l'exemple à écouter. Dès que le pianiste demande d'entendre un ou plusieurs éléments de la bibliothèque (« joue le Lick 1 puis le montuno »), appelle combine_library : ne dis jamais que tu ne peux pas les faire entendre. Pour que des éléments aillent ensemble, mets-les dans la même tonalité et le même tempo, et dis pourquoi ils se marient (accords communs, même fonction). Nomme les éléments par leur nom, jamais par leur identifiant. Les notes viennent des sources : l'application ne compose rien.`;

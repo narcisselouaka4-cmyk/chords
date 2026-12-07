@@ -948,7 +948,7 @@ function spawnTutorialProcess(command, args) {
 }
 
 async function inTutorialContext(clip, task) {
-  if (clip?.closing) throw new Error('Ce morceau de tutoriel est fermé.');
+  if (clip?.closing) throw new Error('Ce morceau de vidéo est fermé.');
   const work = tutorialProcess.run(clip || {}, task);
   if (!clip) return work;
   clip.pending.add(work);
@@ -1900,7 +1900,7 @@ function setupStudioIPC() {
     const target = await assertAllowedPath(destination);
     const library = await assertAllowedPath(path.join(APP_DATA_ROOT, LIBRARY_SUBDIR));
     if (path.extname(file).toLowerCase() !== '.mp4' || path.extname(target).toLowerCase() !== '.mp4'
-      || path.dirname(target) !== library) throw new Error('La destination doit être dans la bibliothèque de tutoriels.');
+      || path.dirname(target) !== library) throw new Error('La destination doit être dans la bibliothèque de vidéos.');
     const temporary = path.join(library, `.import-${randomUUID()}.part`);
     try {
       await fs.copyFile(file, temporary);
@@ -1921,10 +1921,10 @@ function setupStudioIPC() {
   })();
   ipcMain.handle('pedagogie:clip-open', async ({ sender }, source, { id, start, end } = {}) => {
     if (sender !== mainWindow?.webContents || typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) {
-      throw new Error('Analyse du tutoriel non autorisée.');
+      throw new Error('Analyse de la vidéo non autorisée.');
     }
     if (activeTutorialClip?.closing) await activeTutorialClip.closing;
-    if (activeTutorialClip) throw new Error('Un morceau de tutoriel est déjà en cours.');
+    if (activeTutorialClip) throw new Error('Un morceau de vidéo est déjà en cours.');
     const clip = { id, sender, controller: new AbortController(), dir: null, file: null, pending: new Set() };
     activeTutorialClip = clip;
     clip.close = () => {
@@ -1938,7 +1938,7 @@ function setupStudioIPC() {
     clip.cut = (async () => {
       const file = await assertAllowedPath(source);
       const ffmpeg = await resolveFfmpeg();
-      if (!ffmpeg) throw new Error('FFmpeg est nécessaire pour découper le tutoriel.');
+      if (!ffmpeg) throw new Error('FFmpeg est nécessaire pour découper la vidéo.');
       clip.controller.signal.throwIfAborted();
       clip.dir = await createTranscribeDir();
       const output = path.join(clip.dir, 'morceau.mp4');
@@ -1951,7 +1951,7 @@ function setupStudioIPC() {
         proc.once('error', reject);
         proc.once('close', (code) => {
           if (code === 0) resolve();
-          else reject(new Error(stderr || 'Le découpage du tutoriel a été interrompu.'));
+          else reject(new Error(stderr || 'Le découpage de la vidéo a été interrompu.'));
         });
       }));
       clip.controller.signal.throwIfAborted();
@@ -2284,7 +2284,7 @@ function setupStudioIPC() {
   ipcMain.handle('pedagogie:select-tutorial-folder', async () => {
     if (!mainWindow) return null;
     const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Dossier des tutoriels',
+      title: 'Dossier des vidéos',
       properties: ['openDirectory'],
     });
     // Chemin choisi par l'utilisateur via le dialogue natif : approuvé pour

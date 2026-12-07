@@ -59,8 +59,10 @@ function testDomContract() {
   // [Claude] — 2026-12-07 — Narcisse : le témoin à GAUCHE du bouton son, juste après la séparation.
   check(/<button[^>]*id="practice-midi-status"[^>]*aria-label="Clavier MIDI absent ou éteint[\s\S]*?<\/button>\s*<label class="vk-switch vk-sound-switch/.test(html)
     && !html.includes('practice-midi-status-text'), 'DOM — témoin MIDI seul, à gauche du son du clavier');
-  check(html.includes('id="global-playback-row"') && html.split('id="now-playing-dock"').length === 2
-    && !html.includes('id="keyboard-playing"'), 'DOM — un seul mini-lecteur dans la sous-navigation');
+  check(html.split('id="now-playing-float"').length === 2
+    && /<section id="now-playing-float" role="region" aria-label="En cours de lecture" hidden>/.test(html)
+    && !html.includes('id="now-playing-dock"') && !html.includes('id="global-playback-row"'),
+    'DOM — lecteur flottant unique, hors de la sous-navigation');
   check(/<div id="cover-keyboard" class="cover-keyboard" aria-label="Techniques jouées" aria-hidden="true">/.test(html)
     && /\.cover-keyboard\s*\{[^}]*position:\s*absolute/.test(readText('src/ui/components/cover-analysis.css'))
     && !readText('src/ui/components/cover-keyboard.js').includes('row.hidden'),

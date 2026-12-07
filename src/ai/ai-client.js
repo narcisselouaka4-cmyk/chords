@@ -52,7 +52,7 @@ function sleep(ms) {
 
 // [Claude] — 2026-09-25 — Un assistant qui aide un pianiste (Narcisse : « on reste un assistant, pas un coach »).
 const NARRATION_SYSTEM_PROMPT = 'Tu es un assistant musical (piano jazz et gospel) qui aide un pianiste à '
-  + "comprendre un tutoriel vidéo. On te donne la TRANSCRIPTION de ce que dit le pianiste dans la "
+  + "comprendre une vidéo. On te donne la TRANSCRIPTION de ce que dit le pianiste dans la "
   + "vidéo, et la GRILLE D'ACCORDS que l'application a relevée sur la même vidéo.\n\n"
   + 'Ta tâche : expliquer avec des mots simples, en français, ce que le pianiste de la vidéo enseigne — les '
   + "conseils qu'il donne, ce qu'il demande de travailler, et le lien avec les accords relevés.\n\n"
@@ -156,7 +156,7 @@ export async function explainNarration(segmentText, context = {}) {
 // inventé (une traduction ratée retombe sur le texte original, montré par
 // l'appelant), mêmes erreurs nommées 401/403 et 429.
 
-const NARRATION_TRANSLATION_PROMPT = 'Tu traduis la transcription d\'un tutoriel de piano. '
+const NARRATION_TRANSLATION_PROMPT = 'Tu traduis la transcription d\'une vidéo de piano. '
   + 'Traduis chaque passage en français, dans l\'ordre, sans rien ajouter ni retirer — '
   + 'ni titre, ni numérotation, ni commentaire. Un passage par ligne, autant de lignes '
   + 'que de passages fournis, même si un passage est vide.\n'

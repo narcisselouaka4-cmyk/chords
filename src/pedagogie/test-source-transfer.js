@@ -76,7 +76,7 @@ await test('La demande explicite de son propre jeu ne prend jamais la vidéo à 
   assert.match(request('Applique mon mouvement sur 2-5-1 en Do.').error, /pas ton jeu/);
 });
 await test('La demande explicite du pianiste ne prend jamais le jeu personnel à sa place', () => {
-  assert.match(request('Applique ses voicings sur 2-5-1 en Do.', own).error, /Ouvre le tutoriel/);
+  assert.match(request('Applique ses voicings sur 2-5-1 en Do.', own).error, /Ouvre la vidéo/);
 });
 await test('Sans sélection, sans notes, sans cible, les informations manquantes sont demandées', () => {
   assert.match(request('Applique ses voicings sur 2-5-1 en Do.', { ...context, moment: null }).error, /début et la fin/);

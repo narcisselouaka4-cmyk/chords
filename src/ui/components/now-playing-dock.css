@@ -1,175 +1,128 @@
-/* Lecteur partagé par la sous-navigation des onglets. */
-#global-playback-row:not(:has(.vk-now:not([hidden]))) { display: none; }
-.vk-now {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(380px, 42vw);
-  min-width: 138px;
-  margin-left: auto;
-  align-self: center;
-  height: 40px;
-  padding: 0 6px 0 5px;
+#now-playing-float {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 45;
+  box-sizing: border-box;
+  width: min(288px, calc(100vw - 32px));
   overflow: hidden;
   border: 1px solid var(--tr-border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--tr-surface);
-}
-.vk-now[hidden] { display: none; }
-.vk-now-art {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--tr-accent) 18%, transparent);
-  color: var(--tr-accent);
-}
-.vk-now-icon { transition: opacity .2s; }
-.vk-now-eq { position: absolute; inset: auto 0 5px; display: none; justify-content: center; align-items: flex-end; gap: 2px; height: 12px; }
-.vk-now-eq i { width: 3px; height: 4px; border-radius: 1px; background: currentColor; animation: vk-now-eq 1s ease-in-out infinite; }
-.vk-now-eq i:nth-child(2) { animation-delay: -.35s; }
-.vk-now-eq i:nth-child(3) { animation-delay: -.7s; }
-/* Pendant la lecture, l'égaliseur remplace l'icône ; en pause, l'icône de la source revient. */
-.vk-now:not(.is-paused) .vk-now-eq { display: flex; }
-.vk-now:not(.is-paused) .vk-now-icon { opacity: 0; }
-@keyframes vk-now-eq { 0%, 100% { height: 4px; } 50% { height: 12px; } }
-.vk-now-meta {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  min-width: 0;
-  width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--tr-text);
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
+  box-shadow: 0 10px 24px #0005;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
 }
-.vk-now-title { display: block; width: 100%; min-width: 0; overflow: hidden; font-size: 12px; font-weight: 600; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.vk-now-sub {
+
+#now-playing-float[hidden], .vk-now-picture[hidden] { display: none; }
+#now-playing-float.is-snapping { transition: transform 160ms ease-out; }
+#now-playing-float.is-dragging { transition: none; cursor: grabbing; }
+#now-playing-float.is-dragging :is(.vk-now-meta, .vk-now-picture) { cursor: grabbing; }
+
+/* Ces dialogues sont dans les vues isolées du thème Velours. */
+body:has(.tr-overlay:not([hidden]), .modal-overlay.astra-modal:not([style*="display: none"]))
+  > #now-playing-float { visibility: hidden; }
+
+.vk-now-picture {
   display: block;
   width: 100%;
+  max-height: max(0px, calc(var(--vk-now-floor, 100vh) - 96px));
+  padding: 0;
+  border: 0;
+  background: #100e12;
+  overflow: hidden;
+  cursor: grab;
+}
+.vk-now-picture canvas { display: block; width: 100%; aspect-ratio: 16 / 9; }
+
+.vk-now-controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 62px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+}
+.vk-now-art {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tr-accent) 16%, transparent);
+  color: var(--tr-accent);
+}
+.vk-now-meta {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 10.5px;
-  line-height: 1.2;
+  padding: 5px 1px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: color-mix(in srgb, var(--tr-text) 60%, transparent);
+  cursor: grab;
 }
-.vk-now-time { font-variant-numeric: tabular-nums; }
-.vk-now-meta:hover .vk-now-title { text-decoration: underline; text-underline-offset: 2px; }
-.vk-now-meta:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 2px; border-radius: 4px; }
+.vk-now-eq {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 14px;
+  height: 16px;
+  color: var(--tr-accent);
+  visibility: hidden;
+}
+.is-playing .vk-now-eq { visibility: visible; }
+.vk-now-eq i {
+  width: 2px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: vk-now-level 670ms ease-in-out infinite alternate;
+}
+.vk-now-eq i:nth-child(2) { animation-delay: -220ms; }
+.vk-now-eq i:nth-child(3) { animation-delay: -420ms; }
+@keyframes vk-now-level { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
+
 .vk-now-btn {
-  display: inline-grid;
+  display: grid;
+  flex: 0 0 30px;
   place-items: center;
-  flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
+  height: 30px;
   padding: 0;
   border: 0;
   border-radius: 50%;
+  color: inherit;
   background: transparent;
-  color: color-mix(in srgb, var(--tr-text) 80%, transparent);
   cursor: pointer;
-  transition: background .15s, color .15s, transform .1s;
 }
-.vk-now-btn:hover { background: var(--tr-border); color: var(--tr-text); }
-.vk-now-main { width: 30px; height: 30px; background: var(--tr-button); color: var(--tr-button-text); }
-.vk-now-main:hover { background: var(--tr-accent-strong); color: var(--tr-button-text); transform: scale(1.06); }
-.vk-now-main svg { margin-left: 1px; }
-.vk-now:not(.is-paused) .vk-now-main svg { margin-left: 0; }
-.vk-now-btn:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 1px; }
-.vk-now-progress { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; background: color-mix(in srgb, var(--tr-text) 10%, transparent); }
-.vk-now-progress > span { display: block; width: 0; height: 100%; background: var(--tr-accent); transition: width .25s linear; }
+.vk-now-btn:hover { background: var(--tr-border); }
+.vk-now-main { background: var(--tr-button); color: var(--tr-button-text); }
+.vk-now-main:hover { background: var(--tr-accent-strong); }
+#now-playing-float button:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: -2px; }
+
+.vk-now-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--tr-text) 10%, transparent);
+  pointer-events: none;
+}
+.vk-now-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--tr-accent);
+  transition: width 250ms linear;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .vk-now-eq i { animation: none; height: 8px; }
-  .vk-now-progress > span { transition: none; }
+  #now-playing-float.is-snapping, .vk-now-progress > span { transition: none; }
+  .vk-now-eq i { animation: none; }
 }
-
-/* Le panneau déroule une rangée et un volume par lecture. */
-.vk-now-list { position: relative; }
-.vk-now-count {
-  position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
-  border-radius: 8px; background: var(--tr-button); color: var(--tr-button-text);
-  font: 700 9.5px/16px var(--tr-mono, ui-monospace, monospace); text-align: center;
-}
-.vk-now-count[hidden] { display: none; }
-.vk-now-panel {
-  position: fixed; inset: 0 auto auto 0; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); max-width: calc(100vw - 16px); max-height: min(520px, var(--vk-now-available, 100vh)); margin: 0; padding: 0; overflow-x: hidden; overflow-y: auto;
-  border: 1px solid var(--tr-border); border-radius: 14px;
-  background: var(--tr-surface); color: var(--tr-text);
-  box-shadow: 0 18px 40px rgb(0 0 0 / 28%), 0 2px 8px rgb(0 0 0 / 16%);
-}
-.vk-now-panel:popover-open { animation: vk-now-panel-in .16s ease-out; }
-@keyframes vk-now-panel-in { from { opacity: 0; transform: translateY(-6px); } }
-.vk-now-panel-head, .vk-now-panel-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; }
-.vk-now-panel-head { border-bottom: 1px solid var(--tr-border); }
-.vk-now-panel-head strong { font-size: 13px; }
-.vk-now-panel-foot { border-top: 1px solid var(--tr-border); justify-content: flex-end; }
-.vk-now-panel-foot button {
-  height: 30px; padding: 0 12px; border: 1px solid var(--tr-border); border-radius: 8px;
-  background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
-}
-.vk-now-panel-foot button:hover { border-color: var(--tr-accent); }
-.vk-now-panel-foot button:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 2px; }
-/* Interrupteur « Simultané » (case à cocher au rôle switch). */
-.vk-now-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
-.vk-now-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.vk-now-switch-track {
-  position: relative; width: 32px; height: 18px; border-radius: 9px;
-  background: color-mix(in srgb, var(--tr-text) 22%, transparent); transition: background .15s;
-}
-.vk-now-switch-track::after {
-  content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
-  background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 30%); transition: transform .15s;
-}
-.vk-now-switch input:checked + .vk-now-switch-track { background: var(--tr-accent); }
-.vk-now-switch input:checked + .vk-now-switch-track::after { transform: translateX(14px); }
-.vk-now-switch input:focus-visible + .vk-now-switch-track { outline: 2px solid var(--tr-accent); outline-offset: 2px; }
-/* Une rangée par lecture : vignette, titre, commandes ; dessous, la barre puis le volume. */
-.vk-now-rows { display: block; min-width: 0; margin: 0; padding: 4px 0; list-style: none; }
-.vk-now-row {
-  display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; grid-template-areas: "art meta main stop" "bar bar bar bar" "vol vol vol vol";
-  box-sizing: border-box; width: 100%; min-width: 0; align-items: center; column-gap: 8px; row-gap: 7px; padding: 10px 14px;
-}
-.vk-now-row + .vk-now-row { border-top: 1px solid color-mix(in srgb, var(--tr-text) 8%, transparent); }
-.vk-now-row > .vk-now-art { grid-area: art; }
-.vk-now-row > .vk-now-meta { grid-area: meta; width: 100%; }
-.vk-now-row > [data-row-action="toggle"] { grid-area: main; }
-.vk-now-row > [data-row-action="stop"] { grid-area: stop; }
-.vk-now-row:not(.is-paused) .vk-now-eq { display: flex; }
-.vk-now-row:not(.is-paused) .vk-now-icon { opacity: 0; }
-.vk-now-row.is-paused .vk-now-eq { display: none; }
-.vk-now-row-bar { grid-area: bar; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--tr-text) 12%, transparent); overflow: hidden; }
-.vk-now-row-bar > span { display: block; width: 0; height: 100%; background: var(--tr-accent); transition: width .25s linear; }
-.vk-now-volume { grid-area: vol; display: flex; align-items: center; gap: 8px; color: color-mix(in srgb, var(--tr-text) 70%, transparent); font-size: 11px; }
-.vk-now-volume.is-off { font-style: italic; }
-.vk-now-volume input {
-  --vk-vol: 100%; flex: 1; min-width: 0; height: 14px; margin: 0; -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer;
-}
-.vk-now-volume input::-webkit-slider-runnable-track {
-  height: 3px; border-radius: 2px;
-  background: linear-gradient(to right, var(--tr-text) var(--vk-vol), color-mix(in srgb, var(--tr-text) 16%, transparent) var(--vk-vol));
-}
-.vk-now-volume input::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none; width: 11px; height: 11px; margin-top: -4px; border-radius: 50%; background: var(--tr-text);
-}
-.vk-now-volume input:focus-visible { outline: none; }
-.vk-now-volume input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tr-accent) 45%, transparent); }
-.vk-now-volume output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { .vk-now-panel:popover-open { animation: none; } }
-
-/* [Claude] — 2026-12-07 — Narcisse : le mini-lecteur au MILIEU de la rangée des sous-onglets. */
-#practice-subnav { position: relative; }
-#now-playing-dock:not([hidden]) { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; }

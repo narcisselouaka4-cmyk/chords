@@ -960,6 +960,7 @@ function registerStudioPlayback() {
     isPlaying: () => isPlaying, isPaused: () => studioPaused,
     position: getStudioCurrentTime, duration: getStudioDuration,
     play, pause, stop: () => { pause(); stop(); }, seek, goTo: () => goToPlayback('studio'),
+    origin: { tab: 'studio', subtab: null }, video: () => playerVideo,
     getVolume: () => Math.min(1, dbToGain(studioVolumeDb)),
     setVolume: (volume) => setStudioVolume(Math.max(-60, gainToDb(volume))),
   });

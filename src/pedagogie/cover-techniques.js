@@ -25,7 +25,7 @@ const SHAPES = {
 };
 const SCALE_TERMS = {
   major: 'Ionian', dorian: 'Dorian', phrygian: 'Phrygian', lydian: 'Lydian',
-  mixolydian: 'Mixolydian', aeolian: 'Aeolian', locrian: 'Locrian',
+  mixolydian: 'Mixolydian', aeolian: 'Natural minor', locrian: 'Locrian',
   'harmonic-minor': 'Harmonic minor', 'melodic-minor': 'Melodic minor',
   'phrygian-dominant': 'Phrygian dominant', 'double-harmonic': 'Double harmonic',
   'hungarian-minor': 'Hungarian minor', blues: 'Blues scale', 'major-blues': 'Major blues scale',
@@ -65,6 +65,34 @@ const patternFact = (id, term, detail, items, hand) => fact(id, term, detail,
   items[0].start, items.at(-1).end, items.flatMap(pitches), hand);
 const adjacent = (items, max) => items.every((a, i) => !i || a.start - items[i - 1].start <= max);
 const windows = (items, length) => items.slice(length - 1).map((_, i) => items.slice(i, i + length));
+const SCALE_FEATURES = {
+  blues: [[6], 1], 'major-blues': [[3], 1], 'harmonic-minor': [[11], 2],
+  dorian: [[9], 3], aeolian: [[8, 2], 2],
+  'bebop-dominant': [[11], 2], 'bebop-major': [[8], 2],
+};
+const RANGE_MINIMUM = 4;
+
+function coveredSeconds(spans) {
+  let seconds = 0;
+  let until = -Infinity;
+  for (const { start, end } of [...spans].sort((a, b) => a.start - b.start)) {
+    seconds += Math.max(0, end - Math.max(start, until));
+    until = Math.max(until, end);
+  }
+  return seconds;
+}
+
+export function habitualOctaveHands(notes) {
+  const hands = Map.groupBy(guessHands(notes), (note) => note.hand);
+  return new Set([...hands].filter(([, played]) => {
+    const doubled = attacks(played).flatMap(({ notes }) => {
+      const sorted = [...notes].sort((a, b) => a.midi - b.midi);
+      if (sorted.length !== 2 || sorted[1].midi - sorted[0].midi !== 12) return [];
+      return [{ start: Math.max(...sorted.map((n) => n.start)), end: Math.min(...sorted.map((n) => n.end)) }];
+    });
+    return coveredSeconds(doubled) > 0.4 * coveredSeconds(played);
+  }).map(([hand]) => hand));
+}
 
 function clusterFacts(notes, final) {
   const groups = attacks(notes);
@@ -343,25 +371,144 @@ function scaleFacts(groups, other, chords, key, hand) {
       if (key?.rootPc !== tonic && !bassAnchors) continue;
       const heard = unique(midis.map((m) => pc(m - tonic)));
       const scale = SCALES.find((s) => SCALE_TERMS[s.id] && s.intervals.join(',') === heard.join(','));
-      if (scale) out.push(patternFact(`scale-${scale.id}`, SCALE_TERMS[scale.id],
-        `La ligne parcourt la gamme de ${scaleLabel(tonic, scale.id)} jusqu’à son octave.`, phrase, hand));
+      if (scale) out.push({ ...patternFact(`scale-${scale.id}`, `${SCALE_TERMS[scale.id]} (${frenchNoteName(tonic + 60).replace(/\d+$/, '')})`,
+        `La ligne parcourt la gamme de ${scaleLabel(tonic, scale.id)} jusqu’à son octave.`, phrase, hand), tonic });
     }
   }
   return out;
 }
 
-export function coverTechniqueCandidates(notes, chords, key, { final = false } = {}) {
+function scaleWindows(start, end, loops) {
+  const result = [];
+  let cursor = start;
+  const add = (until, period, measured = false) => {
+    const duration = until - cursor;
+    const minimum = measured ? Math.min(RANGE_MINIMUM, period * 0.75) : RANGE_MINIMUM;
+    if (duration >= minimum) {
+      const count = Math.min(Math.floor(duration / minimum), Math.max(1, Math.round(duration / period)));
+      for (let i = 0; i < count; i++) {
+        result.push({ start: cursor + i * duration / count, end: i + 1 === count ? until : cursor + (i + 1) * duration / count });
+      }
+    }
+    cursor = until;
+  };
+  for (const loop of loops) {
+    const anchors = loop.starts.filter((at) => at >= start && at < end);
+    if (!anchors.length || anchors[0] < cursor) continue;
+    add(anchors[0], 6);
+    for (const anchor of anchors.slice(1)) add(anchor, loop.period, true);
+    add(Math.min(end, loop.end), loop.period);
+  }
+  add(end, 6);
+  return result;
+}
+
+function fitPlayedScale(part, chords, key, hand) {
+  const line = part.filter((attack) => new Set(pitches(attack).map(pc)).size === 1);
+  if (part.length < 6) return null;
+  if (hand === 'lh') {
+    const steps = line.slice(1).filter((attack, i) => {
+      const from = line[i];
+      const interval = pc(attack.notes[0].midi - from.notes[0].midi);
+      const distance = Math.min(interval, 12 - interval);
+      return attack.start - from.start <= 0.75 && distance >= 1 && distance <= 3;
+    });
+    if (line.length < Math.max(6, part.length * 0.75) || steps.length < 3) return null;
+  }
+  const counts = Array(12).fill(0);
+  const weights = Array(12).fill(0);
+  for (const attack of part) {
+    const classes = new Set(pitches(attack).map(pc));
+    for (const pitch of classes) {
+      counts[pitch] += 1;
+      weights[pitch] += 1 / classes.size;
+    }
+  }
+  const centers = new Set();
+  if (Number.isInteger(key?.rootPc)) centers.add(key.rootPc);
+  for (const chord of chords) {
+    if (chord.seconds >= part.at(-1).start - part[0].start && counts[chord.rootPc] >= 2) centers.add(chord.rootPc);
+  }
+  const opening = pitches(part[0]).at(-1);
+  const closing = pitches(part.at(-1)).at(-1);
+  if (!centers.size && pc(opening) === pc(closing)) centers.add(pc(opening));
+  let best = null;
+  for (const tonic of centers) {
+    if (!counts[tonic]) continue;
+    for (const scale of SCALES) {
+      if (!SCALE_TERMS[scale.id]) continue;
+      const classes = scale.intervals.map((interval) => pc(tonic + interval));
+      const coverage = classes.reduce((sum, pitch) => sum + weights[pitch], 0) / part.length;
+      if (coverage < 0.9 - 1e-8) continue;
+      const heard = classes.filter((pitch) => counts[pitch]);
+      const missing = classes.length - heard.length;
+      const feature = SCALE_FEATURES[scale.id];
+      const characteristic = feature?.[0].map((interval) => ({ interval, pitch: pc(tonic + interval) }))
+        .sort((a, b) => counts[b.pitch] - counts[a.pitch])[0];
+      const pentatonic = scale.id.endsWith('-pentatonic');
+      if (pentatonic && coverage < 1 - 1e-8) continue;
+      if (heard.length < 4 || (feature ? counts[characteristic.pitch] < feature[1] : missing > Number(pentatonic))) continue;
+      if (classes.length >= 8 && missing > 0) continue;
+      if (['blues', 'dorian', 'aeolian', 'harmonic-minor'].includes(scale.id) && !counts[pc(tonic + 3)]) continue;
+      if (scale.id === 'major-blues' && !counts[pc(tonic + 4)]) continue;
+      const score = 100 * coverage - missing * 1.5 - scale.intervals.length * 0.15;
+      if (!best || score > best.score + 1e-8 || (Math.abs(score - best.score) < 1e-8 && tonic === key?.rootPc && best.tonic !== tonic)) {
+        best = { tonic, scale, classes,
+          characteristic: characteristic ? { ...characteristic, count: counts[characteristic.pitch] } : null, score };
+      }
+    }
+  }
+  return best;
+}
+
+function scaleRangeFacts(groups, chords, key, hand, { start, end, loops }) {
+  const out = [];
+  let at = 0;
+  for (const window of scaleWindows(start, end, loops)) {
+    while (at < groups.length && groups[at].start < window.start) at += 1;
+    const from = at;
+    while (at < groups.length && groups[at].start < window.end) at += 1;
+    const part = groups.slice(from, at);
+    const harmony = chords.filter((chord) => chord.start < window.end && chord.end > window.start).flatMap((chord) => {
+      const parsed = parseChordName(chord.label);
+      return parsed ? [{ rootPc: parsed.rootPc, seconds: Math.min(chord.end, window.end) - Math.max(chord.start, window.start) }] : [];
+    });
+    const fit = fitPlayedScale(part, harmony, key, hand);
+    if (!fit) continue;
+    const { tonic, scale, classes, characteristic } = fit;
+    const keys = part.flatMap(pitches).filter((midi) => classes.includes(pc(midi)));
+    const previous = out.at(-1);
+    if (previous?.id === `scale-${scale.id}` && previous.tonic === tonic && previous.end === window.start) {
+      previous.end = window.end;
+      previous.keys = unique([...previous.keys, ...keys]);
+      if (characteristic?.pitch === previous.characteristic?.pitch && characteristic) previous.characteristic.count += characteristic.count;
+    } else {
+      const name = frenchNoteName(tonic + 60).replace(/\d+$/, '');
+      out.push({ ...fact(`scale-${scale.id}`, `${SCALE_TERMS[scale.id]} (${name})`,
+        `La main ${hand === 'lh' ? 'gauche' : 'droite'} joue dans cette gamme sur la plage.`,
+        window.start, window.end, keys, hand), tonic, characteristic, scaleRange: true });
+    }
+  }
+  return out.filter((range) => !range.characteristic || range.characteristic.count >= 2);
+}
+
+export function coverTechniqueCandidates(notes, chords, key, { final = false, range, octaveHabits = habitualOctaveHands(notes) } = {}) {
   const hands = guessHands(notes);
   const lh = attacks(hands.filter((n) => n.hand === 'lh'));
   const rh = attacks(hands.filter((n) => n.hand === 'rh'));
+  const rangeKey = range?.key ?? key;
+  const scales = range ? [...scaleRangeFacts(rh, chords, rangeKey, 'rh', range), ...scaleRangeFacts(lh, chords, rangeKey, 'lh', range)] : [];
+  const fullRuns = [...scaleFacts(rh, lh, chords, key, 'rh'), ...scaleFacts(lh, rh, chords, key, 'lh')]
+    .filter((run) => !scales.some((scale) => scale.id === run.id && scale.tonic === run.tonic && scale.hand === run.hand
+      && scale.start <= run.start && scale.end >= run.end));
   const found = [
     ...detectTechniques({ notes: hands, chords, keyPc: key?.rootPc ?? null, allOccurrences: true }),
     ...voicingFacts(hands, chords), ...harmonicFacts(chords, key, hands), ...notePatterns(lh, rh, chords),
     ...clusterFacts(hands, final),
-    ...pedalFacts(hands, chords), ...scaleFacts(rh, lh, chords, key, 'rh'), ...scaleFacts(lh, rh, chords, key, 'lh'),
+    ...pedalFacts(hands, chords), ...fullRuns, ...scales,
   ];
   return {
-    candidates: found.map((t) => {
+    candidates: found.filter((t) => t.id !== 'octaves' || !octaveHabits.has(t.hand)).map((t) => {
       const end = Number.isFinite(t.end) ? Math.max(t.end, t.start + MIN_LABEL) : t.start + MIN_LABEL;
       const keys = t.keys?.length ? t.keys : hands.filter((n) => n.start >= t.start - 0.05 && n.start <= end
         && (!t.hand || n.hand === t.hand)).map((n) => n.midi);
@@ -370,6 +517,8 @@ export function coverTechniqueCandidates(notes, chords, key, { final = false } =
     rh, lh,
   };
 }
+
+const techniqueKey = (t) => t.id.startsWith('scale-') ? `${t.id}:${t.tonic}` : t.id;
 
 export function datedTechniqueTimeline(candidates, rightAttacks, end, leftAttacks = []) {
   const independent = [];
@@ -382,7 +531,7 @@ export function datedTechniqueTimeline(candidates, rightAttacks, end, leftAttack
       || lively.filter((a) => !leftAttacks.some((l) => Math.abs(a.start - l.start) < 0.08)).length < 2) continue;
     independent.push(patternFact('melodic-line', 'Melodic line', 'La main droite mène une ligne distincte de la basse.', lively, 'rh'));
   }
-  const grouped = Map.groupBy([...candidates, ...independent], (t) => t.id + ':' + (t.hand || '')
+  const grouped = Map.groupBy([...candidates, ...independent], (t) => techniqueKey(t) + ':' + (t.hand || '') + ':' + Boolean(t.scaleRange)
     + (t.id === 'repeated-note' ? ':' + t.keys.join(',') : ''));
   const intervals = [...grouped.values()].flatMap((items) => {
     const spans = [];
@@ -408,49 +557,62 @@ export function datedTechniqueTimeline(candidates, rightAttacks, end, leftAttack
     for (const t of ends.get(start) || []) active.delete(t);
     for (const t of starts.get(start) || []) active.add(t);
     const ordered = [...active].sort((a, b) => priority(b) - priority(a) || a.start - b.start);
-    const main = ordered[0];
-    if (!main) continue;
-    const separate = LH_PATTERNS.has(main.id) && main.hand === 'lh' && ordered.some((t) => t.id === 'melodic-line');
+    const gestures = ordered.filter((t) => !t.scaleRange);
+    const main = gestures[0];
     const write = (t, scope) => {
       const previous = last.get(scope);
-      if (previous?.id === t.id && previous.end === start
+      if (previous && techniqueKey(previous) === techniqueKey(t) && previous.end === start && previous.scaleRange === t.scaleRange
         && (t.id !== 'repeated-note' || previous.keys[0] === t.keys[0])) {
         previous.end = until;
         previous.occurrenceEnd = Math.max(previous.occurrenceEnd, t.end);
         previous.keys = unique([...previous.keys, ...t.keys]);
       } else {
-        const row = { start, end: until, occurrenceStart: t.start, occurrenceEnd: t.end,
-          scope, id: t.id, term: t.term, detail: t.detail, keys: t.keys };
+        const row = { ...t, start, end: until, occurrenceStart: t.start, occurrenceEnd: t.end, scope };
         out.push(row);
         last.set(scope, row);
       }
     };
+    const scales = ordered.filter((t) => t.scaleRange);
+    if (scales.length) {
+      const byHand = ['lh', 'rh'].map((hand) => {
+        const scale = scales.find((t) => t.hand === hand);
+        const gesture = gestures.find((t) => (!t.hand || t.hand === hand) && (!scale || t.end - t.start <= 2.5));
+        return gesture || scale;
+      });
+      if (byHand[0] && byHand[0] === byHand[1]) write(byHand[0], 'both');
+      else byHand.forEach((t, i) => { if (t) write(t, i === 0 ? 'lh' : 'rh'); });
+      continue;
+    }
+    if (!main) continue;
+    const separate = LH_PATTERNS.has(main.id) && main.hand === 'lh' && gestures.some((t) => t.id === 'melodic-line');
     if (separate) {
       write(main, 'lh');
-      write(ordered.find((t) => t.hand === 'rh'), 'rh');
+      write(gestures.find((t) => t.hand === 'rh'), 'rh');
     } else write(main, main.id === 'stride' ? 'lh' : 'both');
   }
-  return out.filter((t) => t.end - t.start >= MIN_LABEL - 1e-6);
+  return out.filter((t) => t.scaleRange || t.end - t.start >= MIN_LABEL - 1e-6);
 }
 
 export function summarizeTechniques(candidates) {
-  return [...Map.groupBy(candidates, (t) => t.id).values()].map((items) => {
+  return [...Map.groupBy(candidates, techniqueKey).values()].map((items) => {
     const byVoice = Map.groupBy(items, (t) => t.id === 'repeated-note' ? t.keys[0] : t.hand);
     const occurrences = [...byVoice.values()].flatMap((voice) => {
       const spans = [];
-      for (const { start, end, keys, detail, hand } of voice.sort((a, b) => a.start - b.start)) {
+      for (const t of voice.sort((a, b) => a.start - b.start || Number(Boolean(b.scaleRange)) - Number(Boolean(a.scaleRange)))) {
+        const { start, end, keys, detail, hand, tonic, characteristic, scaleRange } = t;
         const last = spans.at(-1);
-        if (last && start <= last.end + 0.15) {
+        if (last && start <= last.end + 0.15 && last.scaleRange === scaleRange) {
           last.end = Math.max(last.end, end);
           last.keys = unique([...last.keys, ...keys]);
-        } else spans.push({ start, end, keys, detail, hand });
+        } else spans.push({ start, end, keys, detail, hand, tonic, characteristic, scaleRange, scope: hand || 'both' });
       }
       return spans;
     }).sort((a, b) => a.start - b.start);
-    const [first] = items;
-    const seconds = occurrences.reduce((sum, t) => sum + t.end - t.start, 0);
-    return { id: first.id, term: first.term, detail: first.detail, occurrences,
+    const first = items.find((t) => t.scaleRange) || items[0];
+    const seconds = coveredSeconds(occurrences);
+    return { id: first.id, term: first.term, detail: first.detail, occurrences, seconds,
       firstMinutes: occurrences.slice(0, 3).map((t) => Math.floor(t.start / 60) + ':' + String(Math.floor(t.start % 60)).padStart(2, '0')),
       importance: priority(first) * (1 + Math.log1p(seconds) + Math.log1p(occurrences.length) / 2) };
-  }).sort((a, b) => b.importance - a.importance || a.occurrences[0].start - b.occurrences[0].start);
+  }).sort((a, b) => Number(b.id.startsWith('scale-')) - Number(a.id.startsWith('scale-'))
+    || b.seconds - a.seconds || b.importance - a.importance || a.occurrences[0].start - b.occurrences[0].start);
 }

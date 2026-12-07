@@ -83,7 +83,7 @@ export function inferredTutorialChapters({ coverage, parts, segments, speech }) 
         candidates.push({ start: at, title: 'Changement de progression repéré', priority: 0 });
       }
     }
-    const selected = [{ start, title: start === 0 ? 'Début du tutoriel' : `Passage analysé à ${chapterClock(start)}`, priority: 3 }];
+    const selected = [{ start, title: start === 0 ? 'Début de la vidéo' : `Passage analysé à ${chapterClock(start)}`, priority: 3 }];
     for (const mark of candidates.sort((a, b) => a.start - b.start)) {
       const last = selected.at(-1);
       if (mark.start - last.start >= MIN_CHAPTER_SECONDS) selected.push(mark);
