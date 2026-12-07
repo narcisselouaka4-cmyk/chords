@@ -251,7 +251,6 @@ const els = {
   exerciseCollapsedProgress: document.getElementById('exercise-collapsed-progress'),
   practiceMidiStatus: document.getElementById('practice-midi-status'),
   practiceMidiStatusDot: document.getElementById('practice-midi-status-dot'),
-  practiceMidiStatusText: document.getElementById('practice-midi-status-text'),
   exerciseCurrentKey: document.getElementById('exercise-current-key'),
   exerciseKeyStrip: document.getElementById('exercise-key-strip'),
   exerciseChordsEyebrow: document.getElementById('exercise-chords-eyebrow'),
@@ -906,25 +905,13 @@ async function loadSystemInfo() {
 let currentMidiName = null;
 
 function updatePracticeMidiHint() {
-  // [Claude] — 2026-10-02 — Plus de « MIDI connecté : … » au-dessus de la roue du
-  // Temps réel (Narcisse) : l'état ne se lit plus que dans la sous-navigation.
-  // [Refonte 02/09] — Même état, affiché aussi dans la sous-navigation
-  // d'Entraînement (point + texte, maquettes 15/16) — pas une détection
-  // supplémentaire, juste une seconde lecture de currentMidiName.
-  if (els.practiceMidiStatusDot) {
-    els.practiceMidiStatusDot.classList.toggle('connected', Boolean(currentMidiName));
-  }
-  if (midiReconnecting) return;
-  if (els.practiceMidiStatusText) {
-    els.practiceMidiStatusText.textContent = currentMidiName
-      ? `Clavier MIDI connecté`
-      : 'Clavier MIDI non détecté';
-  }
-  // [Claude] — 2026-10-02 — La pastille reconnecte d'un clic (voir reconnectMidi).
+  els.practiceMidiStatusDot?.classList.toggle('connected', Boolean(currentMidiName));
+  const status = midiReconnecting ? 'Reconnexion du clavier MIDI…' : currentMidiName
+    ? `Clavier MIDI connecté et actif (${currentMidiName}) — cliquer pour reconnecter`
+    : 'Clavier MIDI absent ou éteint — cliquer pour reconnecter';
   if (els.practiceMidiStatus) {
-    els.practiceMidiStatus.title = currentMidiName
-      ? `${currentMidiName} — cliquer pour reconnecter le clavier`
-      : 'Aucun clavier MIDI — cliquer pour chercher à nouveau';
+    els.practiceMidiStatus.title = status;
+    els.practiceMidiStatus.setAttribute('aria-label', status);
   }
 }
 
@@ -969,14 +956,14 @@ function releaseStuckMidiNotes() {
 }
 
 /**
- * « Reconnecter » (pastille de la sous-navigation, bouton du pied de page) :
+ * « Reconnecter » (pastille près du bouton son et réglages MIDI) :
  * l'équivalent logiciel d'un débranchement / rebranchement.
  */
 async function reconnectMidi() {
   if (midiReconnecting || !window.electronAPI?.midi?.refreshInputs) return;
   midiReconnecting = true;
   els.practiceMidiStatus?.classList.add('is-busy');
-  if (els.practiceMidiStatusText) els.practiceMidiStatusText.textContent = 'Reconnexion…';
+  updatePracticeMidiHint();
   try {
     const inputs = await window.electronAPI.midi.refreshInputs();
     populateMidiSelect(inputs || [], async (portId) => {
@@ -988,6 +975,7 @@ async function reconnectMidi() {
   } finally {
     midiReconnecting = false;
     els.practiceMidiStatus?.classList.remove('is-busy');
+    updatePracticeMidiHint();
   }
   await syncMidiStatus();
   setStatus(currentMidiName ? `MIDI reconnecté : ${currentMidiName}` : 'Aucun clavier MIDI trouvé');
@@ -1208,6 +1196,9 @@ function updateMidiList(inputs, callbacks, isWeb) {
     currentMidiName = preferred.name;
     updatePracticeMidiHint();
     setStatus(`MIDI connecté : ${preferred.name}`);
+  } else {
+    currentMidiName = null;
+    updatePracticeMidiHint();
   }
 }
 
@@ -3535,11 +3526,7 @@ function initPracticeExercise() {
   // Copilote joue et que je bascule sur Temps réel, il s'arrête ; on a envie que ça continue, et
   // que ça ne s'arrête que quand c'est moi qui l'ai décidé », comme une relecture de Sessions
   // MIDI). Le clavier, l'accord et l'animation du Temps réel suivent déjà la démo (feedDemoEvent).
-  // Où qu'il soit, le pianiste la met en pause ou l'arrête depuis la barre du clavier
-  // (#keyboard-playing). Seul l'aperçu d'une carte s'arrête quand on ferme la bibliothèque.
-  // [Claude] — 2026-11-27 — « En cours de lecture » (toutes les sources, une seule à la fois) remplace l'ancien
-  // lecteur commun, qui ne connaissait que les démos du Copilote et d'Exercices.
-  mountNowPlayingDock(document.getElementById('keyboard-playing'), nowPlaying);
+  mountNowPlayingDock(document.getElementById('now-playing-dock'), nowPlaying);
   if (els.exerciseLibrary && typeof MutationObserver !== 'undefined') {
     new MutationObserver(() => {
       if (!els.exerciseLibrary.hidden) return;
@@ -4572,6 +4559,9 @@ function initTabNavigation() {
   const practiceTab = document.getElementById('practice-tab');
   const analysisTab = document.getElementById('analysis-tab');
   const studioTab = document.getElementById('studio-tab');
+  const playbackDock = document.getElementById('now-playing-dock');
+  const practicePlaybackRow = practiceTab?.querySelector('.practice-subnav-actions');
+  const globalPlaybackRow = document.getElementById('global-playback-row');
 
   function switchToTab(tab) {
     // Copilote IA vit dans le même cadre qu'Entraînement : même visibilité, autres vues.
@@ -4601,6 +4591,11 @@ function initTabNavigation() {
     else if (tab === 'practice' && wasCopilot) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: lastPracticeView } }));
     else if (tab === 'practice') document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: document.querySelector('#practice-tab')?.dataset.trainingView || 'realtime' } }));
     else document.documentElement.dataset.appTab = tab;
+
+    const playbackRow = tab === 'practice' ? practicePlaybackRow : globalPlaybackRow;
+    if (playbackDock && playbackRow && playbackDock.parentElement !== playbackRow) {
+      playbackRow.appendChild(playbackDock);
+    }
 
     // Le chapitre Studio n'a de sens qu'une fois le Studio à l'écran : ses
     // étapes visent des éléments qui n'existent nulle part ailleurs.

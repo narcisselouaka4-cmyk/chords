@@ -37,6 +37,7 @@ export function renderCoverAnalysis(doc, analysis, navigate) {
     base.append(chip);
   }
   if (!base.childElementCount) base.append(make('span', '', 'Indéterminés'));
+  if (analysis.harmonyLimit) panel.append(make('p', 'cover-other-key', analysis.harmonyLimit));
 
   if (analysis.parts.length) {
     const plan = make('div', 'cover-plan');

@@ -64,6 +64,9 @@ pair('pedal-point', { notes: attack([36], 0, 'lh', 3), chords: grid(['C', 'Dm7/C
 const stride = [[36], [53, 57, 60], [40], [55, 59, 62], [38], [55, 60, 64]];
 pair('stride', { notes: stride.flatMap((p, i) => attack(p, i * 0.45, 'lh')) },
   { notes: stride.flatMap((p, i) => attack(p.map((m) => m < 48 ? m + 12 : m), i * 0.45, 'lh')) });
+const alternateOctaves = [[31, 43], [54, 57], [33, 45], [57, 61], [38, 50], [62, 65, 69]];
+assert.ok(!found({ notes: alternateOctaves.flatMap((p, i) => attack(p, i * 0.62, 'lh')) })
+  .some((t) => t.id === 'stride'), 'L’alternance d’octaves et de dyades ne suffit pas à nommer un stride');
 pair('shell-voicing', { notes: attack([48, 52, 58], 0), chords: grid(['C7']) },
   { notes: attack([48, 52, 55], 0), chords: grid(['C7']) });
 pair('rootless-voicing', { notes: attack([52, 57, 58, 62], 0), chords: grid(['C13']) },
@@ -131,3 +134,20 @@ assert.ok(!analyzeCover({ notes: cluster, duration: 14, coverage: [{ start: 0, e
   .some((t) => t.id === 'final-cluster'));
 assert.deepEqual(analyzeCover({ chords: grid(['A7', 'Dm', 'Gm', 'Bb', 'A7', 'Dm', 'Gm', 'Bb', 'A7', 'Dm', 'Gm', 'Bb', 'A7'], 1.3) }).order,
   ['i', 'iv', 'VI', 'V']);
+
+const arpeggiatedCycle = [[38, 65, 69], [43, 70, 74], [46, 65, 74], [45, 61, 64]];
+const performed = Array.from({ length: 16 }, (_, i) =>
+  arpeggiatedCycle[i % 4].map((midi, j) => ({ midi, start: i * 1.5 + j * 0.1, end: (i + 1) * 1.5,
+    hand: j === 0 ? 'lh' : 'rh' }))).flat();
+for (const chords of [[], [{ start: 0, end: 24, label: 'D', midis: [38, 50] }], [{ start: 0, end: 24, label: 'Dm' }]]) {
+  const inferred = analyzeCover({ notes: performed, chords });
+  assert.equal(inferred.key?.name, 'Ré mineur');
+  assert.deepEqual(inferred.order, ['i', 'iv', 'VI', 'V']);
+  assert.deepEqual(inferred.order.map((degree) => inferred.base.find((c) => c.degree === degree).chord), ['Dm', 'Gm', 'Bb', 'A']);
+}
+const onlyMelody = analyzeCover({ notes: line([74, 74, 74, 74], 1, 0.4) });
+assert.equal(onlyMelody.key, null, 'Une hauteur répétée n’établit ni tonalité ni accord');
+assert.equal(onlyMelody.base.length, 0);
+assert.match(onlyMelody.harmonyLimit, /assez d’indices/);
+const repeated = analyzeCover({ notes: line([72, 76, 72, 77, 72, 74], 1, 0.22) });
+assert.equal(repeated.summary.find((t) => t.id === 'repeated-note')?.term, 'Repeated note (pivot)');

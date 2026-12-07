@@ -14,13 +14,11 @@
 //
 // Composant DOM sans dépendance : createPassageTimeline(options) rend { root, update, flash }.
 
+import { splitTime } from '../../pedagogie/passage-range.js';
+import { clock } from '../../pedagogie/tutorial-moment.js';
+
 const MIN_SECONDS = 1;
 const DRAG_THRESHOLD = 4; // px avant qu'un appui devienne un glisser
-
-const clock = (t) => {
-  const s = Math.max(0, Math.floor((Number(t) || 0) + 1e-6));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
 
 function node(tag, className, attrs = {}) {
   const el = document.createElement(tag);
@@ -35,11 +33,10 @@ function node(tag, className, attrs = {}) {
 
 /** [Claude] — 2026-10-04 — Une durée, dite comme on la lit : « 26 s », « 1 min 05 », « 10 min ». */
 function durationText(seconds) {
-  const total = Math.max(0, Math.round(Number(seconds) || 0));
-  const m = Math.floor(total / 60);
-  const sec = total % 60;
-  if (!m) return `${sec} s`;
-  return sec ? `${m} min ${String(sec).padStart(2, '0')}` : `${m} min`;
+  const { h, m, s: sec } = splitTime(seconds);
+  const minutes = h * 60 + m;
+  if (!minutes) return `${sec} s`;
+  return sec ? `${minutes} min ${String(sec).padStart(2, '0')}` : `${minutes} min`;
 }
 
 

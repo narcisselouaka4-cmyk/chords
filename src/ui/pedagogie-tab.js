@@ -92,6 +92,9 @@ let gallery = [];
 let galleryRefresh = 0;
 const galleryAdds = new Set();
 const locatingTutorials = new Set();
+const GALLERY_REMOVED_KEY = 'pjc-tutorial-gallery-removed';
+let removedTutorials = [];
+let galleryUndoTimer;
 let selectedPath = null;
 // La vidéo est prête à lire (contrôles du lecteur) : une fois le tuto analysé.
 // [Claude] — 2026-10-03 — Avant, elle démarrait avec « Lire ce tutoriel », pendant le relevé.
@@ -419,6 +422,7 @@ function resetTutorialView() {
 
 function selectTrack(path) {
   if (!path) return;
+  restoreGalleryTutorial(path);
   if (path !== selectedPath) {
     resetTutorialPlayback();
     stopMetronome();
@@ -516,6 +520,70 @@ const CARD_PLACEHOLDER = '<svg width="30" height="30" viewBox="0 0 24 24" fill="
 
 const galleryTitle = (tut) => tut.card.name || tut.card.title || tutorialDisplayName(tut.path.split(/[/\\]/).pop());
 
+function saveRemovedTutorials() {
+  try { localStorage.setItem(GALLERY_REMOVED_KEY, JSON.stringify(removedTutorials)); }
+  catch (_) { /* La galerie reste utilisable quand le stockage est indisponible. */ }
+}
+
+function matchesRemovedTutorial(removed, { path, fingerprint, youtubeId }) {
+  return Boolean((youtubeId && youtubeId === removed.youtubeId)
+    || (fingerprint && fingerprint === removed.fingerprint)
+    || (path && path === removed.path && !(fingerprint && removed.fingerprint)));
+}
+
+function restoreGalleryTutorial(path, key) {
+  const entry = gallery.find((tut) => tut.path === path && !tut.missing);
+  const card = (path && cards[path]) || {};
+  const identity = {
+    path,
+    fingerprint: entry?.fingerprint || card.fingerprint || (key?.startsWith('media:') ? key : null),
+    youtubeId: entry?.card.youtubeId || card.youtubeId || (key?.startsWith('youtube:') ? key.slice(8) : null),
+  };
+  const remaining = removedTutorials.filter((removed) => !matchesRemovedTutorial(removed, identity));
+  if (remaining.length === removedTutorials.length) return;
+  removedTutorials = remaining;
+  saveRemovedTutorials();
+  renderHomeGrid();
+}
+
+function removeFromGallery(tut, item) {
+  const entry = { path: tut.path, fingerprint: tut.fingerprint, youtubeId: tut.card.youtubeId };
+  removedTutorials.push(entry);
+  saveRemovedTutorials();
+  const focusWasInCard = item.contains(document.activeElement);
+  const nextItem = item.nextElementSibling === els.galleryAdd ? item.previousElementSibling : item.nextElementSibling;
+  const nextPath = nextItem?.querySelector('.pedago-card')?.dataset.path;
+  renderHomeGrid();
+
+  const notice = els.galleryUndo;
+  const button = notice.querySelector('button');
+  notice.hidden = false;
+  const focusCard = (path) => {
+    const card = [...els.homeGrid.querySelectorAll('.pedago-gallery-item')]
+      .find((element) => element.querySelector('.pedago-card').dataset.path === path);
+    (card?.querySelector('button') || els.galleryAdd?.querySelector('button'))?.focus();
+  };
+  if (focusWasInCard) focusCard(nextPath);
+  clearTimeout(galleryUndoTimer);
+  button.onclick = () => {
+    const focused = document.activeElement === button;
+    removedTutorials = removedTutorials.filter((removed) => removed !== entry);
+    saveRemovedTutorials();
+    hideUndo();
+    renderHomeGrid();
+    if (focused) focusCard(tut.path);
+  };
+  function hideUndo() {
+    clearTimeout(galleryUndoTimer);
+    notice.hidden = true;
+    button.onclick = null;
+  }
+  galleryUndoTimer = setTimeout(() => {
+    if (document.activeElement === button) focusCard(nextPath);
+    hideUndo();
+  }, 8000);
+}
+
 function galleryStatus(tut) {
   if (tut.missing) return 'missing';
   const job = pendingJobForPath(tut.path) || (tut.fingerprint && pendingTutorials().find((item) => item.fingerprint === tut.fingerprint));
@@ -551,7 +619,7 @@ function buildCard(tut) {
   const title = galleryTitle(tut);
   const harmony = card.gallery?.harmony;
   const className = `pedago-card${status === 'ready' ? ' is-read' : ''}${status === 'reading' || status === 'waiting' ? ' is-reading' : ''}${status === 'tooLong' ? ' is-too-long' : ''}`;
-  return el(tut.missing ? 'div' : 'button', {
+  const cardButton = el(tut.missing ? 'div' : 'button', {
     className: className + (tut.missing ? ' is-missing' : ''),
     type: tut.missing ? null : 'button',
     title: tut.path,
@@ -570,6 +638,15 @@ function buildCard(tut) {
       }),
     ]),
   ]);
+  const item = el('div', { className: 'pedago-gallery-item', role: 'listitem' }, [
+    cardButton,
+    el('button', {
+      className: 'tr-icon-button pedago-card-remove', type: 'button', text: '×',
+      title: 'Retirer de la liste', 'aria-label': `Retirer « ${title} » de la liste`,
+      onClick: () => removeFromGallery(tut, item),
+    }),
+  ]);
+  return item;
 }
 
 async function locateVideo(tut) {
@@ -597,9 +674,10 @@ function galleryRows() {
     if (fingerprint) fingerprints.add(fingerprint);
     return true;
   });
-  return [...gallery, ...pending.map(({ path, title, duration, fingerprint }) => ({
-    path, fingerprint, card: { title, duration, ...cards[path] },
-  }))];
+  return [...gallery, ...pending.map(({ path, title, duration, fingerprint, youtubeId }) => ({
+    path, fingerprint, card: { title, duration, youtubeId, ...cards[path] },
+  }))].filter(({ path, fingerprint, card }) => !removedTutorials.some((removed) =>
+    matchesRemovedTutorial(removed, { path, fingerprint, youtubeId: card.youtubeId })));
 }
 
 /** Redessine la carte d'un tuto (relevé commencé, fini). */
@@ -614,10 +692,12 @@ function refreshCard(path) {
   const fingerprint = pendingJobForPath(path)?.fingerprint;
   rows.forEach((tut, i) => {
     if (tut.path === path || (fingerprint && tut.fingerprint === fingerprint)) {
-      const focused = existing[i].contains(document.activeElement);
+      const item = existing[i].parentElement;
+      const focused = item.contains(document.activeElement);
+      const removing = document.activeElement?.classList.contains('pedago-card-remove');
       const replacement = buildCard(tut);
-      existing[i].replaceWith(replacement);
-      if (focused) (replacement.querySelector('button') || replacement).focus();
+      item.replaceWith(replacement);
+      if (focused) replacement.querySelector(removing ? '.pedago-card-remove' : 'button')?.focus();
     }
   });
 }
@@ -628,8 +708,8 @@ function renderHomeGrid() {
   const list = galleryRows();
   for (const item of [...els.homeGrid.children]) if (item !== els.galleryAdd) item.remove();
   renderLibraryDrawer();
-  renderHome();
-  for (const tut of list) els.homeGrid.insertBefore(el('div', { role: 'listitem' }, [buildCard(tut)]), els.galleryAdd);
+  renderHome(list.length);
+  for (const tut of list) els.homeGrid.insertBefore(buildCard(tut), els.galleryAdd);
   ensureThumbnails();
 }
 
@@ -1643,11 +1723,6 @@ function render() {
   const hasTutorial = Boolean(selectedPath);
   if (els.home) els.home.hidden = hasTutorial;
   if (els.split) els.split.hidden = !hasTutorial;
-  const title = document.getElementById('pedagogie-title');
-  if (title) {
-    title.textContent = hasTutorial ? tutorialTitle(selectedPath) : '';
-    title.title = title.textContent;
-  }
   renderHome();
   // [Claude] — 2026-10-03 — Tant que le tuto n'est pas analysé, l'écran d'attente le couvre
   // (pas de Copilote) ; analysé, la vidéo est prête et le Copilote s'ouvre.
@@ -1679,13 +1754,12 @@ function render() {
 }
 
 /** Accueil (aucun tutoriel ouvert) : choisir un tutoriel de la bibliothèque (en cartes). */
-function renderHome() {
+function renderHome(count = galleryRows().length) {
   if (!els.homeTitle) return;
-  const withCards = gallery.length > 0 || pendingTutorials().length > 0;
   els.homeTitle.textContent = 'Tes tutoriels';
   if (libraryProblem) {
     els.homeText.textContent = libraryProblem;
-  } else if (withCards) {
+  } else if (count) {
     els.homeText.textContent = 'Ouvre un tuto pour revoir la vidéo et poser tes questions au Copilote.';
   } else {
     els.homeText.textContent = 'Aucun tuto pour le moment.';
@@ -1892,6 +1966,7 @@ export function openTutorialAnywhere(path, { chooseRegion = false } = {}) {
     return;
   }
   if (selectedPath !== path) selectTrack(path);
+  else restoreGalleryTutorial(path);
   if (chooseRegion && !pendingJobForPath(path)?.chapters?.length) {
     choosingAnalysisRegion = true;
     renderPassageBar();
@@ -2108,6 +2183,12 @@ export function initPedagogieTab() {
   els.homeTitle = document.getElementById('pedagogie-home-title');
   els.homeText = document.getElementById('pedagogie-home-text');
   els.homeGrid = document.getElementById('pedagogie-home-grid');
+  els.galleryUndo = document.getElementById('pedagogie-gallery-undo');
+  try {
+    const saved = JSON.parse(localStorage.getItem(GALLERY_REMOVED_KEY) || '[]');
+    if (Array.isArray(saved)) removedTutorials = saved.filter((entry) => typeof entry?.path === 'string');
+  } catch (_) { /* Les préférences précédentes sont illisibles. */ }
+  document.addEventListener('tutorial-gallery-reopen', ({ detail }) => restoreGalleryTutorial(detail.path, detail.key));
   els.galleryAdd = document.getElementById('pedagogie-gallery-add');
   els.galleryOptions = document.getElementById('pedagogie-gallery-options');
   els.galleryOptionsMenu = document.getElementById('pedagogie-gallery-options-menu');

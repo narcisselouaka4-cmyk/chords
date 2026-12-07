@@ -70,6 +70,7 @@
   padding: 1px 7px;
 }
 .cover-technique:hover { background: color-mix(in srgb, var(--technique-color) 20%, var(--tr-surface)); }
+/* Le logement des étiquettes garde la même hauteur pendant toute la lecture. */
 .cover-keyboard {
   position: relative;
   flex: 0 0 22px;
@@ -86,7 +87,7 @@
   transform: translateX(-50%);
   transition: left .4s ease;
 }
-.cover-keyboard[hidden], .cover-keyboard > [hidden], #keyboard-panel.collapsed .cover-keyboard { display: none; }
+.cover-keyboard > [hidden], #keyboard-panel.collapsed .cover-keyboard { display: none; }
 #keyboard-container .note[data-technique-family] .piano-key {
   fill: color-mix(in srgb, var(--technique-color) 76%, #fff);
   stroke: var(--technique-color);

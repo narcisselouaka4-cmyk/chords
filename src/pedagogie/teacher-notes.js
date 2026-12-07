@@ -105,6 +105,16 @@ export function notesInRange(notes, start, end, { hand = null } = {}) {
   return (notes || []).filter((n) => n.start >= start - 0.02 && n.start < end && (!h || n.hand === h));
 }
 
+function soundingInRange(notes, start, end, hand) {
+  const wanted = handOf(hand);
+  return (notes || []).flatMap((note) => {
+    const release = Number.isFinite(note.end) ? note.end : note.start + 0.25;
+    if (!Number.isFinite(note.start) || note.start >= end || release <= Math.max(start, note.start)
+      || (wanted && handOf(note.hand) !== wanted)) return [];
+    return [{ ...note, start: Math.max(start, note.start), end: Math.min(end, release) }];
+  });
+}
+
 /** Notes qui sonnent à l'instant t. */
 export function notesAt(notes, t) {
   return (notes || []).filter((n) => n.start <= t + 0.05 && n.end > t);
@@ -499,7 +509,7 @@ export function passageExample(notes, {
   const from = Math.max(0, Number(start) || 0);
   const requestedEnd = Number(end) || from + 4;
   const to = Math.max(from + (preserveTiming ? SHORTEST_NOTE : 0.5), Math.min(requestedEnd, from + REPLAY_MAX_SECONDS));
-  const picked = guessHands(notesInRange(notes, from, to, { hand }))
+  const picked = guessHands(preserveTiming ? soundingInRange(notes, from, to, hand) : notesInRange(notes, from, to, { hand }))
     .sort((a, b) => a.start - b.start || a.midi - b.midi);
   if (!picked.length) return null;
   const shift = Math.max(-12, Math.min(12, Math.round(semitones || 0)));
@@ -510,7 +520,11 @@ export function passageExample(notes, {
   const ends = new Array(picked.length);
   for (let i = picked.length - 1; i >= 0; i -= 1) {
     const n = picked[i];
-    let until = Math.min(Number.isFinite(n.end) ? n.end : n.start + 0.25, n.durationConfirmed ? Infinity : n.start + REPLAY_NOTE_SECONDS, preserveTiming ? to : to + 0.5);
+    if (preserveTiming) {
+      ends[i] = n.end;
+      continue;
+    }
+    let until = Math.min(Number.isFinite(n.end) ? n.end : n.start + 0.25, n.durationConfirmed ? Infinity : n.start + REPLAY_NOTE_SECONDS, to + 0.5);
     const next = nextSame.get(n.midi);
     if (next !== undefined) until = Math.min(until, next - (n.durationConfirmed || n.durationSource === 'sound' ? 0.001 : 0.01));
     ends[i] = Math.max(n.start + SHORTEST_NOTE, until);
@@ -560,7 +574,7 @@ export function passageExample(notes, {
 
   // Jamais plus de 10 notes ensemble : la plus ancienne s'arrête.
   const sounding = [];
-  for (const o of out) {
+  for (const o of preserveTiming ? [] : out) {
     for (let k = sounding.length - 1; k >= 0; k -= 1) if (sounding[k].until <= o.at) sounding.splice(k, 1);
     while (sounding.length >= REPLAY_MAX_TOGETHER) {
       sounding.sort((a, b) => a.at - b.at);
@@ -606,7 +620,8 @@ export function passageExample(notes, {
   // Les notes en millisecondes de l'exemple (ce qu'écrit buildNotesExample).
   const timed = out.map(({ n, at, until }) => {
     const startMs = Math.round(at * 1000);
-    const durationMs = Math.round(Math.max(SHORTEST_NOTE, until - at) * 1000);
+    const durationMs = preserveTiming ? Math.max(1, Math.round(until * 1000) - startMs)
+      : Math.round(Math.max(SHORTEST_NOTE, until - at) * 1000);
     return { n, startMs, durationMs, endMs: startMs + durationMs };
   });
   // [Claude] — 2026-10-09 — Pas de pédale sur un jeu rythmique détaché (voir percussivePiece).
@@ -616,7 +631,7 @@ export function passageExample(notes, {
   // Les notes d'approche et de run servent deux fois : la pédale (ci-dessous) et la nuance.
   const light = approachNotes(picked);
   const approach = pieces.length ? light : new Set();
-  if (approach.size) pieces = pedalAfterApproaches(timed, approach, pieces);
+  if (!preserveTiming && approach.size) pieces = pedalAfterApproaches(timed, approach, pieces);
   // [Claude] — 2026-10-09 — La force de chaque note (dynamics.js) : mesurée au son quand
   // l'analyse l'a relevée note par note, sans modifier ses accents. Les règles
   // de pianiste ne complètent que les nuances non relevées individuellement.
@@ -635,9 +650,10 @@ export function passageExample(notes, {
     ...(heldMs > endMs ? { holdMs: heldMs - endMs } : {}),
     velocity: dynamics.get(n) ?? n.velocity ?? 0.72,
     velocitySource: n.velocitySource,
-    hand: n.hand === 'lh' ? 'LH' : 'RH',
+    hand: handOf(n.hand) === 'lh' ? 'LH' : 'RH',
   })), {
     kind: 'tutorial',
+    minimumDurationMs: preserveTiming ? 1 : undefined,
     title: title || `Passage du tutoriel ${clock(from)}–${clock(to)}`,
     subtitle: `${out.length} notes jouées par le pianiste${hand ? ` (${handOf(hand) === 'lh' ? 'main gauche' : 'main droite'})` : ''}`
       + `${shift ? ` · transposées de ${shift > 0 ? '+' : ''}${shift} demi-ton${Math.abs(shift) > 1 ? 's' : ''}` : ''}`
@@ -660,7 +676,8 @@ export function passageExample(notes, {
     if (tutorialPath) {
       example.tutorialPath = tutorialPath;
       example.pedalChoice = tutorialPedalChoice(tutorialPath, measuredPedals, pedalChoice);
-      example.pedalReplay = { notes: notesInRange(notes, from, to), start: from, end: to, hand, semitones: shift,
+      example.pedalReplay = { notes: preserveTiming ? soundingInRange(notes, from, to) : notesInRange(notes, from, to),
+        start: from, end: to, hand, semitones: shift,
         title, pedals: measuredPedals, speech, tutorialPath, preserveTiming };
     }
     example.tutorialTranspose = shift;

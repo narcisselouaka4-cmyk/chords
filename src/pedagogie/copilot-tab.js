@@ -743,7 +743,7 @@ function setExamplePedal(on) {
  */
 function tutorialReplaySummary(example) {
   const pedal = example.subtitle?.match(/avec sa pédale|pédale à chaque accord|sans pédale/)?.[0];
-  return `${example.events.filter((event) => event.type === 'noteOn').length} notes · ${Math.round(exampleSeconds(example))} s`
+  return `${example.events.filter((event) => event.type === 'noteOn').length} notes · ${clock(exampleSeconds(example))}`
     + (pedal ? ` · ${pedal}` : '');
 }
 
@@ -1188,7 +1188,8 @@ function toggleExample(msg) {
   const example = updated.example;
   examplesById.set(id, example);
   document.dispatchEvent(new CustomEvent('copilot-play-example', {
-    detail: { id, example, pedal: example.pedalReplay || example.togglePedalReplay ? true : examplePedal, rate: exampleRate },
+    detail: { id, example, pedal: example.pedalReplay || example.togglePedalReplay ? true : examplePedal, rate: exampleRate,
+      path: currentMode === 'tutorial' ? currentTutorialPath : null },
   }));
 }
 

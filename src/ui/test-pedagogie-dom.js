@@ -328,7 +328,12 @@ check('Les vidéos importées sont copiées dans la bibliothèque de l\'applicat
 check('La galerie a une seule entrée Ajouter, en dernière carte',
   tabCode.includes('els.importBtn.hidden = !hasTutorial') && !html.includes('pedagogie-home-import-btn')
   && html.includes('id="pedagogie-gallery-add-btn"') && tabCode.includes('bindGalleryAddMenu(galleryAddBtn')
-  && tabCode.includes("els.homeGrid.insertBefore(el('div', { role: 'listitem' }, [buildCard(tut)]), els.galleryAdd)"));
+  && tabCode.includes("els.homeGrid.insertBefore(buildCard(tut), els.galleryAdd)"));
+check('Les cartes proposent un retrait de la galerie distinct de leur ouverture',
+  tabCode.includes("className: 'tr-icon-button pedago-card-remove'")
+  && tabCode.includes('onClick: () => removeFromGallery(tut, item)')
+  && /id="pedagogie-gallery-undo"[\s\S]*?Retiré de la liste[\s\S]*?Annuler/.test(html));
+check('Le titre du tutoriel a quitté la sous-navigation', !html.includes('id="pedagogie-title"'));
 check('L\'ancien dossier se reprend d\'un clic dans la bibliothèque (importLegacy)',
   html.includes('id="pedagogie-legacy-hint"') && tabCode.includes('async function importLegacy()') && tabCode.includes('Reprendre mes'));
 check('translateNarrationSegments n\'est plus importée dans pedagogie-tab.js',
@@ -441,8 +446,7 @@ check('Une seule entrée Tutoriels dans la sous-navigation, plus de bande ni ret
   && html.indexOf('id="pedagogie-library-btn"') < html.indexOf('id="practice-body"')
   && /id="pedagogie-library-btn" data-astra-open="pedagogie-library-drawer"/.test(html)
   && html.includes('<span>Tutoriels</span>') && tabCode.includes('`Tutoriels, ${tutorials.length}`')
-  && !/<div class="tr-view-heading">/.test(html.slice(html.indexOf('id="practice-view-pedagogie"'), html.indexOf('id="pedagogie-home"')))
-  && tabCode.includes('title.textContent = hasTutorial ? tutorialTitle(selectedPath)'));
+  && !/<div class="tr-view-heading">/.test(html.slice(html.indexOf('id="practice-view-pedagogie"'), html.indexOf('id="pedagogie-home"'))));
 check('Le tiroir « Bibliothèque » (recherche, filtre, renommer, supprimer) remplace le dossier ; pas de liste « Mes tutoriels »',
   html.includes('id="pedagogie-library-drawer"') && html.includes('id="pedagogie-library-list"') && html.includes('data-astra-open="pedagogie-library-drawer"')
   && !html.includes('pedagogie-track-list') && !tabCode.includes('els.trackList')
@@ -637,7 +641,7 @@ check('Le curseur tiré : « scrub » (le son se tait, le clavier suit), « scru
 check('Sans la pédale : le bouton « Pédale » (exemples qui en ont une), le choix retenu et passé au lecteur',
   /if \(!example\.togglePedalReplay && hasPedalEvents\(example\)\) \{\s*(?:row|settings)\.appendChild\(el\('button', \{[\s\S]*?'data-action': 'pedal',/.test(copilotTabCode)
   && /localStorage\.setItem\(PEDAL_KEY, examplePedal \? 'on' : 'off'\);/.test(copilotTabCode)
-  && /detail: \{ id, example, pedal: example\.pedalReplay \|\| example\.togglePedalReplay \? true : examplePedal, rate: exampleRate \}/.test(copilotTabCode)
+  && /detail: \{ id, example, pedal: example\.pedalReplay \|\| example\.togglePedalReplay \? true : examplePedal, rate: exampleRate,/.test(copilotTabCode)
   // [Claude] — 2026-11-13 — Le choix est aussi gardé dans le contexte de lecture (`demoContext.pedal`).
   && /const pedal = e\.detail\.pedal !== false;/.test(mainCode) && /\{ tempo, pedal, rate: Number\(e\.detail\.rate\) \|\| 1 \}/.test(mainCode)
   && /else if \(action === 'pedal'\) \{\s*demoContext\.pedal = e\.detail\.on !== false;\s*demoPlayer\.setPedal\(demoContext\.pedal\);/.test(mainCode)
@@ -674,7 +678,7 @@ check('La barre de lecture : le choix de vitesse (0,25× à 2×), retenu, passé
   && /exampleRate = clampSpeed\(rate, 1\);/.test(copilotTabCode) && /return clampSpeed\(localStorage\.getItem\(RATE_KEY\), 1\);/.test(copilotTabCode)
   && /localStorage\.setItem\(RATE_KEY, String\(exampleRate\)\);/.test(copilotTabCode)
   && /action: 'rate', rate: exampleRate/.test(copilotTabCode)
-  && /detail: \{ id, example, pedal: example\.pedalReplay \|\| example\.togglePedalReplay \? true : examplePedal, rate: exampleRate \}/.test(copilotTabCode)
+  && /detail: \{ id, example, pedal: example\.pedalReplay \|\| example\.togglePedalReplay \? true : examplePedal, rate: exampleRate,/.test(copilotTabCode)
   && /\{ tempo, pedal, rate: Number\(e\.detail\.rate\) \|\| 1 \}/.test(mainCode)
   && /else if \(action === 'rate'\) demoPlayer\.setRate\(Number\(e\.detail\.rate\) \|\| 1\);/.test(mainCode)
   && /function setRate\(rate\) \{/.test(playerCode) && /const MIN_RATE = 0\.25;\s*const MAX_RATE = 2;/.test(playerCode));

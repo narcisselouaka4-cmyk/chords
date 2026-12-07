@@ -28,7 +28,8 @@ function isTonic(chord, key) {
 
 function harmonyWeight(chord, next, key) {
   const degree = degreeOfRoot(chord, key);
-  const fifth = degree === 4 && ['dominant', 'sus'].includes(chord.family);
+  // En mineur, la triade majeure du V suffit : sa tierce est la sensible.
+  const fifth = degree === 4 && (['dominant', 'sus'].includes(chord.family) || (key.minor && chord.family === 'major'));
   const resolves = next && isTonic(next, key) && (fifth
     || (pc(chord.rootPc - key.rootPc) === 1 && chord.family === 'dominant'));
   const weight = qualityFits(chord, key, degree) ? (isTonic(chord, key) ? 2 : fifth ? 1.25 : chord.family === 'other' ? 0.45 : 0.9)
@@ -41,9 +42,9 @@ function keyScore(chords, key, hint) {
     + (sameKey(key, hint) ? 3 : 0);
 }
 
-function bestKey(chords, hint) {
+function bestKey(chords, hint, boundaryRoot = null) {
   if (chords.length < 3) return null;
-  const ranked = keys.map((key) => ({ key, score: keyScore(chords, key, hint) }))
+  const ranked = keys.map((key) => ({ key, score: keyScore(chords, key, hint) + (key.rootPc === boundaryRoot ? 2 : 0) }))
     .sort((a, b) => b.score - a.score);
   const winner = ranked[0].key;
   return chords.some((c) => isTonic(c, winner)) && ranked[0].score - ranked[1].score >= 1 ? winner : null;
@@ -59,8 +60,8 @@ function supportedHint(chords, hint) {
 
 // Un changement de centre doit gagner assez de poids sur plusieurs accords.
 // On garde le meilleur parcours en fin d'accord pour chacun des 24 centres.
-function tonalRuns(chords, hint) {
-  const overall = bestKey(chords, hint);
+function tonalRuns(chords, hint, boundaryRoot) {
+  const overall = bestKey(chords, hint, boundaryRoot);
   if (!overall || chords.length < 10) return [{ at: 0, key: overall }];
   const parents = [];
   let scores = keys.map((key) => sameKey(key, hint) ? 3 : 0);
@@ -175,6 +176,19 @@ function splitPerformance(chords, notes, coverage) {
   });
 }
 
+function repeatedBoundaryBass(notes, span) {
+  if (!span) return null;
+  const played = notes.filter((n) => n.start >= span.start && n.start < span.end);
+  if (!played.length) return null;
+  const first = played[0].start;
+  const last = played.at(-1).start;
+  const bass = (at) => Math.min(...played.filter((n) => Math.abs(n.start - at) <= 0.06
+    && (n.hand === 'lh' || (!n.hand && n.midi < 60))).map((n) => n.midi));
+  const opening = pc(bass(first));
+  const closing = pc(bass(last));
+  return opening === closing ? opening : null;
+}
+
 export function coverHarmony(chords, notes, key, coverage, announcedKey = null) {
   // Les accords atypiques restent datés. Les segments d'une seule classe de hauteur
   // du relevé brut ne donnent pas la qualité d'un accord.
@@ -186,11 +200,13 @@ export function coverHarmony(chords, notes, key, coverage, announcedKey = null) 
   const clips = splitPerformance(tokens, notes, coverage);
   const heard = clips.flatMap(({ clip }) => clip);
   const announced = supportedHint(heard, parseKey(announcedKey));
-  const overall = announced ?? bestKey(heard, hint);
+  // La même basse à l'ouverture et à la fin départage deux centres presque à égalité.
+  const boundaryRoot = clips.length === 1 ? repeatedBoundaryBass(notes, clips[0].span) : null;
+  const overall = announced ?? bestKey(heard, hint, boundaryRoot);
   const parts = [];
   const tonalities = new Map();
   for (const { span, clip } of clips) {
-    const runs = tonalRuns(clip, hint);
+    const runs = tonalRuns(clip, hint, boundaryRoot);
     for (const [i, run] of runs.entries()) {
       const group = clip.slice(run.at, runs[i + 1]?.at ?? clip.length);
       const local = group.filter((c) => overall && qualityFits(c, overall, degreeOfRoot(c, overall)));

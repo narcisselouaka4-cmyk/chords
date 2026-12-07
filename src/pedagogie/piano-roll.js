@@ -67,11 +67,29 @@ export function readRollBars(frame, roll) {
   const levels = new Uint8Array(frame.width);
   const edges = new Int16Array(frame.width);
   const minHeight = Math.max(4, width * 0.85);
+  const brightAcross = (lane, y) => {
+    const radius = Math.max(1, Math.round((lane.right - lane.left) * 0.17));
+    const x = Math.round(lane.center);
+    return [-radius, 0, radius].every((offset) => Math.max(...getPixel(frame, x + offset, y)) >= 90);
+  };
+  const capped = (lane, y) => {
+    // Deux bords de barres creuses voisines peuvent encadrer une colonne vide.
+    // Une vraie barre a un trait transversal à son extrémité.
+    for (let near = Math.max(first, y - 4); near <= Math.min(last, y + 4); near++) {
+      if (brightAcross(lane, near)) return true;
+    }
+    return false;
+  };
   const close = (lane) => {
     if (lane.bottom - lane.top + 1 >= minHeight) {
-      bars.push({ midi: lane.midi, top: lane.top, bottom: lane.bottom,
-        head: lane.bottom < last, tail: lane.top > first,
-        color: barColor(frame, lane.center, (lane.top + lane.bottom) / 2) });
+      const head = lane.bottom < last && capped(lane, lane.bottom);
+      const tail = lane.top > first && capped(lane, lane.top);
+      if (head || tail) {
+        const samples = [0.2, 0.4, 0.6, 0.8].map((share) => Math.round(lane.top + (lane.bottom - lane.top) * share));
+        const bright = samples.filter((y) => brightAcross(lane, y));
+        const color = bright.length >= 3 ? barColor(frame, lane.center, bright[1]) : 'outline';
+        bars.push({ midi: lane.midi, top: lane.top, bottom: lane.bottom, head, tail, color });
+      }
     }
     lane.top = null;
   };
@@ -179,6 +197,8 @@ export function rollNoteEvents(frames, roll, duration) {
           notes.push(note);
           open.push(note);
         }
+        if (note.lastHeadFrame === t) continue;
+        note.lastHeadFrame = t;
         note.heads.push(onset);
         note.start = median(note.heads);
         note.colors.push(bar.color);

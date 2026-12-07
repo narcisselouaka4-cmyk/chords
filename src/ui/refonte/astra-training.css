@@ -183,7 +183,6 @@
 .tr-active-underline { position: absolute; height: 2px; left: 0; right: 0; bottom: -1px; background: var(--tr-accent); box-shadow: 0 -3px 12px color-mix(in srgb, var(--tr-accent) 12%, transparent); }
 .tr-points { font: 8px var(--tr-mono); color: var(--tr-accent); border-radius: 3px; background: var(--tr-accent-soft); padding: 2px 4px; }
 .tr-session-tools { display: flex; align-items: center; gap: 18px; flex-shrink: 0; }
-.tr-midi-connection { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; padding: 0; color: var(--tr-secondary); font: 9px var(--tr-mono); white-space: nowrap; }
 .tr-record-button { height: 29px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid var(--tr-border); border-radius: 6px; background: var(--tr-surface); color: var(--tr-secondary); font-size: 10px; font-weight: 500; }
 .tr-record-button > span { width: 6px; height: 6px; border-radius: 50%; background: var(--tr-red); }
 .tr-record-button:hover { border-color: var(--tr-red); color: var(--tr-text); }
@@ -779,7 +778,6 @@
 }
 
 @media (max-width: 1040px) {
-  .tr-midi-connection > span:last-child { display: none; }
   .tr-main-navigation { position: static; transform: none; margin: 0 auto; }
   .tr-header-tools > .tr-icon-button:first-of-type { display: none; }
   .tr-brand strong { font-size: 15px; }
@@ -832,7 +830,6 @@
   .tr-subnav-tabs > button > svg { display: none; }
   .tr-subnav-tabs .tr-active-underline { bottom: 0; }
   .tr-session-tools { gap: 0; }
-  .tr-midi-connection { display: none; }
   .tr-record-button { height: 26px; font-size: 9px; padding: 0 8px; }
   .tr-view { padding: 19px 18px; gap: 15px; }
   .tr-heading-actions { gap: 6px; }

@@ -93,9 +93,17 @@ export function createCopilotAttachments({
 
   // Tous les retours du menu suivent la forme d'une pièce jointe, sauf un dialogue annulé.
   async function attach(kind, title, key, options, operation, error) {
+    function showInGallery(patch) {
+      if (!patch || patch.status === 'failed' || !['tutorial', 'youtube'].includes(kind)) return;
+      eventTarget?.dispatchEvent(new CustomEvent('tutorial-gallery-reopen', {
+        detail: { path: patch.ref?.path, key: patch.ref?.key || key },
+      }));
+    }
     if (options?.gallery) {
       try {
-        return await operation(null);
+        const patch = await operation(null);
+        showInGallery(patch);
+        return patch;
       } catch (err) {
         console.warn('[Pédagogie] ajout de vidéo :', err);
         return failure(error);
@@ -107,6 +115,7 @@ export function createCopilotAttachments({
       const patch = await operation(record);
       if (!patch) { await remove(record); return null; }
       if (patch.status !== 'processing') await update(record, patch);
+      showInGallery(patch);
       return { ...record.item, ...patch };
     } catch (err) {
       console.warn('[Copilote] source jointe indisponible :', err);

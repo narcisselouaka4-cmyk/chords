@@ -72,7 +72,7 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
   }
 
   function hide() {
-    row.hidden = true;
+    row.setAttribute('aria-hidden', 'true');
     for (const label of labels.values()) {
       label.node.hidden = true;
       label.item = null;
@@ -123,7 +123,7 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
       if (!visible) { label.item = null; label.anchor = null; }
     }
     if (!active.length) { hide(); return; }
-    row.hidden = false;
+    row.setAttribute('aria-hidden', 'false');
     const keyboardSvg = keyboard.firstElementChild;
     const { left, width } = row.getBoundingClientRect();
     const svgLeft = keyboardSvg?.getBoundingClientRect().left;

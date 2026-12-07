@@ -260,6 +260,7 @@ export async function readTutorial({ api, path, duration, signal, report, origin
     built.noteEvents = result.rollNotes;
     built.pedals = [];
     built.rollSpeed = result.rollSpeed;
+    built.rollRevision = result.rollRevision;
     built.imageReaderRevision = result.readerRevision;
     built.notesSource = 'image (barres défilantes)';
   } else {
@@ -294,6 +295,7 @@ export async function readTutorial({ api, path, duration, signal, report, origin
       const merged = reconcileWithSound(built.noteEvents, piano.notes, {
         ...(sampled ? { spans: windowsToSpans(windows) } : {}),
         speech: (narration?.segments || []).map((p) => ({ start: Number(p.start), end: Number(p.end) })),
+        imageIsAuthority: Array.isArray(result.rollNotes),
         refineDurations: built.source === 'video' && !Array.isArray(result.rollNotes),
         refineTiming: built.source === 'video',
         refineLinks: built.source === 'video' && !Array.isArray(result.rollNotes),
@@ -307,6 +309,7 @@ export async function readTutorial({ api, path, duration, signal, report, origin
         job.keyboard = keyboardReading({ implemented: false, reason: 'sparse-image' });
         job.analysis = { ...buildVideoAnalysis({ geometry: result.geometry, narration, rollDuration: job.duration }),
           source: built.source, format: built.format, notesSource: built.notesSource, imageReaderRevision: built.imageReaderRevision,
+          rollRevision: built.rollRevision,
           readingRevision: READING_REVISION, soundCheck: merged.report, noteEvents: [], pedals: [] };
         report({ keyboard: job.keyboard });
         note({ message: IMAGE_READING_FAILED, tone: 'info',

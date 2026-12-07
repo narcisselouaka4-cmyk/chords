@@ -65,6 +65,8 @@ export const SOUND_CHECK_DEFAULTS = {
   /** Nuances des notes confirmées ; microtiming seulement sur activation (clavier dessiné). */
   refineVelocities: true,
   refineTiming: false,
+  /** Les barres défilantes fixent les attaques et leurs hauteurs. */
+  imageIsAuthority: false,
   /** Raccorder uniquement les quasi-contacts corroborés à l'image et au son. */
   refineLinks: false,
   durationMinMatches: 8,
@@ -313,7 +315,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
   const fixes = [];
   const lost = [];
   for (const { n, idx } of unmatched) {
-    const c = nearby(n, (s) => s.midi !== n.midi && pc(s.midi) === pc(n.midi) && Math.abs(s.midi - n.midi) <= 24)[0];
+    const c = !o.imageIsAuthority && nearby(n, (s) => s.midi !== n.midi && pc(s.midi) === pc(n.midi) && Math.abs(s.midi - n.midi) <= 24)[0];
     if (c) { claimed.add(c.k); fixes.push({ idx, midi: c.s.midi, sound: c.s }); } else { report.unsupported += 1; lost.push(idx); }
   }
 
@@ -370,12 +372,13 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
   }
 
   // 3. Notes entendues sans équivalent à l'image : lacune, glissando, ou simple « entendu ».
-  const seen = coverage(image, o.blindGap);
+  const seen = o.imageIsAuthority ? [] : coverage(image, o.blindGap);
   const speech = (o.speech || []).filter((p) => Number.isFinite(p?.start) && Number.isFinite(p?.end) && p.end > p.start);
-  const runs = findRuns(image, o);
+  const runs = o.imageIsAuthority ? [] : findRuns(image, o);
   const added = [];
   for (let k = 0; k < sound.length; k += 1) {
     if (claimed.has(k)) continue;
+    if (o.imageIsAuthority) { report.heardOnly += 1; continue; }
     const s = sound[k];
     let kind = null;
     if (!covered(seen, s.start)) kind = 'gap';

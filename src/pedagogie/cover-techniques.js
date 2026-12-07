@@ -161,7 +161,8 @@ function notePatterns(lh, rh, chords) {
       && chordChangeCount(group[0].start, group.at(-1).start) >= 2) {
       out.push(patternFact('walking-bass', 'Walking bass', 'La basse avance note à note sur plusieurs temps réguliers.', group, 'lh'));
     }
-    if (regular && pitchesByAttack.every((p, i) => i % 2 ? p.length >= 2 : p.length === 1 || (p.length === 2 && p[1] - p[0] === 12))
+    const chordHits = [1, 3, 5].filter((i) => unique(pitchesByAttack[i].map(pc)).length >= 3).length;
+    if (regular && chordHits >= 2 && pitchesByAttack.every((p, i) => i % 2 ? p.length >= 2 : p.length === 1 || (p.length === 2 && p[1] - p[0] === 12))
       && [0, 2, 4].every((i) => bass[i] <= 48 && bass[i + 1] - bass[i] >= 12)) {
       out.push(patternFact('stride', 'Stride', 'La main gauche alterne une basse grave et un accord dans le médium.', group, 'lh'));
     }
@@ -208,7 +209,7 @@ function notePatterns(lh, rh, chords) {
     }
     for (const [midi, occurrences] of positions) {
       if (occurrences.length < 3 || !adjacent(occurrences, 1.1) || occurrences.at(-1).start - occurrences[0].start < 0.4) continue;
-      out.push(fact('repeated-note', 'Repeated note / note pivot',
+      out.push(fact('repeated-note', 'Repeated note (pivot)',
         'La main droite revient à la même hauteur par des attaques distinctes.',
         occurrences[0].start, occurrences.at(-1).end, [midi], 'rh'));
     }

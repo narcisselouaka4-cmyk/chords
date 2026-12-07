@@ -98,7 +98,7 @@
   color: #fff;
 }
 
-/* ── Statut MIDI (droite de la sous-nav) ── */
+/* Actions de la sous-navigation. */
 :root[data-skin='global'] #practice-tab .practice-subnav-actions,
 :root[data-skin='v2'] #practice-tab .practice-subnav-actions {
   display: flex;
@@ -108,27 +108,6 @@
 
 /* [Claude] — 2026-10-02 — Le bouton « Enregistrer » a quitté la sous-navigation
    (il est devenu le bouton principal de Sessions MIDI) : ses règles sont retirées. */
-
-:root[data-skin='global'] #practice-tab .practice-midi-status,
-:root[data-skin='v2'] #practice-tab .practice-midi-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.76rem;
-  font-family: var(--r-font-mono);
-  color: var(--r-text-faint);
-}
-:root[data-skin='global'] #practice-tab .practice-midi-status-dot,
-:root[data-skin='v2'] #practice-tab .practice-midi-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--r-text-faint);
-}
-:root[data-skin='global'] #practice-tab .practice-midi-status-dot.connected,
-:root[data-skin='v2'] #practice-tab .practice-midi-status-dot.connected {
-  background: var(--r-good, #10b981);
-}
 
 /* ========================================================================== *
  *  ESPACE DE TRAVAIL — Temps réel (scène pleine largeur, pas de panneau       *

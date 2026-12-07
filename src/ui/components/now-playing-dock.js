@@ -1,4 +1,4 @@
-// [Claude] — 2026-11-27 — « En cours de lecture », dans la barre du clavier (visible de tous les onglets).
+// « En cours de lecture », dans la sous-navigation de tous les onglets.
 //
 // Narcisse : comme la barre du bas de Spotify / Deezer. Ce qui joue (Studio, Analyse, Pédagogie, Copilote,
 // Exercices, Sessions), son titre, Lecture / Pause, Arrêter, et un fin trait de progression ; un clic sur le titre
@@ -31,10 +31,10 @@ const ICON_VOLUME = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none"
 const escapeText = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /**
- * Monte le lecteur dans `#keyboard-playing`.
+ * Monte le lecteur dans `#now-playing-dock`.
  * [Claude] — 2026-11-27 — Plusieurs lectures (Narcisse : « afficher plusieurs lecteurs et les jouer en même temps
  * quand on le veut », avec un volume par lecture). La pastille montre la dernière lecture lancée ; le bouton « liste »
- * (avec « +N » quand d'autres jouent) ouvre un panneau vers le haut : l'interrupteur « Simultané », une rangée par
+ * (avec « +N » quand d'autres jouent) ouvre un panneau vers le bas : l'interrupteur « Simultané », une rangée par
  * lecture (lecture/pause, arrêter, progression, volume), « Tout mettre en pause », « Tout arrêter ».
  * @param {HTMLElement} dock
  * @param {object} nowPlaying registre (src/audio/now-playing.js)
@@ -165,8 +165,11 @@ export function mountNowPlayingDock(dock, nowPlaying) {
 
   function place() {
     const box = dock.getBoundingClientRect();
-    panel.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - panel.offsetWidth - 8))}px`;
-    panel.style.bottom = `${Math.max(8, Math.min(window.innerHeight - box.top + 8, window.innerHeight - panel.offsetHeight - 8))}px`;
+    const margin = 8;
+    const top = box.bottom + margin;
+    panel.style.left = `${Math.max(margin, Math.min(box.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - margin))}px`;
+    panel.style.top = `${top}px`;
+    panel.style.setProperty('--vk-now-available', `${Math.max(0, window.innerHeight - top - margin)}px`);
   }
   main.addEventListener('click', () => { nowPlaying.toggle?.(); render(); });
   el('[data-action="stop"]').addEventListener('click', () => { nowPlaying.stop?.(); render(); });
@@ -204,10 +207,19 @@ export function mountNowPlayingDock(dock, nowPlaying) {
     range.style.setProperty('--vk-vol', `${range.value}%`);
     nowPlaying.setVolume?.(id, Number(range.value) / 100);
   });
-  window.addEventListener('resize', () => { if (panel.matches(':popover-open')) place(); });
+  const reposition = () => queueMicrotask(() => { if (panel.matches(':popover-open')) place(); });
+  window.addEventListener('resize', reposition);
+  document.addEventListener('app-switch-tab', reposition);
+  document.addEventListener('app-switch-training-view', reposition);
   nowPlaying.subscribe?.(render);
   // La position avance sans évènement : un rafraîchissement léger (4 fois par seconde) suffit pour les traits.
   const timer = setInterval(render, 250);
   render();
-  return { render, destroy() { clearInterval(timer); panel.remove(); } };
+  return { render, destroy() {
+    clearInterval(timer);
+    window.removeEventListener('resize', reposition);
+    document.removeEventListener('app-switch-tab', reposition);
+    document.removeEventListener('app-switch-training-view', reposition);
+    panel.remove();
+  } };
 }

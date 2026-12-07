@@ -1,4 +1,4 @@
-// Deux lecteurs indépendants, liaison explicite et correspondance inverse des pauses.
+// Liaison au lancement, activation manuelle et correspondance inverse des pauses.
 import assert from 'node:assert/strict';
 import { bindTutorialReplayLink, heardPosition, replayTimeAt, replayLinkReason } from './components/tutorial-replay-link.js';
 class Video extends EventTarget {
@@ -9,6 +9,7 @@ class Video extends EventTarget {
 const previous = globalThis.document;
 const doc = new EventTarget(); globalThis.document = doc;
 const path = '/synthétique.mp4', video = new Video();
+video.currentTime = 107;
 const example = { tutorialStart: 10, timeMap: [[0, 10], [5, 15], [5.5, 20], [10, 24.5]],
   markers: [{ at: 5, until: 5.5, videoStart: 15, videoEnd: 20 }], beats: 10, events: [], tempo: 60 };
 const replay = { id: 'exemple', path, example };
@@ -17,14 +18,26 @@ const commands = [], starts = [];
 doc.addEventListener('copilot-example-control', ({ detail }) => commands.push(detail));
 doc.addEventListener('copilot-play-example', ({ detail }) => starts.push(detail));
 try {
-  const link = bindTutorialReplayLink({ video, getPath: () => path });
+  let latency = 0;
+  const link = bindTutorialReplayLink({ video, getPath: () => path, getLatency: () => latency });
   emit('pedagogie-replay-available', replay);
   assert.equal(video.muted, false); video.play(); assert.equal(starts.length, 0);
-  video.pause(); emit('copilot-play-example', replay); emit('copilot-example-state', { id: replay.id, playing: true });
-  assert.equal(video.paused, true, 'Le rejeu seul ne lance pas la vidéo');
-  emit('pedagogie-replay-link', { ...replay, linked: true });
+  video.pause(); emit('copilot-play-example', replay); emit('copilot-example-state', { id: replay.id, playing: true, position: 0 });
+  assert.equal(video.paused, false, 'Le piano entraîne la vidéo dès son départ');
+  assert.equal(video.muted, true);
+  assert.equal(video.currentTime, 10, 'Le premier recalage quitte immédiatement la fin de la vidéo');
+  emit('pedagogie-replay-link', { ...replay, linked: false });
   emit('copilot-example-progress', { id: replay.id, position: 1, paused: false });
+  assert.equal(video.currentTime, 10, 'Le bouton peut délier les deux lecteurs pendant la lecture');
+  video.seeking = true;
+  emit('pedagogie-replay-link', { ...replay, linked: true });
   assert.equal(video.muted, true); assert.equal(video.paused, false); assert.equal(video.currentTime, 11);
+  video.seeking = false;
+  latency = .2;
+  emit('copilot-example-state', { id: replay.id, playing: true, position: 2 });
+  assert.equal(video.currentTime, 11.8);
+  assert.equal(video.playbackRate, 1, 'Le retard de sortie décale la position sans accélérer la vidéo');
+  latency = 0;
   video.pause(); assert.equal(commands.at(-1).action, 'pause');
   // Le lecteur réel publie immédiatement l'état encore en pause après seek, puis l'état repris.
   doc.addEventListener('copilot-example-control', ({ detail }) => {
@@ -37,6 +50,12 @@ try {
   assert.ok(commands.some((c) => c.action === 'seek' && c.seconds === 3));
   emit('pedagogie-replay-link', { ...replay, linked: false });
   assert.equal(video.muted, false); assert.equal(video.volume, .45);
+  emit('copilot-example-state', { id: replay.id, playing: false, position: 0 });
+  const transposed = { ...replay, id: 'transposé', example: { ...example, tutorialTranspose: 2 } };
+  emit('pedagogie-replay-available', transposed);
+  emit('copilot-play-example', transposed);
+  emit('copilot-example-state', { id: transposed.id, playing: true, position: 0 });
+  assert.equal(link.isReplay(), false);
   assert.equal(replayTimeAt(example, 17), 5.5, 'Pause raccourcie : prochaine note');
   assert.equal(replayTimeAt(example, 13), 3);
   assert.match(replayLinkReason({ ...example, tutorialTranspose: 2 }, path), /transposé/);

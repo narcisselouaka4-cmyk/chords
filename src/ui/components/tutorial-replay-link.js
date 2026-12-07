@@ -1,4 +1,4 @@
-// Liaison facultative : les deux lecteurs restent indépendants tant que la case est décochée.
+// Un passage lancé au piano entraîne sa vidéo. Le bouton Vidéo peut délier les deux lecteurs.
 import { videoTimeAt, exampleSeconds } from '../../pedagogie/example-transport.js';
 
 let linkedReplayId = null;
@@ -52,44 +52,68 @@ export function bindTutorialReplayLink({ video, getPath, getLatency = () => 0 })
   function sync(force = false) {
     if (!valid() || videoOrigin) return;
     const latency = Number(getLatency()) || 0;
-    const target = videoTimeAt(replay.example, heardPosition(position, latency));
+    const heard = heardPosition(position, latency);
+    const target = videoTimeAt(replay.example, heard);
     const now = performance.now();
     // Une ligne par rejeu lié, une seconde après le départ : de quoi vérifier sur la machine de Narcisse.
     if (active && !paused && !reported && position > 1) {
       reported = true;
       console.info(`[Rejeu lié] sortie audio ${Math.round(latency * 1000)} ms ; image ${Math.round((video.currentTime - target) * 1000)} ms par rapport au son entendu`);
     }
-    if (!video.seeking && (force || (Math.abs(video.currentTime - target) > .12 && now - lastSeek >= 800))) {
+    if (force || (!video.seeking && Math.abs(video.currentTime - target) > .12 && now - lastSeek >= 800)) {
       internalSeek = true; video.currentTime = target; lastSeek = now;
     }
-    const slope = (videoTimeAt(replay.example, position + .02) - target) / .02;
+    const slope = (videoTimeAt(replay.example, heard + .02) - target) / .02;
     const nextRate = Math.max(.0625, Math.min(16, rate * Math.max(.0625, slope)));
     if (Math.abs(video.playbackRate - nextRate) > .001) { internalRate = true; video.playbackRate = nextRate; }
-    if (active && !paused) video.play().catch(() => {}); else video.pause();
+    if (active && !paused) {
+      if (video.paused) video.play().catch(() => {});
+    } else video.pause();
   }
   document.addEventListener('pedagogie-replay-link', ({ detail }) => {
     // L'état du rejeu est valable uniquement pour la carte qui l'a publié.
     if (replay?.id !== detail.id) { active = false; paused = true; position = 0; }
+    if (valid() && detail.linked && detail.id === replay.id && detail.path === replay.path) {
+      replay = detail;
+      sync(true);
+      return;
+    }
     disable(); replay = detail;
     if (!detail.linked || detail.path !== getPath() || replayLinkReason(detail.example, getPath())) return;
     linked = true; linkedReplayId = detail.id; saved = { muted: video.muted, volume: video.volume, rate: video.playbackRate };
     video.muted = true;
-    if (active) sync(true); else video.pause();
+    for (const button of document.querySelectorAll?.('[data-action="video-link"]') || []) {
+      button.setAttribute('aria-pressed', String(button.closest('[data-example-id]')?.dataset.exampleId === detail.id));
+    }
     lastSeek = -Infinity;
+    if (active) sync(true); else video.pause();
   });
   document.addEventListener('pedagogie-replay-available', ({ detail }) => {
-    if (detail.path === getPath() && detail.id !== replay?.id) { disable(); replay = detail; active = false; paused = true; position = 0; }
+    if (!active && !linked && detail.path === getPath() && detail.id !== replay?.id) {
+      replay = detail; paused = true; position = 0;
+    }
   });
   document.addEventListener('copilot-play-example', ({ detail }) => {
+    if (detail.path && detail.path === getPath() && !replayLinkReason(detail.example, detail.path)) {
+      if (detail.id !== replay?.id) {
+        disable();
+        active = false;
+        paused = true;
+      }
+      replay = { id: detail.id, path: detail.path, example: detail.example };
+    }
     if (detail.id !== replay?.id) return;
     reported = false;
     rate = Number(detail.rate) || 1; position = Number(detail.position) || 0;
   });
   document.addEventListener('copilot-example-state', ({ detail }) => {
     if (detail.id !== replay?.id) return;
+    const starting = detail.playing && !active;
     active = Boolean(detail.playing); paused = !active || Boolean(detail.paused);
     if (Number.isFinite(detail.position)) position = detail.position;
-    sync(true);
+    if (starting && !linked && replay.path === getPath() && !replayLinkReason(replay.example, replay.path)) {
+      emit('pedagogie-replay-link', { ...replay, linked: true });
+    } else sync(true);
   });
   for (const name of ['copilot-example-progress', 'copilot-example-frame']) document.addEventListener(name, ({ detail }) => {
     if (detail.id !== replay?.id) return;

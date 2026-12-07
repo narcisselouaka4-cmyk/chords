@@ -253,17 +253,6 @@
 /* [Claude] — 2026-10-09 — Lecture en cours (exemple du Copilote, démo d'un mouvement) : elle suit
    le pianiste d'un onglet à l'autre ; on la met en pause ou on l'arrête d'ici. Pastille jaune :
    la couleur des touches que l'application joue. */
-.vk-playing[hidden] { display: none; }
-.vk-playing { gap: 7px; padding: 3px 4px 3px 10px; border: 1px solid var(--vk-line); border-radius: 999px; background: var(--vk-shell-2); flex-shrink: 0; }
-.vk-playing-dot { width: 7px; height: 7px; border-radius: 50%; background: #f2c94c; box-shadow: 0 0 0 3px rgba(242, 201, 76, .18); animation: vk-playing-pulse 1.4s ease-in-out infinite; }
-.vk-playing.is-paused .vk-playing-dot { animation: none; opacity: .55; }
-.vk-playing-label { color: var(--vk-text); font-size: 10.5px; white-space: nowrap; }
-.vk-playing-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--vk-text); cursor: pointer; }
-.vk-playing-btn:hover { background: var(--vk-line); }
-.vk-playing-btn:focus-visible { outline: 2px solid var(--vk-accent); outline-offset: 1px; }
-@keyframes vk-playing-pulse { 50% { opacity: .45; } }
-@media (prefers-reduced-motion: reduce) { .vk-playing-dot { animation: none; } }
-.vk-readout strong { flex-shrink: 0; }
 
 /* Transposition et réglages à gauche ; bouton de repli à droite. */
 #keyboard-panel .vk-controls { margin-left: 0; }
@@ -306,6 +295,31 @@
 #keyboard-panel .vk-sound-off { display: none; }
 #keyboard-panel .vk-sound-switch:has(> input:checked) .vk-sound-on { display: none; }
 #keyboard-panel .vk-sound-switch:has(> input:checked) .vk-sound-off { display: block; }
+
+#keyboard-panel .vk-switches > .vk-midi-status {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+#keyboard-panel .vk-switches > .vk-midi-status:hover { background: var(--tr-hover); }
+.vk-midi-status:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 2px; }
+.vk-midi-status > span {
+  --midi-dot: var(--tr-red);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--midi-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--midi-dot) 15%, transparent);
+}
+.vk-midi-status > .connected { --midi-dot: var(--tr-green); }
+@media (prefers-reduced-motion: no-preference) {
+  .vk-midi-status.is-busy > span { animation: tr-record-pulse .9s infinite; }
+}
 
 /* Châssis bord à bord : aucune intervention sur le dessin des touches SVG. */
 #keyboard-panel.vk-root {

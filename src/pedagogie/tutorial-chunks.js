@@ -165,6 +165,7 @@ export function mergeTutorialParts(parts, duration, chapters = []) {
     source: first.source, format: first.format, keyboard: first.keyboard,
     notesSource: mixed ? 'image ou audio selon le passage' : first.notesSource,
     readingRevision: READING_REVISION, imageReaderRevision: first.imageReaderRevision,
+    rollRevision: first.rollRevision,
     segments, noteEvents, coverage, activity: sorted.flatMap((part) => part.activity),
     chapters: chapters.length ? chapters : inferredTutorialChapters({ coverage, parts: sorted, segments, speech }),
     ...(allPedals ? { pedals: seamEvents(sorted, 'pedals', (a, b) => a.start <= b.start && a.end > b.start) } : {}),

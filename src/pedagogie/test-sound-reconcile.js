@@ -57,6 +57,11 @@ const heard = () => Array.from({ length: 10 }, (_, i) => snd(60 + (i % 5) * 2, 1
   check('les notes ajoutées à un glissando prennent la main de la note voisine', r.notes.filter((n) => n.kind === 'slide').every((n) => n.hand === 'rh'));
   check('la gamme complète est là', JSON.stringify(r.notes.filter((n) => n.start >= 2 && n.start < 3).map((n) => n.midi).sort((a, b) => a - b)) === JSON.stringify(scale));
   check('findRuns reconnaît la montée', findRuns(imageNotes).length === 1);
+  const bars = [...ctx, ...imageNotes].sort((a, b) => a.start - b.start);
+  const visuallyBound = reconcileWithSound(bars, [...ctxSound, ...soundNotes, snd(45, 7)], { imageIsAuthority: true });
+  check('les barres fixent le jeu malgré les notes entendues dans un glissando ou un blanc',
+    visuallyBound.report.reliable && visuallyBound.report.addedSlide === 0 && visuallyBound.report.addedGap === 0
+    && visuallyBound.report.heardOnly === 7 && visuallyBound.notes.map((n) => n.midi).join() === bars.map((n) => n.midi).join());
 }
 {
   // Au milieu d'un accord, une note entendue en trop (résonance) n'est PAS ajoutée.

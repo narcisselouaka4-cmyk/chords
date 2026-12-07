@@ -1,6 +1,6 @@
 // [Claude] — 2026-10-03 — Pédagogie IA, lot 5 : la mémoire des tutoriels
 // (tutorial-memory.js), avec un faux disque. Sans DOM ni Electron.
-import { memoryKey, memoryDir, packAnalysis, unpackAnalysis, cardDuration, createTutorialMemory, MEMORY_VERSION, thumbnailTime, thumbnailArgs, READING_REVISION, IMAGE_READER_REVISION, isCurrentImageReader, staleImageReading } from './tutorial-memory.js';
+import { memoryKey, memoryDir, packAnalysis, unpackAnalysis, cardDuration, createTutorialMemory, MEMORY_VERSION, thumbnailTime, thumbnailArgs, READING_REVISION, IMAGE_READER_REVISION, ROLL_READING_REVISION, isCurrentImageReader, staleImageReading } from './tutorial-memory.js';
 
 let passed = 0;
 let failed = 0;
@@ -37,6 +37,7 @@ console.log('Clés et fichiers');
 check('clé courte, stable, différente d\'un chemin à l\'autre', memoryKey(PATH) === memoryKey(PATH) && /^[0-9a-f]{8}$/.test(memoryKey(PATH)) && memoryKey(PATH) !== memoryKey(`${PATH}x`));
 check('dossier sous les données de l\'application', memoryDir('/home/test/') === '/home/test/PianoJazzChords/Pedagogie/memoire');
 check('durée d\'une fiche', cardDuration(725) === '12:05' && cardDuration(3725) === '1:02:05' && cardDuration(0) === '' && cardDuration(NaN) === '');
+check('Les fiches reprennent la seconde affichée par le lecteur', cardDuration(110.9) === '1:50' && cardDuration(3599.9) === '59:59');
 
 console.log('La vignette');
 check('un peu après le début : 12 % de la durée, entre 1 s et 60 s, avant la fin', thumbnailTime(600) === 60 && thumbnailTime(100) === 12
@@ -55,6 +56,13 @@ check('fichier remplacé (autre taille ou autre date) : relu', unpackAnalysis(pa
 // [Claude] — 2026-10-09 — Un clavier dessiné lu avant la relecture fine (révision 1) est relu.
 const drawnOld = packAnalysis({ path: PATH, stat: STAT, analysis: { ...ANALYSIS, source: 'video', notesSource: 'image (clavier dessiné)', readingRevision: 1 } });
 const drawnNew = packAnalysis({ path: PATH, stat: STAT, analysis: { ...ANALYSIS, source: 'video', notesSource: 'image (clavier dessiné)', readingRevision: READING_REVISION, imageReaderRevision: IMAGE_READER_REVISION } });
+const rollSaved = { ...drawnNew, analysis: { ...drawnNew.analysis, notesSource: 'image (barres défilantes)' } };
+check('Les barres sont relues sans changer la révision du clavier dessiné',
+  unpackAnalysis(rollSaved, STAT) === null && unpackAnalysis(drawnNew, STAT) === drawnNew
+  && Boolean(unpackAnalysis({ ...rollSaved, analysis: { ...rollSaved.analysis, rollRevision: ROLL_READING_REVISION } }, STAT)));
+check('La fenêtre et le processus Electron vérifient la révision des barres',
+  !isCurrentImageReader({ readerRevision: IMAGE_READER_REVISION, rollNotes: [] })
+  && isCurrentImageReader({ readerRevision: IMAGE_READER_REVISION, rollNotes: [], rollRevision: ROLL_READING_REVISION }));
 check('clavier dessiné lu avant la relecture fine : relu', staleImageReading(drawnOld.analysis) && unpackAnalysis(drawnOld, STAT) === null);
 check('clavier dessiné lu avec la relecture fine : gardé', unpackAnalysis(drawnNew, STAT)?.analysis.readingRevision === READING_REVISION);
 check('ancien relevé avec tenues inférées (révision 7) : relu',

@@ -1,5 +1,7 @@
 // Analyse du relevé existant. Les secondes restent celles de la vidéo, y compris pour un tuto partiel.
 import { coverHarmony } from './cover-harmony.js';
+import { coverGridForWindow } from './cover-note-harmony.js';
+import { coverPerformanceParts } from './cover-form.js';
 import { coverTechniqueCandidates, datedTechniqueTimeline, summarizeTechniques } from './cover-techniques.js';
 import { mergeTutorialNotes } from './tutorial-note-events.js';
 import { analyzedRanges, remainingRanges } from './tutorial-chunks.js';
@@ -54,7 +56,8 @@ function consolidateParts(parts, windows, duration) {
 export function analyzeCover({ notes = [], chords = [], key = null, duration, coverage, transcript = [], fromSound = false } = {}) {
   const music = mergeTutorialNotes(notes || []);
   const sorted = (chords || []).filter((c) => Number.isFinite(c?.start) && c.start >= 0).sort((a, b) => a.start - b.start);
-  const dated = sorted.map((c, i) => ({ ...c, end: Number.isFinite(c.end) && c.end > c.start ? c.end
+  const dated = sorted.map((c, i) => ({ ...c, label: c.label || c.name || c.chord?.label,
+    end: Number.isFinite(c.end) && c.end > c.start ? c.end
     : sorted[i + 1]?.start > c.start ? sorted[i + 1].start : c.start + 0.5 }));
   const measured = Array.isArray(coverage)
     ? analyzedRanges(coverage.filter((r) => Number.isFinite(r?.start) && Number.isFinite(r.end) && r.end > r.start)) : null;
@@ -66,9 +69,12 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
   const declared = readSpokenTheory(transcript).keys;
   const announced = new Set(declared.map((item) => keyText(item.pc, item.minor)));
   const hint = announced.size === 1 ? [...announced][0] : null;
-  const grid = windows.flatMap((r) => dated.filter((c) => c.start < r.end && c.end > r.start)
-    .map((c) => ({ ...c, start: Math.max(c.start, r.start), end: Math.min(c.end, r.end) })));
-  const { grid: harmonicGrid, ...harmony } = coverHarmony(grid, music, key, windows, hint);
+  const grid = windows.flatMap((r) => coverGridForWindow(
+    dated.filter((c) => c.start < r.end && c.end > r.start)
+      .map((c) => ({ ...c, start: Math.max(c.start, r.start), end: Math.min(c.end, r.end) })),
+    music, r));
+  const measuredHarmony = coverHarmony(grid, music, key, windows, hint);
+  const { grid: harmonicGrid, ...harmony } = measuredHarmony;
   const keys = [];
   for (const { key, start, end } of harmony.parts) {
     if (!key) continue;
@@ -94,8 +100,11 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
       }
     }
   }
-  return { ...harmony, keys, parts: consolidateParts(harmony.parts, windows, end), techniques, summary: summarizeTechniques(candidates),
-    coverage: measured === null ? null : windows, partial, fromSound, duration: end };
+  const parts = consolidateParts(harmony.parts, windows, end);
+  const harmonyLimit = !harmony.key && music.some((n) => windows.some((r) => n.start >= r.start && n.start < r.end))
+    ? 'Le passage ne fournit pas assez d’indices pour établir une tonalité et des accords de base.' : null;
+  return { ...harmony, keys, parts: coverPerformanceParts(measuredHarmony, music, parts), techniques, summary: summarizeTechniques(candidates),
+    coverage: measured === null ? null : windows, partial, fromSound, duration: end, harmonyLimit };
 }
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -114,6 +123,7 @@ export function coverAnalysisLines(analysis) {
   const lines = ['## Analyse du jeu (calculée sur le relevé)'];
   if (analysis.partial) lines.push('Relevé partiel. Les zones hors couverture restent inconnues.');
   lines.push(`Tonalité principale : ${analysis.key?.name || 'indéterminée'}.`);
+  if (analysis.harmonyLimit) lines.push(analysis.harmonyLimit);
   for (const { key, base, order } of analysis.bases.slice(0, 5)) {
     const harmony = base.map((c) => `${c.degree} ${c.chord}`).join(' · ');
     lines.push(`Base en ${key.name} : ${harmony || 'indéterminée'}${order ? ` | ordre récurrent ${order.join(' → ')}` : ''}.`);

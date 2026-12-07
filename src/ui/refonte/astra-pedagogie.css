@@ -59,6 +59,44 @@
   padding: 2px 2px 18px;
 }
 #practice-view-pedagogie .pedago-home-grid:empty { display: none; }
+.pedago-gallery-item { position: relative; min-width: 0; }
+.pedago-gallery-item > .pedago-card-remove {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--tr-border);
+  border-radius: 8px;
+  background: var(--tr-surface);
+  color: var(--tr-text);
+  font-size: 19px;
+  opacity: 0;
+  pointer-events: none;
+}
+.pedago-gallery-item:is(:hover, :focus-within) > .pedago-card-remove {
+  opacity: 1;
+  pointer-events: auto;
+}
+.pedago-card-remove:hover { color: var(--tr-red); }
+.pedago-card-remove:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: 2px; }
+.pedago-gallery-undo {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+  padding: 4px 8px 4px 12px;
+  border: 1px solid var(--tr-border);
+  border-radius: 8px;
+  background: var(--tr-surface);
+  color: var(--tr-text);
+  font-size: 12px;
+}
+.pedago-gallery-undo[hidden] { display: none; }
 #practice-view-pedagogie .pedago-card {
   width: 100%;
   display: flex;
@@ -938,14 +976,6 @@
   min-width: 0;
 }
 #practice-tab[data-training-view="pedagogie"] .practice-subnav-actions { min-width: 0; }
-.pedago-subnav-title {
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--tr-muted);
-}
 #practice-view-pedagogie .pedago-video-size,
 #pedagogie-copilot-panel .pedago-copilot-size { width: 30px; height: 30px; padding: 0; justify-content: center; flex-shrink: 0; font-size: 20px; }
 #pedagogie-copilot-panel .pedago-moment { flex: 1; min-width: 0; }
@@ -969,8 +999,6 @@
 #pedagogie-options-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--tr-accent); outline-offset: -2px; }
 .copilot-tutorial-welcome .copilot-message-actions { justify-content: center; flex-wrap: wrap; }
 @media (max-width: 1500px) {
-  #practice-tab[data-training-view="pedagogie"] #practice-midi-status-text { display: none; }
-  #practice-tab[data-training-view="pedagogie"] .pedago-subnav-title { max-width: 120px; }
   #practice-tab[data-training-view="pedagogie"] #pedagogie-subnav-actions .tr-button { padding: 6px 8px; }
 }
 

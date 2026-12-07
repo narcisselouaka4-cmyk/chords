@@ -20,6 +20,7 @@
 // réécrit simplement son fichier.
 
 import { summarizeTutorial } from './tutorial-gallery-summary.js';
+import { splitTime } from './passage-range.js';
 
 export const MEMORY_VERSION = 1;
 
@@ -75,15 +76,20 @@ export const READING_REVISION = 14;
 const SPEECH_READING_REVISION = 13;
 /** Version du lecteur d'images chargé dans le processus principal Electron. */
 export const IMAGE_READER_REVISION = 2;
+/** Révision propre aux barres : les autres claviers dessinés conservent leur relevé. */
+export const ROLL_READING_REVISION = 1;
 
 export function isCurrentImageReader(result) {
-  return result?.readerRevision === IMAGE_READER_REVISION;
+  return result?.readerRevision === IMAGE_READER_REVISION
+    && (!Array.isArray(result.rollNotes) || result.rollRevision === ROLL_READING_REVISION);
 }
 /** Relit les anciens relevés et vérifie aussi la version du lecteur de clavier dessiné. */
 export function staleImageReading(analysis) {
   if (!analysis) return false;
   const drawn = analysis.source === 'video' || /clavier dessiné/.test(String(analysis.notesSource || ''));
   const revision = Number(analysis.readingRevision) || 1;
+  if ((analysis.rollSpeed || analysis.notesSource === 'image (barres défilantes)')
+    && analysis.rollRevision !== ROLL_READING_REVISION) return true;
   if (drawn) return revision < READING_REVISION || analysis.imageReaderRevision !== IMAGE_READER_REVISION;
   return (analysis.source === 'audio' || analysis.source === 'v2n') && revision < SPEECH_READING_REVISION;
 }
@@ -166,10 +172,8 @@ export function thumbnailArgs(filePath, at, width = 360) {
 /** Durée « 12:05 » d'une fiche (ou ''). */
 export function cardDuration(seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
-  const total = Math.round(seconds);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = String(total % 60).padStart(2, '0');
+  const { h, m, s: second } = splitTime(seconds);
+  const s = String(second).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 

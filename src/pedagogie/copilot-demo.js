@@ -325,9 +325,9 @@ export function buildChordExample(symbols, { styleId = 'auto', technique = 'auto
  *   holdMs : [Claude] — 2026-10-04 — la note est tenue au doigt plus longtemps pendant que la
  *   pédale change (rejeu d'un passage du prof) ; sans la pédale, elle s'arrête à sa vraie fin
  *   (`withoutPedalAt` de son relâchement)
- * @param {{kind?: string, title?: string, subtitle?: string, timing?: 'performance'|'written'}} [options]
+ * @param {{kind?: string, title?: string, subtitle?: string, timing?: 'performance'|'written', minimumDurationMs?: number}} [options]
  */
-export function buildNotesExample(notes, { kind = 'notes', title = 'Notes', subtitle = '', timing = 'performance' } = {}) {
+export function buildNotesExample(notes, { kind = 'notes', title = 'Notes', subtitle = '', timing = 'performance', minimumDurationMs = 50 } = {}) {
   const list = (notes || []).filter((n) => Number.isFinite(n.midi) && n.midi >= 21 && n.midi <= 108);
   if (list.length === 0) return null;
   // Temps en secondes : 60 est la convention du lecteur, pas une pulsation musicale.
@@ -337,7 +337,7 @@ export function buildNotesExample(notes, { kind = 'notes', title = 'Notes', subt
     const start = Math.max(0, n.startOffsetMs || 0) / 1000;
     // [Claude] — 2026-10-09 — 0,05 s au plus court (et non 0,12) : les notes d'un run rapide,
     // relu à 30 images/s, durent 60 ms ; allongées à 120 ms, elles se chevauchaient.
-    const duration = Math.max(0.05, (n.durationMs || 800) / 1000);
+    const duration = Math.max(minimumDurationMs, n.durationMs || 800) / 1000;
     const hand = String(n.hand || '').toUpperCase() === 'LH' ? 'lh' : 'rh';
     const hold = Math.max(0, Number(n.holdMs) || 0) / 1000;
     // Une note réellement douce ne doit pas être remontée au plancher du générateur.

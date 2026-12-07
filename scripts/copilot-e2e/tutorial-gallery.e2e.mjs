@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createTestServer } from './dev-server.mjs';
 import { createTestRoot, launchIsolatedApp } from './isolated-electron.mjs';
 import { fingerprintMedia } from '../../electron/tutorial-media.js';
-import { packAnalysis, READING_REVISION } from '../../src/pedagogie/tutorial-memory.js';
+import { IMAGE_READER_REVISION, packAnalysis, READING_REVISION } from '../../src/pedagogie/tutorial-memory.js';
 
 const root = createTestRoot('tutorial-gallery');
 process.env.PYTHONDONTWRITEBYTECODE = '1';
@@ -19,6 +19,7 @@ const bin = path.join(root, 'bin');
 for (const dir of [outside, library, memory, profile, bin]) await fs.mkdir(dir, { recursive: true });
 
 const external = path.join(outside, 'Noir.mp4');
+const techniqueVideo = path.join(outside, 'Techniques synthétiques.mp4');
 const withChapters = path.join(library, 'Atelier gospel.mp4');
 const withoutChapters = path.join(library, 'Accompagnement soul.mp4');
 const missing = path.join(outside, 'Vidéo déplacée.mp4');
@@ -39,6 +40,7 @@ function makeVideo(file, duration, tint, keys) {
     '-threads', '1', '-pix_fmt', 'yuv420p', file]);
 }
 makeVideo(external, 24, '0x6B527D', [58, 145, 232]);
+makeVideo(techniqueVideo, 24, '0x486778', [58, 87, 116, 203]);
 makeVideo(withChapters, 3710, '0x55836F', [29, 116, 203]);
 makeVideo(withoutChapters, 3670, '0x9E666C', [0, 87, 203]);
 makeVideo(missing, 31, '0x69556A', [58, 116, 232]);
@@ -55,15 +57,22 @@ const grid = (duration, minor) => ({
   segments: chords(minor), noteEvents: [],
 });
 const cards = {};
-async function seed(file, title, duration, { coverage, chapters, minor = false, indexed = true } = {}) {
+async function seed(file, title, duration, { coverage, chapters, minor = false, indexed = true, techniques = false } = {}) {
   const stat = await fingerprintMedia(file, async () => duration);
   const analysis = { ...grid(duration, minor), coverage, chapters };
+  if (techniques) {
+    analysis.source = 'video';
+    analysis.imageReaderRevision = IMAGE_READER_REVISION;
+    analysis.coverage = [{ start: 0, end: duration }];
+    analysis.noteEvents = [60, 61, 63, 67].map((midi) => ({ midi, hand: 'rh', start: 1, end: 7, velocity: 80 }));
+  }
   const saved = { ...packAnalysis({ path: file, stat, analysis, key: minor ? 'Dm' : 'C' }, new Date('2026-12-07T10:00:00Z')),
     mediaKey: stat.key, fingerprint: stat.key, title, duration };
   await fs.writeFile(path.join(memory, stat.key.replace(':', '') + '.json'), JSON.stringify(saved));
   if (indexed) cards[file] = { mediaKey: stat.key, fingerprint: stat.key, title, duration, analyzedAt: saved.savedAt };
 }
 await seed(external, 'Noir', 24, { indexed: false });
+await seed(techniqueVideo, 'Techniques synthétiques', 24, { techniques: true });
 await seed(withChapters, 'Atelier gospel', 3710, {
   coverage: [{ start: 0, end: 720 }],
   chapters: [0, 360, 720, 1800, 2600, 3300, 3710].slice(0, -1).map((start, i) => ({
@@ -98,6 +107,18 @@ try {
   page.on('request', async (request) => {
     const url = new URL(request.url());
     if (['http:', 'https:'].includes(url.protocol) && url.origin !== origin) return request.abort();
+    if (url.pathname === '/main.js') {
+      let source = await (await fetch(url)).text();
+      for (const callback of ['onDeviceConnected', 'onPortLost']) {
+        const needle = `window.electronAPI.midi.${callback}?.((event) =>`;
+        assert.ok(source.includes(needle));
+        source = source.replace(needle, `((handler) => {
+          window.${callback}Fixture = handler;
+          window.electronAPI.midi.${callback}?.(handler);
+        })((event) =>`);
+      }
+      return request.respond({ contentType: 'application/javascript', body: source });
+    }
     const replacements = {
       '/pedagogie/tutorial-reading.js': ['export async function readTutorial(', 'async function readOriginalTutorial(',
         `export async function readTutorial({ duration, report }) {
@@ -120,6 +141,8 @@ try {
   await page.evaluate((folder) => localStorage.setItem('piano-jazz-tutorial-folder', folder), oldFolder);
   const visible = (selector) => page.waitForSelector(selector, { visible: true });
   const card = (file) => `.pedago-card[data-path="${file}"]`;
+  const removeCard = (file) => card(file) + ' + .pedago-card-remove';
+  const undo = '#pedagogie-gallery-undo button';
   const meta = (file) => page.$eval(card(file) + ' .pedago-card-meta', (node) => node.textContent);
   const enterGallery = async () => {
     await page.click('.tab-btn[data-tab="copilot"]');
@@ -141,6 +164,17 @@ try {
   await visible(card(copy));
   assert.equal(await page.$(card(original)), null);
   assert.equal(await page.$eval('#pedagogie-home-grid', (grid) => grid.lastElementChild.id), 'pedagogie-gallery-add');
+  await page.hover('#tab-nav');
+  assert.equal(await page.$eval(removeCard(external), (node) => getComputedStyle(node).opacity), '0');
+  await page.focus(card(external));
+  await page.keyboard.press('Tab');
+  assert.equal(await page.$eval(removeCard(external), (node) => node === document.activeElement && getComputedStyle(node).opacity === '1'), true);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.$(card(external)), null);
+  await visible(undo);
+  await page.click(undo);
+  await visible(card(external));
+  assert.equal(await page.$eval('#pedagogie-gallery-undo', (node) => node.hidden), true);
   await visible('.pedago-legacy-dismiss');
   await page.click('.pedago-legacy-dismiss');
   await visible('#pedagogie-gallery-options summary');
@@ -152,18 +186,137 @@ try {
   await visible('#pedagogie-gallery-options summary');
   await visible(card(external) + ' img');
   assert.equal(await page.$('.pedago-legacy-dismiss'), null);
-  for (const theme of ['light', 'dark']) {
+  const themeIs = async (theme) => {
     await page.click(`[data-theme-choice="${theme}"]`);
     await page.waitForFunction((theme) => document.documentElement.dataset.theme === theme, {}, theme);
     assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight]), [1920, 1022]);
+  };
+  for (const theme of ['light', 'dark']) {
+    await themeIs(theme);
+    await page.hover(card(external));
     await page.screenshot({ path: path.join(root, `galerie-${theme}.png`) });
   }
 
-  await page.click(card(external));
+  const fingerprint = await fingerprintMedia(external, async () => 24);
+  const readingFile = path.join(memory, fingerprint.key.replace(':', '') + '.json');
+  const beforeRemoval = await fs.readFile(readingFile);
+  await page.hover(card(external));
+  await page.click(removeCard(external));
+  assert.equal(await page.$(card(external)), null);
+  assert.equal((await fs.stat(external)).isFile(), true);
+  assert.deepEqual(await fs.readFile(readingFile), beforeRemoval);
+  await page.reload({ waitUntil: 'load' });
+  await enterGallery();
+  await visible(card(withChapters));
+  assert.equal(await page.$(card(external)), null);
+  await page.evaluate(async (file) => (await import('/ui/pedagogie-tab.js')).openTutorialAnywhere(file), external);
   await visible('.copilot-tuto-gallery');
-  await page.waitForFunction(() => document.getElementById('pedagogie-video-player')?.readyState >= 1);
-  assert.equal(await page.$eval('#pedagogie-title', (node) => node.textContent), 'Noir');
   await page.click('.copilot-tuto-gallery');
+  await visible(card(external));
+  await page.click(card(techniqueVideo));
+  await visible('.copilot-tuto-gallery');
+  await page.waitForFunction(async (file) => {
+    const { coverVideoFrame, getPedagogieCopilotContext } = await import('/ui/pedagogie-tab.js');
+    const context = getPedagogieCopilotContext();
+    return context?.path === file && context.noteEvents.length > 0
+      && !coverVideoFrame() && document.getElementById('pedagogie-video-player')?.readyState >= 1;
+  }, {}, techniqueVideo);
+  assert.equal(await page.$('#pedagogie-title'), null);
+  const boxes = () => page.evaluate(() => Object.fromEntries([
+    '#keyboard-panel', '#keyboard-container svg', '#cover-keyboard', '#practice-body',
+  ].map((selector) => {
+    const { y, height, width } = document.querySelector(selector).getBoundingClientRect();
+    return [selector, { y, height, width }];
+  })));
+  const video = '#pedagogie-video-player';
+  const dock = '#now-playing-dock';
+  const midiState = () => page.$eval('#practice-midi-status', (button) => {
+    const dot = button.firstElementChild;
+    return {
+      label: button.getAttribute('aria-label'),
+      tip: button.title,
+      color: getComputedStyle(dot).backgroundColor,
+      expected: getComputedStyle(dot).getPropertyValue(dot.classList.contains('connected') ? '--tr-green' : '--tr-red').trim(),
+      connected: dot.classList.contains('connected'),
+    };
+  });
+  const absent = await midiState();
+  await page.evaluate(() => window.onDeviceConnectedFixture({ name: 'Clavier de test', portId: 0 }));
+  const connected = await midiState();
+  assert.equal(connected.connected, true);
+  assert.match(connected.label, /connecté et actif \(Clavier de test\)/);
+  assert.equal(connected.label, connected.tip);
+  assert.notEqual(connected.color, absent.color);
+  const parseColor = (value) => page.evaluate((color) => {
+    const node = document.createElement('span');
+    node.style.color = color;
+    document.body.appendChild(node);
+    const parsed = getComputedStyle(node).color;
+    node.remove();
+    return parsed;
+  }, value);
+  assert.equal(connected.color, await parseColor(connected.expected));
+  await page.evaluate(() => window.onPortLostFixture({ name: 'Clavier de test', portId: 0 }));
+  assert.deepEqual(await midiState(), absent);
+  assert.equal(absent.color, await parseColor(absent.expected));
+  const assertDock = async (row) => {
+    await visible(dock);
+    assert.equal(await page.$$eval(dock, (nodes) => nodes.length), 1);
+    assert.ok(await page.$eval(dock, (node, row) => {
+      const bounds = node.getBoundingClientRect();
+      const subnav = node.closest(row);
+      if (!subnav || node.closest('#keyboard-panel')) return false;
+      const host = subnav.getBoundingClientRect();
+      return bounds.right > host.right - 60 && bounds.top >= host.top && bounds.bottom <= host.bottom;
+    }, row));
+  };
+  for (const theme of ['light', 'dark']) {
+    await themeIs(theme);
+    const before = await boxes();
+    await page.$eval(video, async (player) => { player.currentTime = 2; await player.play(); });
+    await visible('#cover-keyboard > span:not([hidden])');
+    await assertDock('#practice-subnav');
+    const during = await boxes();
+    assert.deepEqual(during, before);
+    assert.ok(during['#keyboard-container svg'].height > 0);
+    assert.ok(await page.$eval('#practice-midi-status', (button) =>
+      button.title === button.getAttribute('aria-label') && /absent ou éteint/.test(button.title)
+      && button.previousElementSibling.contains(document.getElementById('silent-mode'))));
+    await page.screenshot({ path: path.join(root, `copilote-lecture-${theme}.png`) });
+    await page.click(dock + ' [data-action="list"]');
+    await visible('#vk-now-panel');
+    assert.ok(await page.$eval('#vk-now-panel', (panel) => {
+      const { top, bottom, left, right } = panel.getBoundingClientRect();
+      const dock = document.getElementById('now-playing-dock').getBoundingClientRect();
+      return top >= dock.bottom && bottom <= innerHeight - 7 && left >= 8 && right <= innerWidth - 8;
+    }));
+    await page.screenshot({ path: path.join(root, `lectures-${theme}.png`) });
+    await page.keyboard.press('Escape');
+    await page.$eval(video, (player) => player.pause());
+    await page.waitForFunction(() => document.getElementById('cover-keyboard').getAttribute('aria-hidden') === 'true');
+    assert.deepEqual(await boxes(), before);
+    console.log(`${theme} : dimensions stables ${JSON.stringify(during)}`);
+  }
+  for (const tab of ['practice', 'analysis', 'studio', 'copilot']) {
+    await page.click(`.tab-btn[data-tab="${tab}"]`);
+    await assertDock(['practice', 'copilot'].includes(tab) ? '#practice-subnav' : '#global-playback-row');
+    if (tab === 'practice') {
+      for (const theme of ['light', 'dark']) {
+        await themeIs(theme);
+        await page.screenshot({ path: path.join(root, `entrainement-${theme}.png`) });
+      }
+    }
+  }
+  await page.click('.copilot-tuto-gallery');
+  await visible(card(external));
+  await page.hover(card(external));
+  await page.click(removeCard(external));
+  assert.equal(await page.$(card(external)), null);
+  await page.evaluate(async (key) => (await import('/pedagogie/copilot-attach.js')).attachAnalyzedTutorial(key), fingerprint.key);
+  await visible(card(external));
+  const countAttachments = () => page.evaluate(async () => (await import('/pedagogie/copilot-tab.js')).getConversationAttachments().length);
+  const chatCountBeforeGalleryAdds = await countAttachments();
+  assert.equal(chatCountBeforeGalleryAdds, 1);
   await visible(card(missing));
   await page.evaluate((file) => { window.galleryFixturePicked = file; }, relocated);
   await page.click(card(missing) + ' button');
@@ -185,8 +338,7 @@ try {
   await page.click(menu + ' button[type="submit"]');
   await page.waitForFunction(() => [...document.querySelectorAll('.pedago-card')].some((node) =>
     node.textContent.includes('Démo YouTube') && node.textContent.includes('Prêt')));
-  const chatCount = await page.evaluate(async () => (await import('/pedagogie/copilot-tab.js')).getConversationAttachments().length);
-  assert.equal(chatCount, 0);
+  assert.equal(await countAttachments(), chatCountBeforeGalleryAdds);
   console.log(`Galerie vérifiée sur ${server.url} : états, ouverture, dédoublonnage, reprise, ajout MP4 et YouTube.`);
 } finally {
   await app?.stop();

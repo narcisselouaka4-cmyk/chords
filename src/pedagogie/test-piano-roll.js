@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createBlankFrame, fillRect } from './frame.js';
 import { pianoRollGeometry, readRollBars, rollNoteEvents } from './piano-roll.js';
 import { IMAGE_READING_FAILED } from './sound-reconcile.js';
-import { IMAGE_READER_REVISION } from './tutorial-memory.js';
+import { IMAGE_READER_REVISION, ROLL_READING_REVISION } from './tutorial-memory.js';
 import { readTutorial } from './tutorial-reading.js';
 import { passageExample } from './teacher-notes.js';
 import { sendCopilotMessage } from './copilot-client.js';
@@ -34,6 +34,8 @@ for (let i = 0; i < 36; i++) {
     if (n.outline) {
       fillRect(frame, lane.left, top, 2, h, n.color);
       fillRect(frame, lane.right - 2, top, 2, h, n.color);
+      fillRect(frame, lane.left, top, lane.right - lane.left, 2, n.color);
+      if (bottom < roll.strike) fillRect(frame, lane.left, bottom - 2, lane.right - lane.left, 2, n.color);
     } else fillRect(frame, lane.left, top, lane.right - lane.left, h, n.color);
   }
   fillRect(frame, 0, roll.strike, 90, 5, [255, 255, 255]);
@@ -53,13 +55,31 @@ for (const n of notes) {
 }
 assert.equal(rollNoteEvents(observations.map(({ t }) => ({ t, bars: observations[0].bars })), roll, 4.5), null);
 
+const threeLanes = { strike: 210, width: 14, lanes: [20, 34, 48].map((center, i) => ({
+  center, left: center - 7, right: center + 7, midi: 60 + i * 2,
+})) };
+const threeLanesFrames = Array.from({ length: 10 }, (_, i) => {
+  const t = i / 8;
+  const frame = createBlankFrame(90, 245, [14, 14, 14]);
+  const y = 40 + i * 20;
+  for (const x of [13, 41]) {
+    fillRect(frame, x, y, 2, 39, [240, 240, 240]);
+    fillRect(frame, x + 12, y, 2, 39, [240, 240, 240]);
+    fillRect(frame, x, y, 14, 2, [240, 240, 240]);
+    fillRect(frame, x, y + 37, 14, 2, [240, 240, 240]);
+  }
+  return { t, bars: readRollBars(frame, threeLanes) };
+});
+assert.ok(threeLanesFrames.some(({ bars }) => bars.length === 2));
+assert.ok(threeLanesFrames.every(({ bars }) => bars.every(({ midi }) => midi !== 62)), 'Le canal vide entre deux barres ne donne aucune attaque');
+
 const image = Array.from({ length: 8 }, (_, i) => ({ midi: 48 + i, start: i, end: i + 0.4 }));
 const extra = Array.from({ length: 64 }, (_, i) => ({ midi: 72 + i % 12, start: i * 0.16, end: i * 0.16 + 0.12 }));
 const sound = [...image, ...extra].map(({ midi, start, end }) => ({ midi, onset: start, offset: end, velocity: 80 }));
 const job = await readTutorial({
   api: { pedagogie: {
     analyzeVideo: async () => ({ ok: true, implemented: true, readerRevision: IMAGE_READER_REVISION, rollNotes: image,
-      geometry, video: { duration: 11 } }),
+      rollRevision: ROLL_READING_REVISION, geometry, video: { duration: 11 } }),
     transcribePiano: async () => ({ available: true, notes: sound }),
   } },
   path: '/test/solo.mp4', duration: 11, signal: new AbortController().signal, report: () => {},
@@ -98,4 +118,36 @@ const limited = await sendCopilotMessage({
 });
 assert.equal(limited.toolResult.example.beats, 11);
 assert.match(limited.content, /s’arrête à 0:11/);
+
+// Le lecteur reçoit tout le passage, même une note déjà tenue au bord, une note
+// très brève dans l'aigu et un groupe de plus de dix notes qui se chevauchent.
+const exactNotes = [
+  { midi: 24, start: 3.8, end: 5.2, hand: 'lh' },
+  { midi: 108, start: 4.123, end: 4.146, hand: 'rh' },
+  ...Array.from({ length: 11 }, (_, i) => ({ midi: 60 + i, start: 4.3 + i * 0.01, end: 4.9, hand: i < 5 ? 'lh' : 'rh' })),
+  { midi: 93, start: 4.998, end: 5.4, hand: 'rh' },
+  { midi: 95, start: 5, end: 5.3, hand: 'rh' },
+];
+const exactRequest = await sendCopilotMessage({
+  message: 'Rejoue-le au piano.', messages: [],
+  context: { type: 'tutorial', noteEvents: exactNotes, duration: 7, chords: [], path: '/test/jeu.mp4',
+    moment: { start: 4, end: 5, chosen: true } },
+});
+const exact = exactRequest.toolResult.example;
+const noteEvents = (example) => example.events.filter(({ type }) => type !== 'sustain')
+  .map(({ type, time, note, hand }) => [type, Math.round(time * 1000), note, hand]);
+const order = (a, b) => a[1] - b[1] || a[0].localeCompare(b[0]) || a[2] - b[2];
+const expected = exactNotes.filter((n) => n.start < 5).flatMap(({ midi, start, end, hand }) => [
+  ['noteOn', Math.round((Math.max(start, 4) - 4) * 1000), midi, hand],
+  ['noteOff', Math.round((Math.min(end, 5) - 4) * 1000), midi, hand],
+]).sort(order);
+assert.deepEqual(noteEvents(exact).sort(order), expected);
+const dry = passageExample(exact.pedalReplay.notes, { ...exact.pedalReplay, pedalChoice: 'none' });
+assert.deepEqual(noteEvents(dry).sort(order), expected, 'Le bouton Pédale ne déplace aucune note');
+const queued = [], sent = [];
+const listener = createDemoPlayer({ send: (type, note) => { if (type === 'noteOn') sent.push(note); },
+  setTimer: (fn, delay) => queued.push({ fn, delay }), clearTimer: () => {}, now: () => 0 });
+listener.play(exact, { tempo: 60 });
+for (const { fn } of queued.sort((a, b) => a.delay - b.delay)) fn();
+assert.deepEqual(sent, expected.filter(([type]) => type === 'noteOn').map(([, , note]) => note));
 console.log('✓ Défilement, durées et hauteurs, barres creuses, couleurs, couverture insuffisante et rejeu daté');

@@ -24,7 +24,7 @@ import { pianoRollGeometry, readRollBars, rollNoteEvents } from '../src/pedagogi
 import {
   busyWindows, capBusyWindows, mergeFineSamples, FINE_FPS, FINE_READING_BUDGET_SECONDS,
 } from '../src/pedagogie/fine-reading.js';
-import { thumbnailTime, thumbnailArgs, IMAGE_READER_REVISION } from '../src/pedagogie/tutorial-memory.js';
+import { thumbnailTime, thumbnailArgs, IMAGE_READER_REVISION, ROLL_READING_REVISION } from '../src/pedagogie/tutorial-memory.js';
 import { LIBRARY_SUBDIR } from '../src/pedagogie/tutorial-library.js';
 import { downloadYoutube, fingerprintMedia } from './tutorial-media.js';
 import { transcribeTutorialAudio } from './tutorial-transcription.js';
@@ -2102,7 +2102,7 @@ function setupStudioIPC() {
           && requestedWindows.reduce((sum, w) => sum + w.end - w.start, 0) > FINE_READING_BUDGET_SECONDS,
       },
       samples: falling ? [] : allSamples,
-      ...(falling ? { rollNotes: falling.notes, rollSpeed: falling.speed } : {}),
+      ...(falling ? { rollNotes: falling.notes, rollSpeed: falling.speed, rollRevision: ROLL_READING_REVISION } : {}),
       video: { width, height, duration },
       geometry: {
         lowestMidi: geometry.lowestMidi,
