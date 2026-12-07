@@ -3,6 +3,7 @@ import { techniqueFamily } from '../../pedagogie/cover-techniques.js';
 import { readCopilotContext, resolveAttachmentContext } from '../../pedagogie/copilot-context.js';
 import { mergeTutorialNotes } from '../../pedagogie/tutorial-note-events.js';
 import { guessHands } from '../../pedagogie/teacher-notes.js';
+import { coverTechniqueTime, coverTechniqueTooltip } from '../../pedagogie/cover-technique-explanations.js';
 
 const LABEL_GAP = 6;
 
@@ -51,13 +52,22 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
   if (!row || !keyboard || !video) return;
   const doc = row.ownerDocument;
   const panel = row.closest('#keyboard-panel');
-  const labels = new Map([...row.children].map((node) => [node.dataset.scope, { node }]));
+  const labels = new Map([...row.children].map((node) => {
+    const term = doc.createElement('span');
+    const time = doc.createElement('span');
+    time.className = 'cover-technique-time';
+    node.replaceChildren(term, time);
+    return [node.dataset.scope, { node, term, time }];
+  }));
   const painted = new Map();
   let source = null;
   let frame = null;
   let svg = null;
   let geometry = null;
+  let geometryDirty = true;
   let keyNodes = new Map();
+  let visible = false;
+  const readings = new WeakMap();
 
   function paint(next) {
     for (const [node, family] of painted) {
@@ -72,6 +82,8 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
   }
 
   function hide() {
+    if (!visible) return;
+    visible = false;
     row.setAttribute('aria-hidden', 'true');
     for (const label of labels.values()) {
       label.node.hidden = true;
@@ -87,12 +99,23 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
       kind: 'tutorial', status: 'ready', ref: { path: entry.path },
     });
     if (source !== entry || !context) return;
-    entry.data = prepareReading(context);
+    if (!Array.isArray(context.noteEvents)) return;
+    let data = readings.get(context.noteEvents);
+    if (!data) {
+      data = prepareReading(context);
+      readings.set(context.noteEvents, data);
+    }
+    entry.data = data;
     schedule();
   }
 
   function schedule() {
     if (frame === null) frame = requestAnimationFrame(update);
+  }
+
+  function invalidateGeometry() {
+    geometryDirty = true;
+    schedule();
   }
 
   function update() {
@@ -114,29 +137,37 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
     const { seconds, shift = 0, hand, isShown } = playing;
     if (!Number.isFinite(seconds)) { hide(); return; }
     const active = [];
+    let visibilityChanged = false;
     for (const [scope, label] of labels) {
       const items = timelines.get(scope) || [];
       const item = items[lastStarted(items, seconds)];
       const visible = item && item.end > seconds && (!hand || scope === 'both' || scope === hand);
       if (visible) active.push({ item, label });
-      label.node.hidden = !visible;
+      if (label.node.hidden === visible) {
+        label.node.hidden = !visible;
+        visibilityChanged = true;
+      }
       if (!visible) { label.item = null; label.anchor = null; }
     }
     if (!active.length) { hide(); return; }
-    row.setAttribute('aria-hidden', 'false');
+    if (!visible) {
+      visible = true;
+      row.setAttribute('aria-hidden', 'false');
+    }
     const keyboardSvg = keyboard.firstElementChild;
-    const { left, width } = row.getBoundingClientRect();
-    const svgLeft = keyboardSvg?.getBoundingClientRect().left;
-    const layoutChanged = svg !== keyboardSvg || geometry?.width !== width || geometry?.svgLeft !== svgLeft;
+    const layoutChanged = geometryDirty || svg !== keyboardSvg;
     if (layoutChanged) {
       svg = keyboardSvg;
-      geometry = { width, svgLeft };
+      geometryDirty = false;
+      const { left, width } = row.getBoundingClientRect();
       keyNodes = new Map([...keyboard.querySelectorAll('.note[data-midi]')].map((node) => [Number(node.dataset.midi), node]));
+      geometry = { width, left, midis: [...keyNodes.keys()].sort((a, b) => a - b) };
     }
-    const midis = layoutChanged ? [...keyNodes.keys()].sort((a, b) => a - b) : geometry.midis;
-    geometry.midis = midis;
+    const { left, width, midis } = geometry;
+    let place = layoutChanged || visibilityChanged;
     const sizing = active.map(({ item, label }) => {
       if (layoutChanged || label.item !== item || label.shift !== shift) {
+        place = true;
         const keys = item.keys.map((midi) => midi + shift);
         const keyCenter = (midi) => {
           const clipped = Math.min(midis.at(-1), Math.max(midis[0], midi));
@@ -148,18 +179,25 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
         const target = keys.length ? { midi: (low + high) / 2, center: (keyCenter(low) + keyCenter(high)) / 2 }
           : { midi: (midis[0] + midis.at(-1)) / 2, center: width / 2 };
         label.anchor = stabilizedAnchor(layoutChanged || label.shift !== shift ? null : label.anchor, target);
-        label.node.textContent = item.term;
-        label.node.dataset.techniqueFamily = techniqueFamily(item.id);
+        if (label.item !== item) {
+          label.term.textContent = item.term;
+          label.time.textContent = coverTechniqueTime(item);
+          label.node.title = coverTechniqueTooltip(item);
+          label.node.dataset.techniqueFamily = techniqueFamily(item.id);
+        }
         label.item = item;
         label.shift = shift;
         label.size = label.node.getBoundingClientRect().width;
       }
       return { center: label.anchor.center, size: label.size };
     });
-    const positions = placeTechniqueLabels(sizing, width);
-    active.forEach(({ label }, index) => {
-      label.node.style.left = `${positions[index]}px`;
-    });
+    if (place) {
+      const positions = placeTechniqueLabels(sizing, width);
+      active.forEach(({ label }, index) => {
+        const left = `${positions[index]}px`;
+        if (label.node.style.left !== left) label.node.style.left = left;
+      });
+    }
     const colors = new Map();
     for (let index = lastStarted(notes, seconds); index >= 0 && notes[index].lastRelease > seconds; index--) {
       const note = notes[index];
@@ -177,4 +215,8 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
     doc.addEventListener(type, schedule);
   }
   new MutationObserver(schedule).observe(panel, { attributes: true, attributeFilter: ['class'] });
+  const resize = new ResizeObserver(invalidateGeometry);
+  resize.observe(row);
+  resize.observe(keyboard);
+  keyboard.addEventListener('scroll', invalidateGeometry);
 }

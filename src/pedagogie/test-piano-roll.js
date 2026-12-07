@@ -8,6 +8,7 @@ import { passageExample } from './teacher-notes.js';
 import { sendCopilotMessage } from './copilot-client.js';
 import { createDemoPlayer } from '../exercise-demo-player.js';
 import { mergeTutorialParts, tutorialPart } from './tutorial-chunks.js';
+import { mergeTutorialNotes } from './tutorial-note-events.js';
 
 const geometry = {
   strikeY: 210, whiteWidth: 14, lowestMidi: 36, highestMidi: 72,
@@ -15,6 +16,15 @@ const geometry = {
   blackKeys: [{ midi: 37, center: 34, left: 30, right: 38 }],
 };
 const roll = pianoRollGeometry([], geometry);
+assert.equal(pianoRollGeometry([], { ...geometry, blackKeys: [...geometry.blackKeys, ...geometry.blackKeys] })
+  .lanes.filter((lane) => lane.midi === 37).length, 1, 'Une seule colonne par demi-ton');
+const withPresence = pianoRollGeometry([], { ...geometry, blackRow: 220, sampleRow: 235, presenceMin: 0.6 });
+const endCard = createBlankFrame(90, 245, [14, 14, 14]);
+fillRect(endCard, 13, 135, 14, 30, [255, 255, 255]);
+assert.equal(readRollBars(endCard, roll).length, 1);
+assert.deepEqual(readRollBars(endCard, withPresence), [], 'Un rectangle animé sans clavier ne donne aucune barre');
+for (const key of geometry.whiteKeys) fillRect(endCard, key.left, 212, key.right - key.left, 28, [255, 255, 255]);
+assert.equal(readRollBars(endCard, withPresence).length, 1);
 const speed = 160;
 const observations = [];
 const notes = Array.from({ length: 4 }, (_, i) => [
@@ -55,6 +65,25 @@ for (const n of notes) {
 }
 assert.equal(rollNoteEvents(observations.map(({ t }) => ({ t, bars: observations[0].bars })), roll, 4.5), null);
 
+const byMotion = Array.from({ length: 60 }, (_, i) => {
+  const t = i / 30;
+  const bars = [];
+  for (const [midi, start, end] of [[36, 1, 1.65], [36, 1.13, 1.65], [72, 1.46, 1.54], [72, 1.545, 1.68]]) {
+    const bottom = Math.round(roll.strike - (start - t) * speed);
+    const top = Math.round(roll.strike - (end - t) * speed);
+    if (bottom < 60 || top > 190) continue;
+    bars.push({ midi, bottom: Math.min(190, bottom), top, head: bottom <= 190, tail: true, color: midi === 36 ? 1 : 2 });
+  }
+  return { t, bars };
+});
+const tracked = rollNoteEvents(byMotion, roll, 2).notes;
+assert.equal(tracked.filter((n) => n.midi === 36).length, 1, 'Une tête parasite vers la même queue ne divise pas une longue barre');
+assert.equal(tracked.filter((n) => n.midi === 72).length, 2, 'Deux barres dans le même aigu donnent deux attaques');
+assert.equal(mergeTutorialNotes([
+  { midi: 83, start: 0.5, end: 0.54, rollBar: true },
+  { midi: 83, start: 0.551, end: 0.65, rollBar: true },
+]).length, 2, 'Les deux appuis séparés restent présents dans le rejeu');
+
 const threeLanes = { strike: 210, width: 14, lanes: [20, 34, 48].map((center, i) => ({
   center, left: center - 7, right: center + 7, midi: 60 + i * 2,
 })) };
@@ -92,6 +121,17 @@ assert.equal(job.keyboard.readable, false);
 const incomplete = mergeTutorialParts([tutorialPart(job, { start: 0, end: 11, readStart: 0 }, 11)], 11);
 assert.deepEqual(incomplete.analysis.coverage, []);
 assert.equal(incomplete.notesUnavailable, IMAGE_READING_FAILED);
+const corroborated = await readTutorial({
+  api: { pedagogie: {
+    analyzeVideo: async () => ({ ok: true, implemented: true, readerRevision: IMAGE_READER_REVISION, rollNotes: image,
+      rollRevision: ROLL_READING_REVISION, geometry, video: { duration: 11 } }),
+    transcribePiano: async () => ({ available: true, notes: [...sound.slice(0, 8),
+      { midi: 75, onset: 5.12, offset: 5.26, velocity: 80 }] }),
+  } },
+  path: '/test/solo.mp4', duration: 11, signal: new AbortController().signal, report: () => {},
+});
+assert.equal(corroborated.analysis.soundCheck.heardOnly, 1);
+assert.deepEqual(corroborated.analysis.noteEvents.map(({ midi, start, end }) => ({ midi, start, end })), image);
 
 const replay = passageExample([{ midi: 60, start: 12, end: 12.5 }, { midi: 62, start: 93, end: 94 }],
   { start: 0, end: 110, preserveTiming: true, pedals: [] });
@@ -150,4 +190,12 @@ const listener = createDemoPlayer({ send: (type, note) => { if (type === 'noteOn
 listener.play(exact, { tempo: 60 });
 for (const { fn } of queued.sort((a, b) => a.delay - b.delay)) fn();
 assert.deepEqual(sent, expected.filter(([type]) => type === 'noteOn').map(([, , note]) => note));
+const simultaneous = [], deliveries = [];
+const grouped = createDemoPlayer({ send: (...event) => deliveries.push(event),
+  setTimer: (fn, delay) => simultaneous.push({ fn, delay }), clearTimer: () => {}, now: () => 0 });
+grouped.play({ events: [60, 64, 67].map((note) => ({ type: 'noteOn', time: 1, note })), beats: 2 },
+  { tempo: 60, startDelay: 0 });
+assert.deepEqual(simultaneous.map((timer) => timer.delay), [1000, 2250]);
+simultaneous[0].fn();
+assert.deepEqual(deliveries.map(([, note]) => note), [60, 64, 67]);
 console.log('✓ Défilement, durées et hauteurs, barres creuses, couleurs, couverture insuffisante et rejeu daté');

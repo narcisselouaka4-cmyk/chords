@@ -297,7 +297,7 @@ export async function readTutorial({ api, path, duration, signal, report, origin
         speech: (narration?.segments || []).map((p) => ({ start: Number(p.start), end: Number(p.end) })),
         imageIsAuthority: Array.isArray(result.rollNotes),
         refineDurations: built.source === 'video' && !Array.isArray(result.rollNotes),
-        refineTiming: built.source === 'video',
+        refineTiming: built.source === 'video' && !Array.isArray(result.rollNotes),
         refineLinks: built.source === 'video' && !Array.isArray(result.rollNotes),
       });
       built.soundCheck = merged.report;

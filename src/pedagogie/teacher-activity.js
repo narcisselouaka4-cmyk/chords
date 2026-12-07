@@ -197,7 +197,10 @@ export function isPlayedLine(members) {
  * @returns {{notes: Set<object>, zones: {lo: number, hi: number, start: number, end: number}[]}}
  */
 export function readingArtifacts(notes, { source = '' } = {}) {
-  const list = (notes || []).filter((n) => finite(n?.midi) && finite(n?.start)).sort((a, b) => a.start - b.start || a.midi - b.midi);
+  // Les contours suivis en mouvement ont déjà été validés par le lecteur de
+  // barres. Les heuristiques ci-dessous ciblent des touches fixes allumées.
+  const list = (notes || []).filter((n) => !n?.rollBar && finite(n?.midi) && finite(n?.start))
+    .sort((a, b) => a.start - b.start || a.midi - b.midi);
   const odd = new Set();
   const found = [];
   const sound = fromSound(source);

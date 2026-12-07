@@ -111,6 +111,9 @@ export function createPassageTimeline({
     }
     // Sans région : le reflet des 30 dernières secondes suit la tête de lecture.
     follow.hidden = Boolean(r) || state.manual || !state.editable || !(state.duration > 0);
+  }
+
+  function paintFollow() {
     if (!follow.hidden) {
       const end = Math.max(state.now, Math.min(followSeconds, state.duration));
       const start = Math.max(0, end - followSeconds);
@@ -282,7 +285,8 @@ export function createPassageTimeline({
     }
     if ('range' in next && !drag) state.range = next.range ? { ...next.range } : null;
     if (Number.isFinite(next.now)) state.now = next.now;
-    paintRegion();
+    if (durationChanged || Object.keys(next).some((key) => key !== 'now')) paintRegion();
+    paintFollow();
     paintNow();
   }
 

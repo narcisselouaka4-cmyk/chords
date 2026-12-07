@@ -683,7 +683,7 @@ check('La barre de lecture : le choix de vitesse (0,25× à 2×), retenu, passé
   && /else if \(action === 'rate'\) demoPlayer\.setRate\(Number\(e\.detail\.rate\) \|\| 1\);/.test(mainCode)
   && /function setRate\(rate\) \{/.test(playerCode) && /const MIN_RATE = 0\.25;\s*const MAX_RATE = 2;/.test(playerCode));
 check('La vitesse change sans coupure : rien n\'est relâché ni rejoué, la suite est reprogrammée',
-  /function setRate\(rate\) \{[\s\S]*?clearTimers\(\);\s*fromBeat = at;\s*startedAt = now\(\) \+ wait;\s*schedule\(at, wait\);/.test(playerCode)
+  /function setRate\(rate\) \{[\s\S]*?clearTimers\(\);\s*fromBeat = at;\s*startedAt = now\(\) \+ wait;\s*schedule\(at\);/.test(playerCode)
   && !/function setRate\(rate\) \{[^}]*releaseAll\(\)/.test(playerCode));
 check('Règle 8 : à « ralentis », le Copilote rappelle où se règle la vitesse (« Vitesse », sous l\'exemple)',
   readText('src/pedagogie/copilot-client.js').includes('dans sa barre de lecture (« Vitesse » : de 0,25× à 2×, par pas de 0,05) : son choix est gardé pour les exemples suivants.'));
@@ -848,9 +848,9 @@ check('La liaison est facultative et restitue volume et son',
   tutorialTransportCode.includes('linked = false') && tutorialTransportCode.includes('video.muted = saved.muted')
   && tutorialTransportCode.includes('video.volume = saved.volume')
   && copilotTabCode.includes("'aria-pressed': String(replayIsLinked(id))") && copilotTabCode.includes('Lier la vidéo au Copilote'));
-check('L’image du rejeu respecte le seuil, le délai et la protection seeking du Studio',
-  tutorialTransportCode.includes('!video.seeking') && tutorialTransportCode.includes('> .12')
-  && tutorialTransportCode.includes('now - lastSeek >= 800'));
+check('Le rejeu corrige les petites dérives par la vitesse et espace les recalages vidéo',
+  tutorialTransportCode.includes('!video.seeking') && tutorialTransportCode.includes('> MAX_DRIFT')
+  && tutorialTransportCode.includes('now - lastSeek >= 1500') && tutorialTransportCode.includes('1 + correction'));
 // 22/11 : plus de partition dans Copilot IA ni Pédagogie IA (modules conservés, sans branchement).
 check('Plus de partition ni de « Agrandir la partition » dans le Copilote',
   !copilotTabCode.includes('proposal-score-view') && !copilotTabCode.includes('renderProposalScore')

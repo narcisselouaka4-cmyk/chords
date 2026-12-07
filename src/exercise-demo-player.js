@@ -273,27 +273,37 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
     events.forEach((e, i) => {
       if (!playedBefore(e, at)) pending.add(i);
     });
-    schedule(at, delayMs);
+    schedule(at);
   }
 
   /**
    * [Claude] — 2026-10-04 — Programme ce qui n'a pas encore été joué, depuis l'instant `at`
-   * (dans `delayMs`), au tempo courant ; puis la fin.
+   * au tempo courant, puis la fin.
    */
-  function schedule(at, delayMs) {
+  function schedule(at) {
     const current = token;
     const { events, endBeat, msPerBeat } = demo;
+    const batches = new Map();
     for (const i of pending) {
-      const e = events[i];
+      const time = events[i].time;
+      if (!batches.has(time)) batches.set(time, []);
+      batches.get(time).push(i);
+    }
+    // L'accord est livré dans le même tour de la boucle, en gardant l'ordre
+    // des événements. Tous les délais partent de l'horloge de lecture.
+    for (const [time, indices] of batches) {
       timers.push(setTimer(() => {
         if (token !== current) return;
-        pending.delete(i);
-        fire(e);
-      }, delayMs + Math.max(0, e.time - at) * msPerBeat));
+        for (const i of indices) {
+          pending.delete(i);
+          fire(events[i]);
+          if (token !== current) break;
+        }
+      }, Math.max(0, startedAt + Math.max(0, time - at) * msPerBeat - now())));
     }
     timers.push(setTimer(() => {
       if (token === current) finish();
-    }, delayMs + Math.max(0, endBeat - at) * msPerBeat + 250));
+    }, Math.max(0, startedAt + Math.max(0, endBeat - at) * msPerBeat + 250 - now())));
   }
 
   /**
@@ -398,7 +408,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
     clearTimers();
     fromBeat = at;
     startedAt = now() + wait;
-    schedule(at, wait);
+    schedule(at);
     return true;
   }
 

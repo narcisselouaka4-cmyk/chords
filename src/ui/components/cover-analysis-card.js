@@ -1,5 +1,6 @@
 import { clock } from '../../pedagogie/tutorial-moment.js';
 import { techniqueFamily } from '../../pedagogie/cover-techniques.js';
+import { coverTechniqueTime, coverTechniqueTooltip } from '../../pedagogie/cover-technique-explanations.js';
 
 function orderedBase({ base = [], order }) {
   const chords = [...base].sort((a, b) => b.seconds - a.seconds);
@@ -66,7 +67,7 @@ export function renderCoverAnalysis(doc, analysis, navigate) {
     if (!first) continue;
     const button = make('button', 'cover-technique', technique.term);
     button.type = 'button';
-    button.title = clock(first.start);
+    button.title = [coverTechniqueTime(first), coverTechniqueTooltip(first)].filter(Boolean).join('\n');
     button.dataset.techniqueFamily = techniqueFamily(technique.id);
     button.disabled = !analysis.path;
     button.addEventListener('click', () => navigate({

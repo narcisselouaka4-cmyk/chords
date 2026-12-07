@@ -2062,12 +2062,25 @@ function setupStudioIPC() {
       samples.push({ t, keys: readLitKeys(frame, geometry) });
       if (roll) barFrames.push({ t, bars: readRollBars(frame, roll) });
     });
-    const falling = roll && rollNoteEvents(barFrames, roll, duration || samples.length / sampleFps);
+    let falling = roll && rollNoteEvents(barFrames, roll, duration || samples.length / sampleFps);
 
     // 3. [Claude] — 2026-10-09 — Relecture fine des passages rapides (src/pedagogie/fine-reading.js) :
     // à 8 images/s, un lick de 20 notes en 2 s et les double-croches d'un montuno passaient
     // entre deux images. Les passages où les attaques se suivent vite sont relus à 30 i/s.
     const fineFps = Number(options.fineFps) || FINE_FPS;
+    if (falling && fineFps > sampleFps) {
+      // Les barres courtes ou au bord du registre peuvent laisser trop peu de
+      // contours exploitables à 8 i/s. La passe fine suit leur déplacement partout.
+      const fineBars = [];
+      try {
+        await streamFrames(filePath, fineFps, frameBytes, (buf, index) => {
+          fineBars.push({ t: index / fineFps, bars: readRollBars(createFrame(buf, width, height, 3), roll) });
+        });
+        falling = rollNoteEvents(fineBars, roll, duration || fineBars.length / fineFps) || falling;
+      } catch (err) {
+        console.warn('[Pedagogie] relecture fine des barres impossible', err.message);
+      }
+    }
     const requestedWindows = !falling && fineFps > sampleFps ? busyWindows(samples, { duration }) : [];
     // Un tutoriel long et très animé pouvait demander plusieurs minutes de
     // seconde passe à 30 i/s. La passe 8 i/s couvre toujours toute la vidéo ;

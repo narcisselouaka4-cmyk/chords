@@ -64,6 +64,8 @@ pair('pedal-point', { notes: attack([36], 0, 'lh', 3), chords: grid(['C', 'Dm7/C
 const stride = [[36], [53, 57, 60], [40], [55, 59, 62], [38], [55, 60, 64]];
 pair('stride', { notes: stride.flatMap((p, i) => attack(p, i * 0.45, 'lh')) },
   { notes: stride.flatMap((p, i) => attack(p.map((m) => m < 48 ? m + 12 : m), i * 0.45, 'lh')) });
+const strideAnalysis = analyzeCover({ notes: stride.flatMap((p, i) => attack(p, i * 0.45, 'lh')) });
+assert.deepEqual(strideAnalysis.techniques.filter((t) => t.id === 'stride').map((t) => t.scope), ['lh']);
 const alternateOctaves = [[31, 43], [54, 57], [33, 45], [57, 61], [38, 50], [62, 65, 69]];
 assert.ok(!found({ notes: alternateOctaves.flatMap((p, i) => attack(p, i * 0.62, 'lh')) })
   .some((t) => t.id === 'stride'), 'L’alternance d’octaves et de dyades ne suffit pas à nommer un stride');
@@ -73,6 +75,7 @@ pair('rootless-voicing', { notes: attack([52, 57, 58, 62], 0), chords: grid(['C1
   { notes: [...attack([36], 0, 'lh', 1), ...attack([52, 57, 58, 62], 0.2)], chords: grid(['C13']) });
 pair('quartal-voicing', { notes: attack([50, 55, 60, 65], 0) }, { notes: attack([50, 54, 60, 65], 0) });
 pair('cluster', { notes: attack([60, 61, 63, 67], 0) }, { notes: attack([60, 61, 65, 67], 0) });
+assert.ok(!found({ notes: [...attack([60, 61], 1, 'rh', 0.08), ...attack([62], 1.05)] }).some((t) => t.id === 'cluster'));
 pair('drop-2', { notes: attack([57, 62, 65, 72], 0), chords: grid(['Dm7']) },
   { notes: attack([62, 65, 69, 72], 0), chords: grid(['Dm7']) });
 pair('drop-3', { notes: attack([53, 62, 69, 72], 0), chords: grid(['Dm7']) },
@@ -151,3 +154,9 @@ assert.equal(onlyMelody.base.length, 0);
 assert.match(onlyMelody.harmonyLimit, /assez d’indices/);
 const repeated = analyzeCover({ notes: line([72, 76, 72, 77, 72, 74], 1, 0.22) });
 assert.equal(repeated.summary.find((t) => t.id === 'repeated-note')?.term, 'Repeated note (pivot)');
+const pivotOverChords = analyzeCover({ notes: line([74, 77, 74, 79, 74, 81], 1, 0.28),
+  chords: grid(['Dm', 'Gm', 'Bb', 'A', 'Dm', 'Gm', 'Bb', 'A'], 0.6, 1) });
+const pivot = pivotOverChords.summary.find((t) => t.id === 'repeated-note').occurrences[0];
+assert.match(pivot.effect, /Ré.*Dm → Gm/);
+assert.match(pivot.reuse, /C → Am → F → G/);
+assert.match(coverAnalysisLines(pivotOverChords).join('\n'), /À essayer au piano/);

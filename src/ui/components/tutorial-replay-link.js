@@ -3,6 +3,8 @@ import { videoTimeAt, exampleSeconds } from '../../pedagogie/example-transport.j
 
 let linkedReplayId = null;
 export const replayIsLinked = (id) => linkedReplayId === id;
+const MAX_DRIFT = 0.35;
+const DRIFT_DEADBAND = 0.045;
 
 export function replayLinkReason(example, path) {
   if (example?.tutorialTranspose || /transpos/i.test(example?.subtitle || '')) {
@@ -37,13 +39,14 @@ export function heardPosition(position, latencySec) {
 
 export function bindTutorialReplayLink({ video, getPath, getLatency = () => 0 }) {
   let replay = null, linked = false, active = false, paused = true, position = 0, rate = 1;
-  let saved = null, lastSeek = -Infinity, internalSeek = false, internalRate = false, videoOrigin = false, reported = false;
+  let saved = null, lastSeek = -Infinity, internalSeek = false, appliedRate = null, videoOrigin = false, reported = false;
   const emit = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
   const control = (action, extra = {}) => emit('copilot-example-control', { id: replay?.id, action, ...extra });
   const valid = () => linked && replay?.path === getPath();
   function disable() {
     const wasLinked = linked;
     linked = false; linkedReplayId = null;
+    appliedRate = null;
     // Un rejeu peut encore sonner : couper son image avant de rendre le son de la vidéo.
     if (wasLinked) video.pause();
     for (const button of document.querySelectorAll?.('[data-action="video-link"]') || []) button.setAttribute('aria-pressed', 'false');
@@ -60,15 +63,26 @@ export function bindTutorialReplayLink({ video, getPath, getLatency = () => 0 })
       reported = true;
       console.info(`[Rejeu lié] sortie audio ${Math.round(latency * 1000)} ms ; image ${Math.round((video.currentTime - target) * 1000)} ms par rapport au son entendu`);
     }
-    if (force || (!video.seeking && Math.abs(video.currentTime - target) > .12 && now - lastSeek >= 800)) {
-      internalSeek = true; video.currentTime = target; lastSeek = now;
+    const drift = target - video.currentTime;
+    const jump = force || (!video.seeking && Math.abs(drift) > MAX_DRIFT && now - lastSeek >= 1500);
+    if (jump && Math.abs(drift) > 0.005) {
+      internalSeek = true;
+      video.currentTime = target;
+      lastSeek = now;
     }
     const slope = (videoTimeAt(replay.example, heard + .02) - target) / .02;
-    const nextRate = Math.max(.0625, Math.min(16, rate * Math.max(.0625, slope)));
-    if (Math.abs(video.playbackRate - nextRate) > .001) { internalRate = true; video.playbackRate = nextRate; }
+    // Corriger une petite dérive en continu évite de relancer le décodeur vidéo.
+    // Les sauts, reprises et grands décalages se recalent directement.
+    const correction = jump || Math.abs(drift) < DRIFT_DEADBAND ? 0
+      : Math.round(Math.max(-0.06, Math.min(0.06, drift * 0.35)) * 100) / 100;
+    const nextRate = Math.max(.0625, Math.min(16, rate * Math.max(.0625, slope) * (1 + correction)));
+    if (Math.abs(video.playbackRate - nextRate) > .001) {
+      appliedRate = nextRate;
+      video.playbackRate = nextRate;
+    }
     if (active && !paused) {
       if (video.paused) video.play().catch(() => {});
-    } else video.pause();
+    } else if (!video.paused) video.pause();
   }
   document.addEventListener('pedagogie-replay-link', ({ detail }) => {
     // L'état du rejeu est valable uniquement pour la carte qui l'a publié.
@@ -149,7 +163,10 @@ export function bindTutorialReplayLink({ video, getPath, getLatency = () => 0 })
     if (valid() && active) control('seek', { seconds: replayTimeAt(replay.example, video.currentTime) });
   });
   video.addEventListener('ratechange', () => {
-    if (internalRate) { internalRate = false; return; }
+    // Plusieurs événements peuvent arriver après que la vidéo a pris sa
+    // dernière vitesse. Aucun de ces retours ne doit reprogrammer le piano.
+    if (appliedRate !== null && Math.abs(video.playbackRate - appliedRate) <= .001) return;
+    appliedRate = null;
     if (valid()) { rate = video.playbackRate; control('rate', { rate }); }
   });
   return { reset() { disable(); replay = null; }, isReplay: valid, videoMode: disable,

@@ -1,6 +1,7 @@
 // Les barres défilent au-dessus du clavier. Leurs deux bords détectent aussi
 // les barres creuses, dont le centre a la même couleur que le fond.
 import { getPixel } from './frame.js';
+import { keyboardPresence } from './key-detection.js';
 
 const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const round3 = (x) => Math.round(x * 1000) / 1000;
@@ -27,16 +28,21 @@ export function pianoRollGeometry(frames, geometry) {
   const whiteByMidi = new Map(geometry.whiteKeys.map((key) => [key.midi, key]));
   const blackSize = median(geometry.blackKeys.map((key) => key.right - key.left)
     .filter((size) => size >= width * 0.3 && size <= width * 0.85)) || width * 0.6;
-  const blackKeys = geometry.blackKeys.map((key) => {
+  const blackKeys = new Map();
+  for (const key of geometry.blackKeys) {
     const boundary = whiteByMidi.get(key.midi - 1)?.right;
     const size = key.right - key.left;
-    if (!whiteByMidi.has(key.midi + 1) || !Number.isFinite(boundary) || (Math.abs(key.center - boundary) <= width * 0.28
-      && size >= width * 0.3 && size <= width * 0.85)) return { ...key, black: true };
+    const regular = !whiteByMidi.has(key.midi + 1) || !Number.isFinite(boundary)
+      || (Math.abs(key.center - boundary) <= width * 0.28 && size >= width * 0.3 && size <= width * 0.85);
     // Un reflet ou une main peut fusionner deux noires dans la géométrie.
     // Les blanches adjacentes fixent tout de même la colonne du demi-ton.
-    return { ...key, black: true, center: boundary, left: boundary - blackSize / 2, right: boundary + blackSize / 2 };
-  });
-  return { strike, width, lanes: [...geometry.whiteKeys, ...blackKeys] };
+    const lane = regular ? { ...key, black: true }
+      : { ...key, black: true, center: boundary, left: boundary - blackSize / 2, right: boundary + blackSize / 2 };
+    const previous = blackKeys.get(key.midi);
+    if (!previous || Math.abs(lane.center - boundary) < Math.abs(previous.center - boundary)) blackKeys.set(key.midi, lane);
+  }
+  return { strike, width, lanes: [...geometry.whiteKeys, ...blackKeys.values()],
+    ...(Number.isFinite(geometry.presenceMin) ? { presenceGeometry: geometry } : {}) };
 }
 
 function barColor(frame, x, y) {
@@ -50,7 +56,9 @@ function barColor(frame, x, y) {
 }
 
 export function readRollBars(frame, roll) {
-  const { strike, width, lanes } = roll;
+  const { strike, width, lanes, presenceGeometry } = roll;
+  // Le carton de fin peut lui aussi contenir un contour animé.
+  if (presenceGeometry && keyboardPresence(frame, presenceGeometry) < presenceGeometry.presenceMin) return [];
   const first = Math.max(0, strike - Math.round(Math.min(strike * 0.65, width * 27)));
   const last = strike - Math.max(4, Math.round(width * 0.9));
   const span = Math.max(1, Math.round(width * 0.08));
@@ -70,7 +78,11 @@ export function readRollBars(frame, roll) {
   const brightAcross = (lane, y) => {
     const radius = Math.max(1, Math.round((lane.right - lane.left) * 0.17));
     const x = Math.round(lane.center);
-    return [-radius, 0, radius].every((offset) => Math.max(...getPixel(frame, x + offset, y)) >= 90);
+    for (let offset = -radius; offset <= radius; offset += radius) {
+      const i = (y * frame.width + x + offset) * frame.channels;
+      if (!(Math.max(frame.data[i], frame.data[i + 1], frame.data[i + 2]) >= 90)) return false;
+    }
+    return true;
   };
   const capped = (lane, y) => {
     // Deux bords de barres creuses voisines peuvent encadrer une colonne vide.
@@ -198,6 +210,7 @@ export function rollNoteEvents(frames, roll, duration) {
           open.push(note);
         }
         if (note.lastHeadFrame === t) continue;
+        note.firstHeadFrame ??= t;
         note.lastHeadFrame = t;
         note.heads.push(onset);
         note.start = median(note.heads);
@@ -217,7 +230,17 @@ export function rollNoteEvents(frames, roll, duration) {
   }
   const measured = [];
   for (const notes of tracks.values()) {
-    const distinct = notes.filter((n) => n.heads.length >= 3 && n.start < duration);
+    const distinct = [];
+    for (const note of notes.filter((n) => n.heads.length >= 3 && n.lastHeadFrame - n.firstHeadFrame >= 0.095
+      && n.start < duration).sort((a, b) => a.start - b.start)) {
+      const previous = distinct.at(-1);
+      // Un reflet ou un caractère peut tracer une deuxième tête dans le corps
+      // de la barre. Deux têtes suivies vers la même queue donnent un seul appui.
+      if (previous?.tails.length && note.tails.length && Math.abs(previous.end - note.end) <= window
+        && note.start < previous.end - window) {
+        if (note.heads.length > previous.heads.length) distinct[distinct.length - 1] = note;
+      } else distinct.push(note);
+    }
     for (let i = 0; i < distinct.length; i++) {
       const n = distinct[i];
       const end = Math.min(n.end, distinct[i + 1]?.start ?? Infinity, duration);
@@ -225,7 +248,7 @@ export function rollNoteEvents(frames, roll, duration) {
       const palette = new Map();
       for (const c of n.colors) palette.set(c, (palette.get(c) || 0) + 1);
       const color = [...palette.keys()].sort((a, b) => palette.get(b) - palette.get(a))[0];
-      measured.push({ midi: n.midi, start: round3(Math.max(0, n.start)), end: round3(end), color,
+      measured.push({ midi: n.midi, start: round3(Math.max(0, n.start)), end: round3(end), color, rollBar: true,
         ...(n.tails.length ? { durationConfirmed: true, durationSource: 'image' } : {}) });
     }
   }

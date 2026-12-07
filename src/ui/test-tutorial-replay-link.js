@@ -38,6 +38,14 @@ try {
   assert.equal(video.currentTime, 11.8);
   assert.equal(video.playbackRate, 1, 'Le retard de sortie décale la position sans accélérer la vidéo');
   latency = 0;
+  video.currentTime = 11.9;
+  emit('copilot-example-frame', { id: replay.id, position: 2 });
+  assert.equal(video.currentTime, 11.9, 'Une dérive légère ne relance pas le décodeur');
+  assert.ok(video.playbackRate > 1 && video.playbackRate <= 1.06);
+  const commandCount = commands.length;
+  video.dispatchEvent(new Event('ratechange'));
+  video.dispatchEvent(new Event('ratechange'));
+  assert.equal(commands.length, commandCount, 'Les retours de correction ne changent pas la vitesse du piano');
   video.pause(); assert.equal(commands.at(-1).action, 'pause');
   // Le lecteur réel publie immédiatement l'état encore en pause après seek, puis l'état repris.
   doc.addEventListener('copilot-example-control', ({ detail }) => {

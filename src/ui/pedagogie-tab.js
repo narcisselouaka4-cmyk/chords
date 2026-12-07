@@ -1996,14 +1996,16 @@ function currentWindow() {
  */
 function updateMoment() {
   if (!els.moment) return;
-  els.moment.hidden = !selectedPath;
+  if (els.moment.hidden === Boolean(selectedPath)) els.moment.hidden = !selectedPath;
   if (!selectedPath) return;
   const win = currentWindow();
   if (els.momentRange) {
-    els.momentRange.textContent = win?.chosen ? 'Regarde le passage choisi sous la vidéo' : 'Suit la vidéo';
-    els.momentRange.title = win
+    const label = win?.chosen ? 'Regarde le passage choisi sous la vidéo' : 'Suit la vidéo';
+    const title = win
       ? (win.chosen ? 'Le passage que tu as choisi sous la vidéo : c\'est celui dont tu parles au Copilote.' : `Les ${FOLLOW_SECONDS} dernières secondes de la vidéo : « ici », « ce qu'il vient de faire ». Choisis un passage sous la vidéo pour le fixer.`)
       : '';
+    if (els.momentRange.textContent !== label) els.momentRange.textContent = label;
+    if (els.momentRange.title !== title) els.momentRange.title = title;
   }
   const now = Number(els.videoPlayer?.currentTime) || 0;
   timeline?.update({ now });
@@ -2098,9 +2100,11 @@ export function getPedagogieCopilotContext() {
   const structureChords = view.filterChords ? chordsWhilePlaying(solidChords, view.spans) : solidChords;
   const noteEvents = view.played;
   const rawNotes = Array.isArray(analysis.noteEvents) ? analysis.noteEvents.length : 0;
-  const heardToo = analysis.soundCheck?.reliable ? ', recoupé avec le son (octaves, notes manquées et glissandos vérifiés à l\'oreille)' : '';
+  const bars = Boolean(analysis.rollRevision);
+  const heardToo = analysis.soundCheck?.reliable ? (bars ? ', recoupé avec le son pour les nuances'
+    : ', recoupé avec le son (octaves, notes manquées et glissandos)') : '';
   const sourceLabel = analysis.source === 'v2n' ? `lu à l'image (vrai clavier filmé, V2N)${heardToo}`
-    : analysis.source === 'video' ? `lu à l'image (clavier dessiné)${heardToo}`
+    : analysis.source === 'video' ? `lu à l'image (${bars ? 'barres défilantes' : 'clavier dessiné'})${heardToo}`
       : `lu au son (accords)${analysis.notesSource === 'son' ? ' ; notes transcrites depuis le son' : ''}`;
   const transcript = narrationView.map(({ start, end, text }) => ({ start, end, text }));
   const video = els.videoPlayer;

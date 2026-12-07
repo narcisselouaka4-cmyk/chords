@@ -7,6 +7,8 @@ import { mergeTutorialNotes } from './tutorial-note-events.js';
 import { analyzedRanges, remainingRanges } from './tutorial-chunks.js';
 import { keyText, readSpokenTheory } from './spoken-theory.js';
 import { tutorialSpeech } from './tutorial-prompt-evidence.js';
+import { explainCoverTechnique } from './cover-technique-explanations.js';
+import { clock } from './tutorial-moment.js';
 
 const MIN_PART_SECONDS = 15;
 const SHORT_SILENCE_SECONDS = 5;
@@ -103,11 +105,15 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
   const parts = consolidateParts(harmony.parts, windows, end);
   const harmonyLimit = !harmony.key && music.some((n) => windows.some((r) => n.start >= r.start && n.start < r.end))
     ? 'Le passage ne fournit pas assez d’indices pour établir une tonalité et des accords de base.' : null;
-  return { ...harmony, keys, parts: coverPerformanceParts(measuredHarmony, music, parts), techniques, summary: summarizeTechniques(candidates),
+  const summary = summarizeTechniques([...candidates,
+    ...techniques.filter((t) => t.id === 'melodic-line').map((t) => ({ ...t, hand: 'rh' }))]);
+  for (const t of techniques) Object.assign(t, explainCoverTechnique(t, t, harmonicGrid));
+  for (const t of summary) {
+    t.occurrences = t.occurrences.map((o) => ({ ...o, ...explainCoverTechnique(t, o, harmonicGrid) }));
+  }
+  return { ...harmony, keys, parts: coverPerformanceParts(measuredHarmony, music, parts), techniques, summary,
     coverage: measured === null ? null : windows, partial, fromSound, duration: end, harmonyLimit };
 }
-
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export function analyzeTutorialCover(context) {
   return { ...analyzeCover({
@@ -138,10 +144,9 @@ export function coverAnalysisLines(analysis) {
   }
   if (analysis.summary.length) {
     lines.push('Techniques :');
-    // Garder tous les noms et leurs premières positions, développer les plus marquants.
-    for (const [i, t] of analysis.summary.entries()) {
+    for (const t of analysis.summary) {
       const first = t.occurrences[0];
-      lines.push(`- **${t.term}** ${clock(first.start)}–${clock(first.end)} (${t.occurrences.length})${i < 5 ? ` · ${t.detail}` : ''}`);
+      lines.push(`- **${t.term}** ${clock(first.start)}–${clock(first.end)} (${t.occurrences.length}) · ${first.effect} À essayer au piano. ${first.reuse}`);
     }
   } else lines.push(analysis.fromSound
     ? 'Techniques : relevé au son seulement, insuffisant pour nommer les gestes.'

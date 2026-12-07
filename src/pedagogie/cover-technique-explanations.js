@@ -1,0 +1,90 @@
+import { frenchNoteName } from './example-guide.js';
+import { clock } from './tutorial-moment.js';
+
+const REUSE = {
+  arpeggio: 'Sur un accord de Do majeur, joue Do–Mi–Sol–Do l’un après l’autre.',
+  'approach-chord': 'Avant Do majeur, joue brièvement Ré♭ majeur, puis descends toutes les voix d’un demi-ton.',
+  'backdoor-progression': 'Pour revenir en Do majeur, joue Fm7 puis B♭7 avant Cmaj7.',
+  'bass-line-inversions': 'Essaie C → Dm → C/E → F. La basse monte Do–Ré–Mi–Fa.',
+  'block-chords': 'Double une mélodie à l’octave et place deux notes de l’accord entre les deux.',
+  'chromatic-approach': 'Pour arriver sur Mi, monte Do♯–Ré–Ré♯–Mi en notes courtes.',
+  'chromatic-neighbor': 'Sur Do majeur, essaie Mi–Ré♯–Mi. Écoute le retour sur Mi.',
+  cluster: 'À la fin d’une phrase en Do, joue Si–Do–Ré ensemble, puis écoute le relâchement sur Do.',
+  'final-cluster': 'Essaie Si–Do–Ré ensemble sur le dernier temps d’une phrase, puis laisse le silence.',
+  'drop-2': 'Joue Do–Mi–Sol–Si serrés, puis descends Sol d’une octave.',
+  'drop-3': 'Joue Do–Mi–Sol–Si serrés, puis descends Mi d’une octave.',
+  'drop-2-3': 'Joue Do–Mi–Sol–Si serrés, puis descends Mi et Sol d’une octave.',
+  'drop-2-4': 'Joue Do–Mi–Sol–Si serrés, puis descends Do et Sol d’une octave.',
+  enclosure: 'Vise le Mi de Do majeur. Joue Fa, puis Ré♯, puis pose-toi sur Mi.',
+  'gospel-walk-up': 'En Do, joue C → Dm → C/E → F pour mener la basse de Do à Fa.',
+  'grace-notes': 'Effleure Ré♯ juste avant le Mi de Do majeur, puis tiens Mi.',
+  'melodic-line': 'Répète un motif simple à gauche et crée à droite une phrase dont certaines attaques tombent entre celles de la basse.',
+  'modal-interchange': 'Dans Do majeur, joue F puis Fm avant de revenir à C. Écoute le La s’abaisser en La♭.',
+  montuno: 'Répète les mêmes accords syncopés sur deux mesures. Place certaines attaques entre les temps.',
+  octaves: 'Double une basse Do–Fa–Sol à l’octave sur C–F–G pour donner du poids à chaque changement.',
+  ostinato: 'Répète Do–Sol–Mi–Sol à gauche sur le même rythme et pose une courte mélodie par-dessus.',
+  'passing-diminished': 'Entre C et Dm7, glisse C♯dim7 pour faire monter la basse Do–Do♯–Ré.',
+  'pedal-point': 'Garde Do à la basse sous C, Dm et F. Écoute ce qui change au-dessus de cette note fixe.',
+  'quartal-voicing': 'Empile Ré–Sol–Do à droite et change la basse de Ré à Sol pour comparer la couleur.',
+  'repeated-note': 'Répète Sol dans le haut du clavier pendant que C → Am → F → G change en dessous.',
+  'rootless-voicing': 'Sur C7, joue Mi–Si♭–Ré–La quand une basse ou un autre instrument donne Do.',
+  run: 'Relie deux notes d’un accord par un trait rapide dans la gamme, puis tiens la note d’arrivée.',
+  'secondary-dominant': 'Pour mettre Am en valeur dans Do majeur, joue E7 juste avant Am.',
+  sequence: 'Joue Do–Ré–Mi, puis Ré–Mi–Fa, puis Mi–Fa–Sol en gardant le rythme.',
+  'shell-voicing': 'Sur C7, compare Do–Mi–Si♭ à l’accord complet. Garde ces trois notes pour libérer la main droite.',
+  stride: 'Avec la main gauche seule, alterne Do grave et Mi–Sol–Si dans le médium, puis fais de même sur Fa.',
+  'sus-chords': 'Sur G, joue Sol–Do–Ré, puis remplace Do par Si pour entendre la résolution.',
+  'tritone-sub': 'Avant C, essaie D♭7 à la place de G7. Écoute la basse descendre Ré♭–Do.',
+  turnaround: 'Pour relancer une boucle en Do, joue Cmaj7 → Am7 → Dm7 → G7 → Cmaj7.',
+  'upper-structure': 'Pose une triade de Ré majeur au-dessus de la tierce et de la septième de C7.',
+  'walking-bass': 'Sur C puis F, marche Do–Ré–Mi–Sol puis Fa, une note à chaque temps.',
+};
+
+const NOTE_NAMES = ['Do', 'Ré♭', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
+const noteName = (midi) => NOTE_NAMES[midi % 12];
+
+export function explainCoverTechnique(technique, occurrence, chords) {
+  const { keys = [], detail, hand } = occurrence;
+  const start = occurrence.occurrenceStart ?? occurrence.start;
+  const end = occurrence.occurrenceEnd ?? occurrence.end;
+  const { id = '' } = technique;
+  const progression = [];
+  for (const chord of chords) {
+    if (Math.min(chord.end, end) - Math.max(chord.start, start) < 0.1) continue;
+    if (progression.at(-1) !== chord.label) progression.push(chord.label);
+  }
+  const harmony = progression.length > 4 ? [...progression.slice(0, 3), '…', progression.at(-1)] : progression;
+  const route = harmony.join(' → ');
+  let effect = detail || technique.detail || '';
+  effect = effect.charAt(0).toUpperCase() + effect.slice(1).replace(/[.!?]$/, '') + '.';
+  if (id === 'repeated-note' && keys.length) {
+    effect = `La main droite revient sur ${noteName(keys[0])}. Cette note sert de repère ${progression.length > 1
+      ? `pendant que les accords changent en dessous (${route})` : route ? `au-dessus de ${route}` : 'dans la ligne du haut'}.`;
+  } else {
+    if (id === 'ostinato') effect += ' Le retour du même motif donne un appui régulier à la phrase.';
+    if (id === 'octaves') effect += hand === 'lh'
+      ? ' L’octave renforce chaque note de basse au moment où elle change.'
+      : ' L’octave fait ressortir la mélodie au-dessus de l’accompagnement.';
+    if (id === 'arpeggio') effect += ' L’accord se dessine peu à peu dans le mouvement de la main.';
+    if (id.startsWith('drop-')) effect += ' Les notes écartées laissent entendre plusieurs voix et gardent la ligne du haut.';
+    if (keys.length && keys.length <= 6) effect += ` Notes repérées${hand === 'lh' ? ' à gauche' : hand === 'rh' ? ' à droite' : ''} : ${keys.map((midi) => frenchNoteName(midi)).join('–')}.`;
+    if (route) effect += ` ${progression.length > 1 ? 'À cet endroit, les accords font' : 'Le geste est entendu sur'} ${route}.`;
+  }
+  const reuse = id.startsWith('scale-')
+    ? `Reprends la gamme de ce passage en commençant par ${keys.length ? noteName(keys[0]) : 'sa note de départ'}, sur une basse tenue, puis invente une réponse plus courte.`
+    : REUSE[id];
+  return { effect, reuse };
+}
+
+export const coverTechniqueTooltip = ({ effect, reuse }) => [effect, reuse && `À essayer au piano. ${reuse}`]
+  .filter(Boolean).join('\n');
+
+export function coverTechniqueTime({ start, end, occurrenceStart = start, occurrenceEnd = end }) {
+  start = occurrenceStart;
+  end = occurrenceEnd;
+  const first = clock(start);
+  const last = clock(end);
+  if (first !== last) return `${first}–${last}`;
+  const tenths = (seconds) => `${clock(seconds)},${Math.floor((seconds % 1) * 10)}`;
+  return `${tenths(start)}–${tenths(end)}`;
+}

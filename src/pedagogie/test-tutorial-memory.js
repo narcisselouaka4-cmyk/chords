@@ -60,6 +60,9 @@ const rollSaved = { ...drawnNew, analysis: { ...drawnNew.analysis, notesSource: 
 check('Les barres sont relues sans changer la révision du clavier dessiné',
   unpackAnalysis(rollSaved, STAT) === null && unpackAnalysis(drawnNew, STAT) === drawnNew
   && Boolean(unpackAnalysis({ ...rollSaved, analysis: { ...rollSaved.analysis, rollRevision: ROLL_READING_REVISION } }, STAT)));
+check('Une analyse partielle en révision 14 reste valide pour un clavier dessiné',
+  Boolean(unpackAnalysis({ ...drawnNew, analysis: { ...drawnNew.analysis, coverage: [], readingRevision: 14 } }, STAT))
+  && unpackAnalysis({ ...rollSaved, analysis: { ...rollSaved.analysis, coverage: [], readingRevision: 14, rollRevision: 1 } }, STAT) === null);
 check('La fenêtre et le processus Electron vérifient la révision des barres',
   !isCurrentImageReader({ readerRevision: IMAGE_READER_REVISION, rollNotes: [] })
   && isCurrentImageReader({ readerRevision: IMAGE_READER_REVISION, rollNotes: [], rollRevision: ROLL_READING_REVISION }));

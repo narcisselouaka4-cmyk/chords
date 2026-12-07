@@ -7,7 +7,8 @@ export function mergeTutorialNotes(notes = []) {
   for (const note of sorted) {
     const end = Number.isFinite(note.end) && note.end > note.start ? note.end : note.start + 0.12;
     const last = lastByPitch.get(note.midi);
-    if (last && note.start - last.start <= 0.060000001) {
+    const distinctBar = last?.rollBar && note.rollBar && note.start >= last.end;
+    if (last && !distinctBar && note.start - last.start <= 0.060000001) {
       last.end = Math.max(last.end, end);
       if (!last.hand) last.hand = note.hand;
     } else {

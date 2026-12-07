@@ -14,6 +14,7 @@ import { frenchNoteName } from './example-guide.js';
 import { attackGroups, lineScale } from './tutorial-decoder.js';
 import { mergeTutorialNotes } from './tutorial-note-events.js';
 import { guessHands } from './teacher-notes.js';
+import { explainCoverTechnique } from './cover-technique-explanations.js';
 
 const pcOf = (n) => ((n % 12) + 12) % 12;
 const FR = ['Do', 'Réb', 'Ré', 'Mib', 'Mi', 'Fa', 'Fa#', 'Sol', 'Lab', 'La', 'Sib', 'Si'];
@@ -57,7 +58,7 @@ function upperStructures(groups) {
 }
 
 /** Substitution tritonique, diminué de passage, dominante secondaire, accord d'approche : lus dans la grille. */
-function harmonicMoves(chords, keyPc = null) {
+function harmonicMoves(chords, keyPc = null, notes = []) {
   const out = [];
   const list = (chords || []).filter((c) => Number.isFinite(c?.start) && parseChordName(label(c))).sort((a, b) => a.start - b.start);
   for (let i = 0; i + 1 < list.length; i += 1) {
@@ -66,7 +67,14 @@ function harmonicMoves(chords, keyPc = null) {
     const down = pcOf(a.rootPc - b.rootPc);
     if (Number.isFinite(list[i].end) && list[i + 1].start - list[i].end > 0.6) continue;
     const at = { start: list[i].start, end: list[i + 1].start };
-    if (isDominant(a.quality) && down === 1) {
+    const soundsAsDominant = () => !notes.length || notes.some((n) => {
+      if (pcOf(n.midi - a.rootPc) !== 10 || n.start >= at.end || n.end <= at.start) return false;
+      const start = Math.max(n.start, at.start);
+      const end = Math.min(n.end, at.end);
+      return end - start >= 0.16 && [0, 4].every((degree) => notes.some((voice) =>
+        pcOf(voice.midi - a.rootPc) === degree && voice.start <= start + 0.04 && voice.end >= start + 0.16));
+    });
+    if (isDominant(a.quality) && down === 1 && soundsAsDominant()) {
       out.push({ ...at, id: 'tritone-sub', term: 'Tritone substitution',
         detail: `${a.name} glisse d'un demi-ton sur ${b.name} : il remplace ${FR[pcOf(b.rootPc + 7)]}7, la dominante attendue, qui partage le même triton` });
       continue;
@@ -80,7 +88,7 @@ function harmonicMoves(chords, keyPc = null) {
         continue;
       }
     }
-    if (isDominant(a.quality) && down === 7 && keyPc != null && pcOf(b.rootPc - keyPc) !== 0) {
+    if (isDominant(a.quality) && down === 7 && keyPc != null && pcOf(b.rootPc - keyPc) !== 0 && soundsAsDominant()) {
       out.push({ ...at, id: 'secondary-dominant', term: 'Secondary dominant',
         detail: `${a.name} est la dominante de ${b.name} (V7 de ${b.name}), pas du ton principal : elle prépare ${b.name}` });
       continue;
@@ -110,7 +118,7 @@ const chordAt = (chords, t) => (chords || []).find((c) => Number.isFinite(c?.sta
   && (Number.isFinite(c.end) ? c.end : Infinity) > t) || null;
 
 /** Encerclement, approche chromatique, run, séquence : dans les lignes. */
-function lineTechniques(phrases, chords) {
+function lineTechniques(phrases, chords, played) {
   const out = [];
   for (const p of phrases) {
     const m = p.map((n) => n.midi);
@@ -119,10 +127,17 @@ function lineTechniques(phrases, chords) {
       const target = m[i];
       const [x, y] = [m[i - 2] - target, m[i - 1] - target];
       if (!(x * y < 0 && Math.abs(x) <= 2 && Math.abs(y) <= 2)) continue;
+      const approach = p.slice(i - 2, i + 1);
+      if (played.some((n) => n.start >= approach[0].start && n.start <= approach[2].start
+        && !approach.includes(n))) continue;
+      if (approach.slice(1).some((n, j) => {
+        const gap = n.start - approach[j].start;
+        return gap < 0.045 || gap > 0.45 || approach[j].end > n.start + 0.05;
+      })) continue;
       const chord = parseChordName(label(chordAt(chords, p[i].start)));
       const degree = chord ? noteRoles(chord, [target])[0]?.degree : null;
       if (!degree || !/^(1|b?3|5|b?7|6)$/.test(degree)) continue;
-      out.push({ start: p[i - 2].start, end: p[i].start, id: 'enclosure', term: 'Enclosure',
+      out.push({ start: p[i - 2].start, end: p[i].end, id: 'enclosure', term: 'Enclosure', keys: approach.map((n) => n.midi),
         detail: `${pitch(m[i - 2], chord)} puis ${pitch(m[i - 1], chord)} encerclent ${pitch(target, chord)}, la ${degree} de ${chord.name}, avant de s'y poser` });
     }
     // Approche chromatique : trois demi-tons de suite dans le même sens jusqu'à une note de l'accord.
@@ -201,9 +216,9 @@ export function detectTechniques({ notes = [], chords = [], start = 0, end = Inf
   }
   const found = [
     ...upperStructures(groups),
-    ...harmonicMoves(windowChords, keyPc),
+    ...harmonicMoves(windowChords, keyPc, inWindow),
     ...blockChords(groups),
-    ...Object.entries(byHand).flatMap(([hand, single]) => lineTechniques(lines(single), windowChords)
+    ...Object.entries(byHand).flatMap(([hand, single]) => lineTechniques(lines(single), windowChords, inWindow.filter((n) => n.hand === hand))
       .map((t) => ({ ...t, hand }))),
   ].sort((a, b) => a.start - b.start);
   if (allOccurrences) return found;
@@ -217,7 +232,7 @@ const clock = (t) => {
 };
 
 /** Lignes pour le contexte du Copilote. */
-export function techniqueLines(techniques, { fromSound = false } = {}) {
+export function techniqueLines(techniques, { fromSound = false, chords = [] } = {}) {
   if (fromSound) return ['', '## Techniques du pianiste', 'Notes lues au son seulement : l\'application ne nomme pas de technique (relevé trop incertain). Dis-le si on te le demande.'];
   if (!techniques.length) return [];
   const byTerm = Map.groupBy(techniques, (t) => t.id || t.term);
@@ -226,7 +241,8 @@ export function techniqueLines(techniques, { fromSound = false } = {}) {
   let room = 1600;
   for (const items of ordered) {
     const [t] = items;
-    const line = `- ${clock(t.start)} **${t.term}** : ${t.detail}.${items.length > 1 ? ` (${items.length} passages)` : ''}`;
+    const { effect, reuse } = explainCoverTechnique(t, t, chords);
+    const line = `- ${clock(t.start)} **${t.term}** : ${effect}${reuse ? ` À essayer au piano. ${reuse}` : ''}${items.length > 1 ? ` (${items.length} passages)` : ''}`;
     if (line.length > room) continue;
     excerpt.push(line);
     room -= line.length + 1;

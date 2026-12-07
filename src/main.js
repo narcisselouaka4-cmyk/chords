@@ -2987,14 +2987,16 @@ function initPracticeExercise() {
         return { path: example.tutorialPath || example.source.path, identity: demoContext.id,
           seconds: videoTimeAt(example, demoPlayer.position() * 60 / demoContext.tempo),
           shift: example.tutorialTranspose, hand: example.tutorialHand?.toLowerCase(),
-          isShown: (midi) => demoPlayer.shownVelocity(midi) !== null };
+          isShown: (midi) => state.playbackNotes.has(midi) };
       }
       const video = coverVideoFrame();
       return video ? { ...video, identity: video.reading } : null;
     },
   });
   demoHooks.onVisual = () => {
-    if (demoContext?.kind === 'copilot') playingHighlights.show(demoContext.comparison, demoPlayer.position(), { pedal: demoContext.pedal });
+    if (demoContext?.kind === 'copilot' && demoContext.comparison) {
+      playingHighlights.show(demoContext.comparison, demoPlayer.position(), { pedal: demoContext.pedal });
+    }
     if (demoContext?.kind === 'movement') updatePhraseCursor();
   };
   function updatePhraseCursor() {

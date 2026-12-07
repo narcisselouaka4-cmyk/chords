@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { renderCoverAnalysis } from '../ui/components/cover-analysis-card.js';
 import { placeTechniqueLabels, stabilizedAnchor } from '../ui/components/cover-keyboard.js';
+import { coverTechniqueTime } from './cover-technique-explanations.js';
 import { asksForCoverAnalysis } from './tutorial-prompt-evidence.js';
 import { saveHistory, loadHistory } from './copilot-history.js';
 
@@ -25,7 +26,8 @@ const data = {
   key, base: chords, order: ['I', 'IV'],
   bases: [{ key, base: chords }, { key: other, base: [{ chord: 'Db', degree: 'I' }] }],
   parts: [{ name: 'Couplet', key, start: 0, end: 68 }, { name: 'Pont', key: other, start: 68, end: 132 }],
-  summary: [{ id: 'drop-2', term: 'Drop 2', occurrences: [{ start: 12, end: 15 }] }],
+  summary: [{ id: 'drop-2', term: 'Drop 2', occurrences: [{ start: 12, end: 15,
+    effect: 'La note descend d’une octave.', reuse: 'Essaie sur Do majeur.' }] }],
   path: '/test/cover.mp4', duration: 132,
 };
 const actions = [];
@@ -39,6 +41,9 @@ assert.match(plan.children[1].title, /Db \(I\)/);
 plan.children[1].click();
 const [drop] = techniques.children[1].children;
 assert.equal(drop.dataset.techniqueFamily, 'voicing');
+assert.equal(drop.textContent, 'Drop 2');
+assert.match(drop.title, /0:12–0:15\nLa note descend d’une octave\.\nÀ essayer au piano\. Essaie sur Do majeur\./);
+assert.equal(coverTechniqueTime({ start: 39.25, end: 39.85 }), '0:39,2–0:39,8');
 drop.click();
 assert.deepEqual(actions, [{ path: data.path, start: 68 }, { path: data.path, start: 12, end: 20 }]);
 const sound = renderCoverAnalysis(doc, { ...data, order: null, fromSound: true, summary: [] });

@@ -16,8 +16,10 @@ check('Upper structure : Ré majeur (Ré Fa# La) sur C7 (Do Mi Sib à gauche) �
 check('Pas d\'upper structure quand la triade n\'apporte que des notes de l\'accord (Do Mi Sol sur C7)', () =>
   assert.equal(hit(detectTechniques({ notes: chordNotes(0, [36, 46], [60, 64, 67]), chords: [{ start: 0, end: 2, label: 'C7' }] }), 'upper-structure'), undefined));
 check('Tritone substitution : Db7 → C', () => {
-  const t = hit(detectTechniques({ notes: chordNotes(0, [37], [60, 65, 68]), chords: [{ start: 0, end: 2, label: 'Db7' }, { start: 2, end: 4, label: 'Cmaj7' }] }), 'tritone-sub');
+  const chords = [{ start: 0, end: 2, label: 'Db7' }, { start: 2, end: 4, label: 'Cmaj7' }];
+  const t = hit(detectTechniques({ notes: chordNotes(0, [37], [59, 65, 68]), chords }), 'tritone-sub');
   assert.match(t.detail, /remplace Sol7/);
+  assert.equal(hit(detectTechniques({ notes: chordNotes(0, [37], [60, 65, 68]), chords }), 'tritone-sub'), undefined);
 });
 check('Passing diminished : C → C#dim → Dm7', () => assert.ok(hit(detectTechniques({ notes: [], chords: [
   { start: 0, end: 2, label: 'C' }, { start: 2, end: 3, label: 'C#dim7' }, { start: 3, end: 5, label: 'Dm7' }] }), 'passing-diminished')));
@@ -47,8 +49,9 @@ check('Relevé au son seul : aucune technique, et le Copilote le sait', () => {
   assert.deepEqual(detectTechniques({ notes: chordNotes(0, [36, 46, 52], [62, 66, 69]), chords: [{ start: 0, end: 2, label: 'C7' }], fromSound: true }), []);
   assert.match(techniqueLines([], { fromSound: true }).join(' '), /au son seulement/);
 });
-check('Lignes : terme anglais en gras puis explication', () =>
-  assert.match(techniqueLines([{ start: 62, end: 62, term: 'Upper structure', detail: 'x' }]).join('\n'), /- 1:02 \*\*Upper structure\*\* : x\./));
+check('Terme anglais, explication et idée à essayer au piano', () =>
+  assert.match(techniqueLines([{ start: 62, end: 63, id: 'upper-structure', term: 'Upper structure',
+    detail: 'une triade de Ré majeur ajoute de la tension' }]).join('\n'), /- 1:02 \*\*Upper structure\*\* : Une triade.*À essayer au piano.*C7/));
 
 // Le bloc arrive au modèle avec une question sur un tuto lu à l'image ; rien pour un relevé au son.
 {
@@ -68,7 +71,8 @@ check('Lignes : terme anglais en gras puis explication', () =>
   const base = { type: 'tutorial', path: '/t/cover.mp4', name: 'Cover', key: 'F', chords, noteEvents: chordNotes(0.5, [36, 46, 52], [62, 66, 69]),
     moment: { now: 2, start: 0, end: 2, chords, noteCount: 6, timeline: [], transcript: [] } };
   await sendCopilotMessage({ message: 'Qu’est-ce qu’il fait là ?', messages: [], context: { ...base, sourceLabel: 'lu à l\'image (clavier dessiné)' }, conversationId: 'tech-image' });
-  check('Prompt (image) : « Upper structure » part avec la question', () => assert.match(system, /\*\*Upper structure\*\* : une triade de Ré/));
+  check('Le prompt emporte la technique et son idée de réutilisation', () =>
+    assert.match(system, /\*\*Upper structure\*\* : Une triade de Ré.*À essayer au piano/));
   await sendCopilotMessage({ message: 'Qu’est-ce qu’il fait là ?', messages: [], context: { ...base, sourceLabel: 'lu au son (accords)' }, conversationId: 'tech-son' });
   check('Prompt (son seul) : aucune technique nommée, la raison est dite', () => {
     assert.doesNotMatch(system, /Upper structure/);

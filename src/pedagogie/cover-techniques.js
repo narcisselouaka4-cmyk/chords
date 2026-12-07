@@ -21,7 +21,7 @@ export function techniqueFamily(id = '') {
 const SHAPES = {
   'drop 2': ['drop-2', 'Drop 2'], 'drop 3': ['drop-3', 'Drop 3'],
   'drop 2-4': ['drop-2-4', 'Drop 2–4'], 'drop 2-3': ['drop-2-3', 'Drop 2–3'],
-  'en quartes': ['quartal-voicing', 'Quartal voicing'], 'en grappe (cluster)': ['cluster', 'Cluster'],
+  'en quartes': ['quartal-voicing', 'Quartal voicing'],
 };
 const SCALE_TERMS = {
   major: 'Ionian', dorian: 'Dorian', phrygian: 'Phrygian', lydian: 'Lydian',
@@ -66,19 +66,40 @@ const patternFact = (id, term, detail, items, hand) => fact(id, term, detail,
 const adjacent = (items, max) => items.every((a, i) => !i || a.start - items[i - 1].start <= max);
 const windows = (items, length) => items.slice(length - 1).map((_, i) => items.slice(i, i + length));
 
+function clusterFacts(notes, final) {
+  const groups = attacks(notes);
+  const last = groups.at(-1);
+  return groups.flatMap((group) => {
+    const sorted = [...group.notes].sort((a, b) => a.midi - b.midi);
+    const cluster = windows(sorted, 3).find(([a, b, c]) => b.midi > a.midi && b.midi - a.midi <= 2
+      && c.midi > b.midi && c.midi - b.midi <= 2
+      && Math.max(a.start, b.start, c.start) - Math.min(a.start, b.start, c.start) <= 0.035
+      && Math.min(a.end, b.end, c.end) - Math.max(a.start, b.start, c.start) >= 0.16);
+    if (!cluster) return [];
+    const ending = final && group.start >= last.start - 2 && cluster.at(-1).midi <= 48;
+    return [fact(ending ? 'final-cluster' : 'cluster', ending ? 'Final cluster' : 'Cluster',
+      'Trois notes voisines sonnent ensemble et créent un frottement.',
+      Math.max(...cluster.map((n) => n.start)), Math.min(...cluster.map((n) => n.end)), cluster.map((n) => n.midi))];
+  });
+}
+
 function voicingFacts(notes, chords) {
   const out = [];
   for (const group of attackGroups(notes, chords)) {
     const all = unique([...group.leftHand, ...group.rightHand]);
     const shape = voicingType(group);
     const entry = SHAPES[shape?.type];
-    if (entry && group.end - group.start >= 0.12 && (!entry[0].startsWith('drop-') || all.length >= 4)) {
+    const chord = parseChordName(group.name);
+    const intervals = chord && unique(all.map((m) => pc(m - chord.rootPc)));
+    const dropSupported = intervals?.length === 4 && intervals.includes(0)
+      && intervals.some((m) => [3, 4].includes(m)) && intervals.some((m) => [6, 7, 8].includes(m))
+      && intervals.some((m) => [9, 10, 11].includes(m));
+    if (entry && group.end - group.start >= 0.12 && (!entry[0].startsWith('drop-') || dropSupported)) {
       out.push(fact(...entry, shape.recipe, group.start, group.end, all));
     }
-    const chord = parseChordName(group.name);
     if (!chord || /sus|dim|ø|m7b5/.test(chord.quality)) continue;
-    const intervals = unique(all.map((m) => pc(m - chord.rootPc)));
     const third = chordFamily(chord.quality) === 'minor' ? 3 : 4;
+    if (!/7|9|11|13/.test(chord.quality)) continue;
     const seventh = /maj7|maj9|maj11|maj13|M7/.test(chord.quality) ? 11 : 10;
     if (!intervals.includes(third) || !intervals.includes(seventh) || group.end - group.start < 0.2) continue;
     if (intervals.length === 3 && intervals.includes(0)) {
@@ -95,7 +116,7 @@ function voicingFacts(notes, chords) {
   return out;
 }
 
-function harmonicFacts(chords, key) {
+function harmonicFacts(chords, key, notes) {
   const out = [];
   const list = chords.flatMap((c) => {
     const parsed = parseChordName(c.label);
@@ -107,10 +128,24 @@ function harmonicFacts(chords, key) {
     const [b, c, d, e] = list.slice(i + 1, i + 5);
     const step = key && pc(a.rootPc - key.rootPc);
     if (/sus/.test(a.quality)) {
-      const resolves = follows(a, b) && a.rootPc === b.rootPc && ['major', 'minor', 'dominant'].includes(b.family);
-      add('sus-chords', 'Sus chords', resolves
-        ? `${a.name} se résout en ${b.name} : la note suspendue cède sa place à la tierce.`
-        : `${a.name} remplace la tierce par une ${/sus2/.test(a.quality) ? 'seconde' : 'quarte'}.`, a, resolves ? b : a);
+      const suspended = /sus2/.test(a.quality) ? 2 : 5;
+      const passage = notes.filter((n) => n.start < a.end - 0.035 && n.end > a.start + 0.035);
+      const hasThird = passage.some((n) => [3, 4].includes(pc(n.midi - a.rootPc)));
+      const supportsSuspension = !notes.length || (!hasThird && passage.some((n) => {
+        if (pc(n.midi - a.rootPc) !== suspended) return false;
+        const start = Math.max(a.start, n.start);
+        const end = Math.min(a.end, n.end, start + 0.28);
+        if (end - start < 0.275) return false;
+        const roles = passage.filter((voice) => voice.start <= start + 0.04 && voice.end >= end)
+          .map((voice) => pc(voice.midi - a.rootPc));
+        return roles.includes(0) && roles.includes(7);
+      }));
+      if (supportsSuspension) {
+        const resolves = follows(a, b) && a.rootPc === b.rootPc && ['major', 'minor', 'dominant'].includes(b.family);
+        add('sus-chords', 'Sus chords', resolves
+          ? `${a.name} se résout en ${b.name} : la note suspendue cède sa place à la tierce.`
+          : `${a.name} remplace la tierce par une ${suspended === 2 ? 'seconde' : 'quarte'}.`, a, resolves ? b : a);
+      }
     }
     if (!key || !follows(a, b)) continue;
     const strongTonic = (chord) => chord.rootPc === key.rootPc && chord.family === (key.minor ? 'minor' : 'major');
@@ -161,9 +196,10 @@ function notePatterns(lh, rh, chords) {
       && chordChangeCount(group[0].start, group.at(-1).start) >= 2) {
       out.push(patternFact('walking-bass', 'Walking bass', 'La basse avance note à note sur plusieurs temps réguliers.', group, 'lh'));
     }
-    const chordHits = [1, 3, 5].filter((i) => unique(pitchesByAttack[i].map(pc)).length >= 3).length;
-    if (regular && chordHits >= 2 && pitchesByAttack.every((p, i) => i % 2 ? p.length >= 2 : p.length === 1 || (p.length === 2 && p[1] - p[0] === 12))
-      && [0, 2, 4].every((i) => bass[i] <= 48 && bass[i + 1] - bass[i] >= 12)) {
+    if (regular && pitchesByAttack.every((p, i) => i % 2
+      ? p[0] >= 48 && p.at(-1) <= 72 && unique(p.map(pc)).length >= 3
+      : p.length === 1 || (p.length === 2 && p[1] - p[0] === 12))
+      && [0, 2, 4].every((i) => bass[i] <= 48 && bass[i + 1] - pitchesByAttack[i].at(-1) >= 5)) {
       out.push(patternFact('stride', 'Stride', 'La main gauche alterne une basse grave et un accord dans le médium.', group, 'lh'));
     }
   }
@@ -185,9 +221,10 @@ function notePatterns(lh, rh, chords) {
           const p = pitches(a);
           return p.length >= 3 || (p.length === 2 && p[1] - p[0] === 12);
         }).length >= 2;
+        const played = group.slice(0, size).map((a) => pitches(a).map((m) => frenchNoteName(m)).join(' + ')).join(' → ');
         out.push(syncopated
           ? patternFact('montuno', 'Montuno', 'Le même motif syncopé en accords ou en octaves se répète.', group, hand)
-          : patternFact('ostinato', 'Ostinato', 'Le même motif rythmique et mélodique revient plusieurs fois.', group, hand));
+          : patternFact('ostinato', 'Ostinato', `Le motif ${played} revient avec le même rythme.`, group, hand));
       }
     }
   }
@@ -209,6 +246,8 @@ function notePatterns(lh, rh, chords) {
     }
     for (const [midi, occurrences] of positions) {
       if (occurrences.length < 3 || !adjacent(occurrences, 1.1) || occurrences.at(-1).start - occurrences[0].start < 0.4) continue;
+      if (pitches(occurrences[0]).some((higher) => higher > midi && positions.get(higher)?.length === occurrences.length
+        && occurrences.every((a, i) => positions.get(higher)[i] === a))) continue;
       out.push(fact('repeated-note', 'Repeated note (pivot)',
         'La main droite revient à la même hauteur par des attaques distinctes.',
         occurrences[0].start, occurrences.at(-1).end, [midi], 'rh'));
@@ -311,26 +350,14 @@ function scaleFacts(groups, other, chords, key, hand) {
   return out;
 }
 
-function finalCluster(notes) {
-  const groups = attacks(notes);
-  const last = groups.at(-1);
-  if (!last) return [];
-  return groups.filter((a) => a.start >= last.start - 2 && a.end - a.start >= 0.12).flatMap((a) => {
-    const low = pitches(a).filter((m) => m <= 48);
-    const dense = low.some((m, i) => low[i + 2] - m <= 4 && (low[i + 1] - m === 1 || low[i + 2] - low[i + 1] === 1));
-    return dense ? [fact('final-cluster', 'Final cluster', 'Plusieurs notes graves voisines sont attaquées ensemble en fin de jeu.',
-      a.start, a.end, low)] : [];
-  });
-}
-
 export function coverTechniqueCandidates(notes, chords, key, { final = false } = {}) {
   const hands = guessHands(notes);
   const lh = attacks(hands.filter((n) => n.hand === 'lh'));
   const rh = attacks(hands.filter((n) => n.hand === 'rh'));
   const found = [
     ...detectTechniques({ notes: hands, chords, keyPc: key?.rootPc ?? null, allOccurrences: true }),
-    ...voicingFacts(hands, chords), ...harmonicFacts(chords, key), ...notePatterns(lh, rh, chords),
-    ...(final ? finalCluster(hands) : []),
+    ...voicingFacts(hands, chords), ...harmonicFacts(chords, key, hands), ...notePatterns(lh, rh, chords),
+    ...clusterFacts(hands, final),
     ...pedalFacts(hands, chords), ...scaleFacts(rh, lh, chords, key, 'rh'), ...scaleFacts(lh, rh, chords, key, 'lh'),
   ];
   return {
@@ -355,7 +382,8 @@ export function datedTechniqueTimeline(candidates, rightAttacks, end, leftAttack
       || lively.filter((a) => !leftAttacks.some((l) => Math.abs(a.start - l.start) < 0.08)).length < 2) continue;
     independent.push(patternFact('melodic-line', 'Melodic line', 'La main droite mène une ligne distincte de la basse.', lively, 'rh'));
   }
-  const grouped = Map.groupBy([...candidates, ...independent], (t) => t.id + ':' + (t.hand || ''));
+  const grouped = Map.groupBy([...candidates, ...independent], (t) => t.id + ':' + (t.hand || '')
+    + (t.id === 'repeated-note' ? ':' + t.keys.join(',') : ''));
   const intervals = [...grouped.values()].flatMap((items) => {
     const spans = [];
     for (const t of items.sort((a, b) => a.start - b.start)) {
@@ -385,11 +413,14 @@ export function datedTechniqueTimeline(candidates, rightAttacks, end, leftAttack
     const separate = LH_PATTERNS.has(main.id) && main.hand === 'lh' && ordered.some((t) => t.id === 'melodic-line');
     const write = (t, scope) => {
       const previous = last.get(scope);
-      if (previous?.id === t.id && previous.end === start) {
+      if (previous?.id === t.id && previous.end === start
+        && (t.id !== 'repeated-note' || previous.keys[0] === t.keys[0])) {
         previous.end = until;
+        previous.occurrenceEnd = Math.max(previous.occurrenceEnd, t.end);
         previous.keys = unique([...previous.keys, ...t.keys]);
       } else {
-        const row = { start, end: until, scope, id: t.id, term: t.term, keys: t.keys };
+        const row = { start, end: until, occurrenceStart: t.start, occurrenceEnd: t.end,
+          scope, id: t.id, term: t.term, detail: t.detail, keys: t.keys };
         out.push(row);
         last.set(scope, row);
       }
@@ -397,21 +428,25 @@ export function datedTechniqueTimeline(candidates, rightAttacks, end, leftAttack
     if (separate) {
       write(main, 'lh');
       write(ordered.find((t) => t.hand === 'rh'), 'rh');
-    } else write(main, 'both');
+    } else write(main, main.id === 'stride' ? 'lh' : 'both');
   }
   return out.filter((t) => t.end - t.start >= MIN_LABEL - 1e-6);
 }
 
 export function summarizeTechniques(candidates) {
   return [...Map.groupBy(candidates, (t) => t.id).values()].map((items) => {
-    const occurrences = [];
-    for (const { start, end, keys } of items.sort((a, b) => a.start - b.start)) {
-      const last = occurrences.at(-1);
-      if (last && start <= last.end + 0.15) {
-        last.end = Math.max(last.end, end);
-        last.keys = unique([...last.keys, ...keys]);
-      } else occurrences.push({ start, end, keys });
-    }
+    const byVoice = Map.groupBy(items, (t) => t.id === 'repeated-note' ? t.keys[0] : t.hand);
+    const occurrences = [...byVoice.values()].flatMap((voice) => {
+      const spans = [];
+      for (const { start, end, keys, detail, hand } of voice.sort((a, b) => a.start - b.start)) {
+        const last = spans.at(-1);
+        if (last && start <= last.end + 0.15) {
+          last.end = Math.max(last.end, end);
+          last.keys = unique([...last.keys, ...keys]);
+        } else spans.push({ start, end, keys, detail, hand });
+      }
+      return spans;
+    }).sort((a, b) => a.start - b.start);
     const [first] = items;
     const seconds = occurrences.reduce((sum, t) => sum + t.end - t.start, 0);
     return { id: first.id, term: first.term, detail: first.detail, occurrences,

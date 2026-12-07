@@ -93,6 +93,11 @@
   transform: translateX(-50%);
   transition: left .4s ease;
 }
+.cover-technique-time {
+  margin-left: .5em;
+  font-size: .9em;
+  font-variant-numeric: tabular-nums;
+}
 .cover-keyboard > [hidden], #keyboard-panel.collapsed .cover-keyboard { display: none; }
 #keyboard-container .note[data-technique-family] .piano-key {
   fill: color-mix(in srgb, var(--technique-color) 76%, #fff);

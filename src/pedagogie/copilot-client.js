@@ -1615,7 +1615,8 @@ function formatContext(context, options = {}) {
       // Techniques du pianiste (upper structure, enclosure…) : rien quand les notes viennent du son seul.
       const fromSound = /^lu au son/.test(context.sourceLabel || '');
       const keyPc = parseChordName(String(context.key || '').replace(/\s.*$/, ''))?.rootPc ?? null;
-      lines.push(...techniqueLines(detectTechniques({ notes: context.noteEvents, chords: context.chords, start: decodeWindow.start, end: decodeWindow.end, keyPc, fromSound }), { fromSound }));
+      lines.push(...techniqueLines(detectTechniques({ notes: context.noteEvents, chords: context.chords, start: decodeWindow.start, end: decodeWindow.end, keyPc, fromSound }),
+        { fromSound, chords: context.chords }));
     }
     if (context?.moment && context?.noteEvents?.length && !options.focusedTutorial) {
       lines.push(...movesLines(lineMoves({ notes: context.noteEvents, chords: context.chords, structure: context.structure, start: context.moment.start, end: context.moment.end })));

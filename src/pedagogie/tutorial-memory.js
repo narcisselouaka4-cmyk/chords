@@ -72,12 +72,14 @@ export const MEMORY_VERSION = 1;
 //      comme du piano : 316 notes fausses sur un Short de Narcisse).
 // 13 : Langue et confiance de la transcription parlée, sur tous les types de relevé.
 // 14 : Barres du piano-roll et signalement des relevés image très incomplets.
-export const READING_REVISION = 14;
+// 15 : Passe fine et regroupement des contours d'une même barre.
+export const READING_REVISION = 15;
 const SPEECH_READING_REVISION = 13;
+const DRAWN_READING_REVISION = 14;
 /** Version du lecteur d'images chargé dans le processus principal Electron. */
 export const IMAGE_READER_REVISION = 2;
 /** Révision propre aux barres : les autres claviers dessinés conservent leur relevé. */
-export const ROLL_READING_REVISION = 1;
+export const ROLL_READING_REVISION = 2;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION
@@ -88,9 +90,9 @@ export function staleImageReading(analysis) {
   if (!analysis) return false;
   const drawn = analysis.source === 'video' || /clavier dessiné/.test(String(analysis.notesSource || ''));
   const revision = Number(analysis.readingRevision) || 1;
-  if ((analysis.rollSpeed || analysis.notesSource === 'image (barres défilantes)')
+  if ((analysis.rollRevision != null || analysis.rollSpeed || analysis.notesSource === 'image (barres défilantes)')
     && analysis.rollRevision !== ROLL_READING_REVISION) return true;
-  if (drawn) return revision < READING_REVISION || analysis.imageReaderRevision !== IMAGE_READER_REVISION;
+  if (drawn) return revision < DRAWN_READING_REVISION || analysis.imageReaderRevision !== IMAGE_READER_REVISION;
   return (analysis.source === 'audio' || analysis.source === 'v2n') && revision < SPEECH_READING_REVISION;
 }
 
@@ -143,7 +145,8 @@ export function packAnalysis({ path, stat = null, analysis, comparison = null, n
 export function unpackAnalysis(saved, stat = null) {
   if (!saved || typeof saved !== 'object' || saved.version !== MEMORY_VERSION) return null;
   if (!saved.analysis || !Array.isArray(saved.analysis.segments)) return null;
-  if (saved.analysis.coverage && saved.analysis.readingRevision !== READING_REVISION) return null;
+  if (saved.analysis.coverage && saved.analysis.readingRevision !== READING_REVISION
+    && (saved.parts || saved.analysis.readingRevision !== DRAWN_READING_REVISION)) return null;
   if (staleImageReading(saved.analysis)) return null;
   if (stat && saved.size != null && (saved.size !== stat.size || Math.round(saved.mtimeMs) !== Math.round(stat.mtimeMs))) return null;
   return saved;
