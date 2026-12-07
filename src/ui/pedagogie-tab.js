@@ -2419,14 +2419,8 @@ export function initPedagogieTab() {
   try { savedShare = localStorage.getItem(COPILOT_WIDTH_KEY); } catch (_) { savedShare = null; }
   setCopilotShare(storedShare(savedShare), { save: false });
 
-  // Poser une question au Copilote met la vidéo en pause : le passage ne bouge plus
-  // pendant qu'on écrit.
-  els.copilotPanel?.addEventListener('focusin', (e) => {
-    if (e.target?.id === 'copilot-input') pauseVideo();
-  });
-  els.copilotPanel?.addEventListener('pointerdown', (e) => {
-    if (e.target?.closest?.('.copilot-chip, .tr-prompt-options button, .copilot-chooser button, #copilot-send-btn')) pauseVideo();
-  }, true);
+  // [Claude] — 2026-12-07 — Narcisse : écrire au Copilote n'interrompt plus la vidéo ni le rejeu
+  // (avant : pause au focus du champ et au clic sur Envoyer ou une étiquette).
 
   // [Claude] — 2026-12-05 — Un extrait cité par le Copilote (« 0:12–0:18 ») : la vidéo s'ouvre, joue ce
   // passage et s'arrête à sa fin.

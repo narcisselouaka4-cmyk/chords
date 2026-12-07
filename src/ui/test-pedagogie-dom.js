@@ -286,8 +286,8 @@ check('Les styles du Copilote valent aussi dans le panneau (même spécificité)
   && readText('src/ui/refonte/astra-bridge.css').includes(':is(#practice-view-copilot, #pedagogie-copilot-panel) .copilot-example-text'));
 check('Le Copilote reçoit le moment ; son en-tête garde une description en lecture seule',
   tabCode.includes('momentContext(') && html.includes('id="pedagogie-moment-range"') && !html.includes('id="pedagogie-moment-length"'));
-check('Poser une question met la vidéo en pause ; un moment cité place la vidéo',
-  tabCode.includes("'copilot-input') pauseVideo()") && tabCode.includes("'pedagogie-seek'")
+check('Écrire au Copilote n\'interrompt pas la vidéo (07/12) ; un moment cité place la vidéo',
+  !tabCode.includes("'copilot-input') pauseVideo()") && tabCode.includes("'pedagogie-seek'")
   && readText('src/pedagogie/copilot-tab.js').includes("'pedagogie-seek'"));
 
 // Plus de question « Tutoriel ou Cover ? » ni de résumé du cours (choix de Narcisse).
