@@ -138,8 +138,26 @@ export function readRollBars(frame, roll) {
     }
     lane.top = null;
   };
+  // [Claude] — 2026-12-07 — Les reflets animés d'une barre colorée (Just the Two of Us) coupent ses bords
+  // sur quelques rangées : une tenue sortait en 20 morceaux de 50 ms. Le creux reste de la couleur de la
+  // barre, alors qu'entre deux attaques on voit le fond. Un creux court et coloré ne sépare donc rien.
+  // Les barres blanches et grises (Noir) n'ont pas de teinte : leur comportement ne change pas.
+  const colouredGap = (lane, from, to) => {
+    if (to - from + 1 > width * 4) return false;
+    const x = Math.round(lane.center);
+    const hue = barColor(frame, x, lane.bottom);
+    if (typeof hue !== 'number') return false;
+    const radius = Math.max(1, Math.round((lane.right - lane.left) * 0.17));
+    for (let y = from; y <= to; y++) {
+      for (let offset = -radius; offset <= radius; offset += radius) {
+        const shade = barColor(frame, x + offset, y);
+        if (typeof shade !== 'number' || Math.min((shade - hue + 6) % 6, (hue - shade + 6) % 6) > 1) return false;
+      }
+    }
+    return true;
+  };
   const hit = (lane, y) => {
-    if (lane.top !== null && y - lane.bottom > 2) close(lane);
+    if (lane.top !== null && y - lane.bottom > 2 && !colouredGap(lane, lane.bottom + 1, y - 1)) close(lane);
     lane.top ??= y;
     lane.bottom = y;
   };
@@ -235,7 +253,45 @@ export function readRollBars(frame, roll) {
     }
   }
   for (const lane of prepared) if (lane.top !== null) close(lane);
-  return bars;
+  return withLabels(frame, bars, prepared, { width, last });
+}
+
+/**
+ * [Claude] — 2026-12-07 — Barres colorées : le nom de la note est imprimé en blanc au bout de la barre,
+ * sous un trait sombre (Just the Two of Us). La barre s'arrêtait au-dessus (attaque 70 ms trop tard) et la
+ * lettre sortait comme une petite note à part. La lettre rejoint sa barre, prolongée jusqu'à son vrai bout,
+ * sans jamais atteindre la barre suivante du même couloir.
+ */
+function withLabels(frame, bars, lanes, { width, last }) {
+  const dropped = new Set();
+  for (const lane of lanes) {
+    const own = bars.filter((bar) => bar.midi === lane.midi).sort((a, b) => a.top - b.top);
+    const radius = Math.max(1, Math.round((lane.right - lane.left) * 0.17));
+    const x = Math.round(lane.center);
+    const lit = (y) => [-radius, 0, radius].some((offset) => Math.max(...getPixel(frame, x + offset, y)) >= 70);
+    own.forEach((bar, i) => {
+      if (typeof bar.color !== 'number' || dropped.has(bar)) return;
+      const label = own[i + 1];
+      if (label && typeof label.color !== 'number' && label.bottom - label.top <= width * 2 && label.top - bar.bottom <= width) {
+        bar.bottom = label.bottom;
+        bar.head ||= label.head;
+        dropped.add(label);
+      }
+      const next = own.slice(i + 1).find((other) => !dropped.has(other));
+      const limit = Math.min(last, bar.bottom + width * 2, (next?.top ?? Infinity) - 3);
+      let dark = 0;
+      for (let y = bar.bottom + 1; y <= limit && dark <= 2; y++) {
+        if (lit(y)) {
+          bar.bottom = y;
+          dark = 0;
+        } else dark++;
+      }
+      // Au ras du clavier, la lueur des touches cache le bas de la barre, qui reste collé sur quelques
+      // rangées : ce n'est plus une tête qui descend, et chaque image y daterait une fausse attaque.
+      if (bar.bottom >= last - width * 0.75) bar.head = false;
+    });
+  }
+  return dropped.size ? bars.filter((bar) => !dropped.has(bar)) : bars;
 }
 
 export function measureRollSpeed(frames, roll) {
@@ -295,6 +351,18 @@ export function rollNoteEvents(frames, roll, duration) {
   const tracks = new Map();
   const running = new Map();
   const window = Math.min(0.055, Math.max(0.026, 4 / speed));
+  // [Claude] — 2026-12-07 — Les reflets d'une barre colorée décalent parfois son haut juste après son entrée
+  // à l'écran : quelques fausses fins, contre une vraie fin revue sur des dizaines d'images. On retient la fin
+  // la plus souvent vue, et la note reste ouverte tant que sa barre est visible (`reach`).
+  const agreedEnd = (tails) => {
+    const sorted = [...tails].sort((a, b) => a - b);
+    let best = [];
+    for (let i = 0, j = 0; i < sorted.length; i = j) {
+      for (j = i + 1; j < sorted.length && sorted[j] - sorted[j - 1] <= window; j++);
+      if (j - i >= best.length) best = sorted.slice(i, j);
+    }
+    return median(best);
+  };
   const project = (t, y) => t + (roll.strike - y) / speed;
   for (const { t, bars } of frames) {
     for (const bar of bars) {
@@ -302,13 +370,16 @@ export function rollNoteEvents(frames, roll, duration) {
       const notes = tracks.get(bar.midi);
       if (!running.has(bar.midi)) running.set(bar.midi, []);
       const open = running.get(bar.midi);
-      while (open.length && open[0].end < t - window * 2) open.shift();
+      while (open.length && Math.max(open[0].end, open[0].reach) < t - window * 2) open.shift();
       const onset = project(t, bar.bottom + 0.5);
       const release = project(t, bar.top - 0.5);
       if (bar.head) {
-        let note = open.find((n) => Math.abs(n.start - onset) <= window);
+        // [Claude] — 2026-12-07 — Certaines vidéos ralentissent les barres près du clavier (Just the Two
+        // of Us) : la même tête glisse de 130 ms sur son trajet. On la suit d'une image à la suivante.
+        let note = open.find((n) => Math.abs(n.start - onset) <= window
+          || (t - n.lastHeadFrame <= 0.15 && Math.abs(n.heads.at(-1) - onset) <= window));
         if (!note) {
-          note = { midi: bar.midi, start: onset, end: release, heads: [], tails: [], colors: [] };
+          note = { midi: bar.midi, start: onset, end: release, reach: release, heads: [], tails: [], colors: [] };
           notes.push(note);
           open.push(note);
         }
@@ -318,28 +389,54 @@ export function rollNoteEvents(frames, roll, duration) {
         note.heads.push(onset);
         note.start = median(note.heads);
         note.colors.push(bar.color);
+        note.reach = Math.max(note.reach, release);
         if (bar.tail) note.tails.push(release);
-        note.end = note.tails.length ? median(note.tails) : Math.max(note.end, release);
+        note.end = note.tails.length ? agreedEnd(note.tails) : Math.max(note.end, release);
       } else if (bar.tail) {
         // La tête est déjà arrivée (ou la frappe l'éblouit). La queue reste
         // observable et donne la fin d'une tenue même coupée en haut au départ.
         const note = open.filter((n) => n.start <= onset + window).at(-1);
-        if (note && (!note.tails.length || Math.abs(note.end - release) <= window * 2)) {
+        if (note && (!note.tails.length || Math.abs(note.end - release) <= window * 2 || release > note.end)) {
+          note.reach = Math.max(note.reach, release);
           note.tails.push(release);
-          note.end = median(note.tails);
+          note.end = agreedEnd(note.tails);
         }
+      } else {
+        // Tenue plus longue que l'écran : ni tête ni fin visibles, mais la note continue ; elle reste
+        // ouverte jusqu'à ce que sa vraie fin paraisse (Just the Two of Us, accord tenu de 3 à 5 s).
+        const note = open.filter((n) => n.start <= onset + window).at(-1);
+        if (note) note.reach = Math.max(note.reach, release);
       }
     }
   }
   const measured = [];
   for (const notes of tracks.values()) {
     const distinct = [];
-    for (const note of notes.filter((n) => n.heads.length >= 3 && n.lastHeadFrame - n.firstHeadFrame >= 0.095
-      && n.start < duration).sort((a, b) => a.start - b.start)) {
+    const followed = (n) => n.heads.length >= 3 && n.lastHeadFrame - n.firstHeadFrame >= 0.095;
+    // Une tête passagère (un reflet de barre colorée) a pu recueillir les fins de la barre où elle est née :
+    // elle les rend à cette note, sans quoi la tenue garde ses seules fausses fins (Just the Two of Us, 0:07).
+    // Pas sur des barres blanches : sous le titre de Noir, une vraie note peu suivie n'est pas un reflet.
+    const coloured = (n) => n.colors.filter((c) => typeof c === 'number').length * 2 > n.colors.length;
+    for (const stray of notes.filter((n) => !followed(n) && n.tails.length && coloured(n))) {
+      const host = notes.filter((n) => followed(n) && coloured(n) && n.start < stray.start).sort((a, b) => b.start - a.start)[0];
+      if (host && stray.start < host.end + window && !notes.some((n) => followed(n) && n.start > host.start && n.start <= stray.start)) {
+        host.tails.push(...stray.tails);
+        host.end = agreedEnd(host.tails);
+      }
+    }
+    for (const note of notes.filter((n) => followed(n) && n.start < duration).sort((a, b) => a.start - b.start)) {
       const previous = distinct.at(-1);
       // Un reflet ou un caractère peut tracer une deuxième tête dans le corps
       // de la barre. Deux têtes suivies vers la même queue donnent un seul appui.
-      if (previous?.tails.length && note.tails.length && Math.abs(previous.end - note.end) <= window
+      // Deux attaques à moins de deux fenêtres l'une de l'autre sont aussi la même barre, perdue un instant
+      // (sous le titre de Noir, dans un reflet) : on réunit leurs têtes et leurs fins.
+      if (previous && note.start - previous.start <= window * 2) {
+        previous.heads.push(...note.heads);
+        previous.tails.push(...note.tails);
+        previous.colors.push(...note.colors);
+        previous.start = median(previous.heads);
+        previous.end = previous.tails.length ? agreedEnd(previous.tails) : Math.max(previous.end, note.end);
+      } else if (previous?.tails.length && note.tails.length && Math.abs(previous.end - note.end) <= window
         && note.start < previous.end - window) {
         if (note.heads.length > previous.heads.length) distinct[distinct.length - 1] = note;
       } else distinct.push(note);

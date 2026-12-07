@@ -67,6 +67,40 @@ for (const [x, y, w, h] of [[13, 100, 2, 30], [39, 100, 2, 30], [13, 100, 28, 2]
   fillRect(wideOutline, x, y, w, h, [240, 240, 240]);
 }
 assert.deepEqual(readRollBars(wideOutline, neighbours), [], 'Un cadre creux large de deux touches n’est pas une note');
+// Just the Two of Us : les reflets d'une barre colorée rétrécissent ses bords sur quelques rangées.
+const purple = [120, 40, 200];
+const shimmering = (seam) => {
+  const frame = createBlankFrame(90, 245, [14, 14, 14]);
+  fillRect(frame, 13, 80, 14, 80, purple);
+  fillRect(frame, 13, 110, 14, 10, [14, 14, 14]);
+  if (seam) fillRect(frame, 17, 110, 6, 10, seam);
+  return readRollBars(frame, neighbours).map(({ midi, top, bottom }) => [midi, top, bottom]);
+};
+assert.deepEqual(shimmering([60, 20, 100]), [[65, 80, 159]], 'Un creux resté coloré ne coupe pas la tenue');
+assert.deepEqual(shimmering(null), [[65, 80, 109], [65, 120, 159]], 'Un creux noir sépare deux attaques');
+// Le nom de la note imprimé en blanc au bout de la barre, sous un trait sombre, appartient à la barre.
+const labelled = createBlankFrame(90, 245, [14, 14, 14]);
+fillRect(labelled, 13, 80, 14, 60, purple);
+fillRect(labelled, 13, 140, 14, 2, [14, 14, 14]);
+fillRect(labelled, 13, 142, 14, 12, [255, 255, 255]);
+fillRect(labelled, 13, 154, 14, 4, purple);
+assert.deepEqual(readRollBars(labelled, neighbours).map(({ midi, top, bottom, head }) => [midi, top, bottom, head]),
+  [[65, 80, 157, true]], 'La lettre rejoint sa barre, qui finit à son vrai bout');
+// Tenue plus longue que l'écran ; deux fausses fins près du haut (reflets) ne la raccourcissent pas.
+const heldRoll = { strike: 210, width: 14, lanes: [{ midi: 65, left: 13, right: 27, center: 20 }] };
+const held = Array.from({ length: 120 }, (_, i) => {
+  const t = i / 30;
+  const top = Math.round(210 - (3.4 - t) * 160);
+  const bottom = Math.round(210 - (1.2 - t) * 160);
+  if (bottom < 74 || top > 197) return { t, bars: [] };
+  const bar = { midi: 65, top: Math.max(74, top), bottom: Math.min(197, bottom), color: 4 };
+  const fakeTail = i === 18 || i === 20;
+  return { t, bars: [{ ...bar, top: fakeTail ? 80 : bar.top, head: bar.bottom < 197, tail: fakeTail || top > 74 }] };
+});
+const heldNotes = rollNoteEvents(held, heldRoll, 5).notes;
+assert.equal(heldNotes.length, 1);
+assert.ok(Math.abs(heldNotes[0].start - 1.2) < 0.05 && Math.abs(heldNotes[0].end - 3.4) < 0.05,
+  `Tenue entière malgré les fausses fins : ${heldNotes[0].start}–${heldNotes[0].end}`);
 const speed = 160;
 const observations = [];
 const notes = Array.from({ length: 4 }, (_, i) => [
