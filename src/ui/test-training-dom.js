@@ -56,12 +56,13 @@ function testDomContract() {
   // bouton Retour vers un tiroir) sont remplacées par la sous-navigation Astra
   // (#practice-subnav, data-view) et ses vues dédiées (#practice-view-*).
   check(html.includes('id="practice-subnav"'), 'DOM — sous-navigation Entraînement (#practice-subnav) présente');
-  check(/id="silent-mode"[\s\S]*?<\/label>\s*<button[^>]*id="practice-midi-status"[^>]*aria-label="Clavier MIDI absent ou éteint/.test(html)
-    && !html.includes('practice-midi-status-text'), 'DOM — témoin MIDI seul, à côté du son du clavier');
+  // [Claude] — 2026-12-07 — Narcisse : le témoin à GAUCHE du bouton son, juste après la séparation.
+  check(/<button[^>]*id="practice-midi-status"[^>]*aria-label="Clavier MIDI absent ou éteint[\s\S]*?<\/button>\s*<label class="vk-switch vk-sound-switch/.test(html)
+    && !html.includes('practice-midi-status-text'), 'DOM — témoin MIDI seul, à gauche du son du clavier');
   check(html.includes('id="global-playback-row"') && html.split('id="now-playing-dock"').length === 2
     && !html.includes('id="keyboard-playing"'), 'DOM — un seul mini-lecteur dans la sous-navigation');
   check(/<div id="cover-keyboard" class="cover-keyboard" aria-label="Techniques jouées" aria-hidden="true">/.test(html)
-    && /\.cover-keyboard\s*\{[^}]*flex:\s*0 0 22px/.test(readText('src/ui/components/cover-analysis.css'))
+    && /\.cover-keyboard\s*\{[^}]*position:\s*absolute/.test(readText('src/ui/components/cover-analysis.css'))
     && !readText('src/ui/components/cover-keyboard.js').includes('row.hidden'),
     'DOM — la rangée des techniques réserve sa hauteur même sans étiquette');
   check(html.includes('data-view="realtime"'), 'DOM — entrée Temps réel (ex-« Jeu libre ») présente');

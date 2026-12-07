@@ -70,12 +70,18 @@
   padding: 1px 7px;
 }
 .cover-technique:hover { background: color-mix(in srgb, var(--technique-color) 20%, var(--tr-surface)); }
-/* Le logement des étiquettes garde la même hauteur pendant toute la lecture. */
+/* [Claude] — 2026-12-07 — Narcisse : la bordure du clavier était « anormalement grande » (22 px réservés).
+   Les étiquettes se posent PAR-DESSUS la barre du clavier, au-dessus des touches : aucune hauteur ajoutée. */
+.vk-body { position: relative; }
 .cover-keyboard {
-  position: relative;
-  flex: 0 0 22px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 13px;
+  height: 22px;
+  z-index: 3;
   overflow: hidden;
-  background: var(--vk-shell);
+  background: transparent;
   pointer-events: none;
 }
 .cover-keyboard > span {

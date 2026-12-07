@@ -169,3 +169,7 @@
 .vk-now-volume input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tr-accent) 45%, transparent); }
 .vk-now-volume output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .vk-now-panel:popover-open { animation: none; } }
+
+/* [Claude] — 2026-12-07 — Narcisse : le mini-lecteur au MILIEU de la rangée des sous-onglets. */
+#practice-subnav { position: relative; }
+#now-playing-dock:not([hidden]) { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; }
