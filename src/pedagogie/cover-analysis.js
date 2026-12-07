@@ -191,6 +191,33 @@ export function coverGestureLines(analysis, window) {
     `- ${term} ${clock(match.start)}–${clock(match.end)} · ${match.effect}`)] : [];
 }
 
+/** « Pourquoi ça marche ? », « pourquoi ça sonne ? » : raccourci du Copilote sur la vidéo. */
+export function asksWhyItWorks(question = '') {
+  return /pourquoi\s+(?:ça|ca|cela)\s+(?:marche|fonctionne|sonne)|why\s+(?:does\s+)?(?:it|this)\s+work/i.test(question);
+}
+
+/**
+ * [Claude] — 2026-12-07 — Les techniques qui couvrent l'instant `seconds` (une par main au plus, d'abord
+ * les gammes et les motifs de main gauche), avec leur effet et l'idée à essayer. Vide si rien ne le couvre.
+ */
+export function coverWhyLines(analysis, seconds) {
+  const at = Number(seconds) || 0;
+  const covering = analysis.summary.flatMap((t) => t.occurrences
+    .filter(({ start, end }) => start <= at && end > at)
+    .map((o) => ({ ...o, term: t.term, rank: t.id.startsWith('scale-') || BASS_MOTIFS.has(t.id) ? 0 : 1 })))
+    .sort((a, b) => a.rank - b.rank || (b.end - b.start) - (a.end - a.start));
+  const chosen = [];
+  for (const o of covering) {
+    const hand = o.hand || 'both';
+    if (chosen.length < 3 && !chosen.some((c) => (c.hand || 'both') === hand)) chosen.push(o);
+  }
+  if (!chosen.length) return [];
+  const part = analysis.parts.find((p) => p.start <= at && p.end > at);
+  const handName = (hand) => (hand === 'lh' ? 'main gauche' : hand === 'rh' ? 'main droite' : 'deux mains');
+  return [`**À ${clock(at)}**${part ? `, dans la partie ${part.name}` : ''} :`,
+    ...chosen.map((o) => `- **${o.term}**, ${handName(o.hand)} (${clock(o.start)}–${clock(o.end)}) : ${o.effect}${o.reuse ? ` À essayer : ${o.reuse.charAt(0).toLowerCase()}${o.reuse.slice(1)}` : ''}`)];
+}
+
 /** Un budget en caractères, avec une date par idée, quel que soit le nombre d'occurrences. */
 export function coverAnalysisLines(analysis) {
   const lines = ['## Analyse du jeu (calculée sur le relevé)'];

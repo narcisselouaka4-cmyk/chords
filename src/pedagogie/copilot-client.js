@@ -85,7 +85,7 @@ import { buildScaleNotes, resolveScaleRequest, scaleTheoryAnswer, SCALE_DEFINITI
 import { sourceTransferRequest, transferFollowup, insertionFollowup } from './source-transfer.js';
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
 import { asksAboutTutorialMelody, asksForCoverAnalysis, COVER_ANALYSIS_GUIDANCE, PLAYED_SCALE_GUIDANCE, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
-import { analyzeTutorialCover, coverAnalysisLines, coverBassLines, coverGestureLines, coverScaleLines } from './cover-analysis.js';
+import { analyzeTutorialCover, asksWhyItWorks, coverAnalysisLines, coverBassLines, coverGestureLines, coverScaleLines, coverWhyLines } from './cover-analysis.js';
 import { transposeCoverAnalysis } from './cover-transposition.js';
 import { isLongTutorialContext, longTutorialPromptEvidence, requestedTutorialWindow, tutorialCoverageGap } from './tutorial-prompt-evidence.js';
 import { NARRATION_REASON } from './glossary.js';
@@ -2451,10 +2451,21 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
     return unavailableReplay('tutorial', IMAGE_READING_FAILED);
   }
   if (asksCover) {
+    // L'analyse du jeu reste dans la tonalité d'origine, même pendant un rejeu transposé (Narcisse, 07/12).
     const { techniques, ...coverAnalysis } = analyzeTutorialCover(cover);
-    const presented = coverReplayView(coverAnalysis, context?.coverReplay);
-    return { ok: true, content: [...replayCoverLines(presented), ...coverAnalysisLines(presented)].join('\n'),
+    return { ok: true, content: coverAnalysisLines(coverAnalysis).join('\n'),
       toolResult: { coverAnalysis }, suggestedActions: [], autoplay: false };
+  }
+  // [Claude] — 2026-12-07 — « Pourquoi ça marche ? » : les techniques affichées au-dessus du clavier à cet
+  // instant, leur rôle sur les accords de base et l'idée à essayer, tirés du relevé (pas d'invention du modèle).
+  if (!review && !replay && cover && !failedTutorial && asksWhyItWorks(message)) {
+    const { techniques, ...coverAnalysis } = analyzeTutorialCover(cover);
+    const at = Number.isFinite(cover.now) ? cover.now : (cover.moment?.end ?? 0);
+    const lines = coverWhyLines(coverAnalysis, at);
+    if (lines.length) {
+      return { ok: true, content: lines.join('\n'),
+        toolResult: { played: [], ignored: 0, suggestions: [], example: null, voicing: null }, suggestedActions: [], autoplay: false };
+    }
   }
   const addressedTutorial = context?.type === 'tutorial' ? context
     : tutorials.length === 1 && TUTORIAL_REFERENCE.test(message) ? tutorials[0] : null;

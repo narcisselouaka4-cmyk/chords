@@ -65,23 +65,14 @@ import { createDictation } from './copilot-dictation.js';
 import { refreshPlayingResult } from './playing-advice.js';
 import { asksForCoverAnalysis } from './tutorial-prompt-evidence.js';
 import { renderCoverAnalysis } from '../ui/components/cover-analysis-card.js';
-import { transposeCoverAnalysis } from './cover-transposition.js';
-
-const coverCards = new WeakMap();
-const coverViews = new WeakMap();
-
+// [Claude] — 2026-12-07 — La fenêtre « Analyse le jeu » reste dans la tonalité d'origine, même pendant un
+// rejeu transposé (Narcisse : « il voulait le jeu original », et la fiche d'une technique est en original).
+// Seules la ligne au-dessus du clavier et le contexte du Copilote suivent la transposition entendue.
 function coverCard(analysis) {
-  const replay = readCopilotContext('cover-replay');
-  const shift = replay?.path && replay.path === analysis.path ? replay.shift : 0;
-  let views = coverViews.get(analysis);
-  if (!views) { views = new Map(); coverViews.set(analysis, views); }
-  if (!views.has(shift)) views.set(shift, transposeCoverAnalysis(analysis, shift));
-  const panel = renderCoverAnalysis(document, views.get(shift), (detail) => {
+  return renderCoverAnalysis(document, analysis, (detail) => {
     const type = detail.end > detail.start ? 'pedagogie-play-extract' : 'pedagogie-open-part';
     document.dispatchEvent(new CustomEvent(type, { detail }));
   });
-  coverCards.set(panel, { analysis, shift });
-  return panel;
 }
 
 const els = {};
@@ -2789,16 +2780,6 @@ export async function initCopilotTab() {
     const sessionContext = e.detail;
     if (!sessionContext?.sessionId) return;
     switchToSessionMode(sessionContext);
-  });
-
-  document.addEventListener('cover-replay-transposition', () => {
-    const replay = readCopilotContext('cover-replay');
-    for (const panel of els.messages?.querySelectorAll('.cover-analysis') || []) {
-      const current = coverCards.get(panel);
-      if (current && current.shift !== (replay?.path && replay.path === current.analysis.path ? replay.shift : 0)) {
-        panel.replaceWith(coverCard(current.analysis));
-      }
-    }
   });
 
   // Lecture d'un exemple commencée / finie (main.js).

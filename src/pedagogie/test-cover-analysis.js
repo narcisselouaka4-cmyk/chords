@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { analyzeCover, coverAnalysisLines, coverScaleLines, prioritizeCoverTechniques } from './cover-analysis.js';
+import { analyzeCover, asksWhyItWorks, coverAnalysisLines, coverScaleLines, coverWhyLines, prioritizeCoverTechniques } from './cover-analysis.js';
 import { transposeCoverAnalysis } from './cover-transposition.js';
 import { coverPerformanceTimeline, coverTechniqueCandidates, datedTechniqueTimeline, leftHandMotifs } from './cover-techniques.js';
 import { mergeTutorialNotes } from './tutorial-note-events.js';
@@ -266,3 +266,20 @@ const textured = coverPerformanceParts({ key: null }, [], [
 ] });
 assert.deepEqual(textured.map(({ name, start, end }) => [name, start, end]),
   [['Intro', 0, 9], ['Verse', 9, 20], ['Build-up', 20, 30], ['Verse', 30, 40]]);
+
+// [Claude] — 2026-12-07 — « Pourquoi ça marche ? » : une technique par main à l'instant demandé, rien hors relevé.
+const whyAnalysis = {
+  parts: [{ name: 'Verse', start: 0, end: 20 }],
+  summary: [
+    { id: 'scale-blues', term: 'Blues scale (Ré)', occurrences: [{ start: 0, end: 20, hand: 'rh', effect: 'La♭ colore.', reuse: 'Garde cette gamme.' }] },
+    { id: 'stride', term: 'Stride (oom-pah)', occurrences: [{ start: 5, end: 15, hand: 'lh', effect: 'Basse puis accord.', reuse: 'Alterne.' }] },
+  ],
+};
+assert.ok(asksWhyItWorks('Pourquoi ça marche ?'));
+assert.ok(!asksWhyItWorks('Analyse le jeu du pianiste.'));
+assert.deepEqual(coverWhyLines(whyAnalysis, 10), [
+  '**À 0:10**, dans la partie Verse :',
+  '- **Blues scale (Ré)**, main droite (0:00–0:20) : La♭ colore. À essayer : garde cette gamme.',
+  '- **Stride (oom-pah)**, main gauche (0:05–0:15) : Basse puis accord. À essayer : alterne.',
+]);
+assert.deepEqual(coverWhyLines(whyAnalysis, 30), []);

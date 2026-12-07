@@ -144,7 +144,10 @@ export function applyQuestion({ kind = 'voicing', progression = '4-5-3-6-2-5-1',
  * s'écrit dans la case.
  */
 export const TUTORIAL_QUICK_ACTIONS = [
-  { label: 'Explique-moi ce passage', message: 'Explique-moi ce passage.' },
+  // [Claude] — 2026-12-07 — Narcisse : « Explique-moi ce passage » donnait une réponse libre du modèle, parfois
+  // inventée ; remplacé par l'analyse du jeu et par « Pourquoi ça marche ? », tous deux calculés sur le relevé.
+  { label: 'Analyse le jeu', message: 'Analyse le jeu.' },
+  { label: 'Pourquoi ça marche ?', message: 'Pourquoi ça marche ?' },
   { label: 'Rejoue-le au piano', message: 'Rejoue-le au piano.' },
   { label: 'Transpose-le…', chooser: 'key' },
 ];
