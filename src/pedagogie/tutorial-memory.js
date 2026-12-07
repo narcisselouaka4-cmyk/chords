@@ -84,7 +84,8 @@ export const IMAGE_READER_REVISION = 2;
 // 6 : [Codex] — 2026-12-07 — Attaques et fins projetées avec une vitesse variable selon la hauteur ou le passage.
 // 7 : [Codex] — 2026-12-07 — Cadences alternées, appuis près d'une fin commune et contours immobiles.
 // 8 : [Codex] — 2026-12-07 — Bords masqués, deux barres superposées et transitions de cadence.
-export const ROLL_READING_REVISION = 8;
+// 9 : [Codex] — 2026-12-08 — Contours intermittents écartés et mains attribuées par attaque.
+export const ROLL_READING_REVISION = 9;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION

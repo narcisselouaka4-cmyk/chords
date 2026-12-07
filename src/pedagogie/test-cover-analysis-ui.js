@@ -73,6 +73,11 @@ assert.deepEqual(coverNoteColors(notes, colors, { seconds: 0.2, shift: 2, isShow
   new Map([[40, ''], [78, '']]));
 assert.deepEqual(coverNoteColors(notes, colors, { seconds: 0.2, hand: 'left' }), new Map([[38, '']]));
 assert.equal(coverNoteColors(notes, colors, { seconds: 0.2, hand: 'both' }).size, 3);
+const rollNotes = notes.map((note) => ({ ...note, rollBar: true }));
+const rollTechniques = [...colors, { id: 'octaves', scope: 'lh', keys: [38] }];
+assert.deepEqual(coverNoteColors(rollNotes, rollTechniques, { seconds: 0.2 }),
+  new Map([[38, 'lh'], [74, 'rh'], [76, 'rh']]));
+assert.deepEqual(coverNoteColors(rollNotes, rollTechniques, { seconds: 0.2, hand: 'left', shift: 2 }), new Map([[40, 'lh']]));
 
 for (const question of ['Analyse mon jeu', 'Analyse les accords de la vidéo', 'Analyse la vidéo à 1:32',
   'Qu’est-ce qu’il fait ici ?', 'What is he doing with the pedal in the video?', 'Analyze my playing']) {

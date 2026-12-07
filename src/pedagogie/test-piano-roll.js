@@ -4,7 +4,7 @@ import { pianoRollGeometry, readRollBars, rollNoteEvents } from './piano-roll.js
 import { IMAGE_READING_FAILED } from './sound-reconcile.js';
 import { IMAGE_READER_REVISION, ROLL_READING_REVISION } from './tutorial-memory.js';
 import { readTutorial } from './tutorial-reading.js';
-import { passageExample } from './teacher-notes.js';
+import { guessHands, passageExample } from './teacher-notes.js';
 import { sendCopilotMessage } from './copilot-client.js';
 import { createDemoPlayer } from '../exercise-demo-player.js';
 import { mergeTutorialParts, tutorialPart } from './tutorial-chunks.js';
@@ -175,7 +175,7 @@ for (const n of notes) {
   const got = measured.notes.find((note) => note.midi === n.midi && Math.abs(note.start - n.start) < 0.04);
   assert.ok(got, JSON.stringify(n));
   assert.ok(Math.abs(got.end - n.end) < 0.045, JSON.stringify(got));
-  assert.equal(got.hand, n.midi === 37 ? null : n.midi === 36 ? 'lh' : 'rh');
+  assert.equal(got.hand, n.midi < 60 ? 'lh' : 'rh');
 }
 assert.equal(rollNoteEvents(observations.map(({ t }) => ({ t, bars: observations[0].bars })), roll, 4.5), null);
 
@@ -204,11 +204,11 @@ const legacyDates = [
   [1.903, 2.303], [2.003, 2.403], [2.104, 2.504], [2.204, 2.604],
   [2.303, 2.704], [2.403, 2.803], [2.503, 2.903], [2.604, 3.004],
 ];
-assert.deepEqual(constantScroll, {
+assert.deepEqual({ ...constantScroll, notes: constantScroll.notes.map(({ hand, ...note }) => note) }, {
   speed: 277.5,
   notes: legacyDates.map(([start, end], i) => ({
     midi: scrollingNotes[i].midi, start, end, rollBar: true,
-    durationConfirmed: true, durationSource: 'image', hand: null,
+    durationConfirmed: true, durationSource: 'image',
   })),
 });
 const nearStrike = (t, time) => Math.min(time - t, 0.35) * 160 + Math.max(0, time - t - 0.35) * 280;
@@ -271,6 +271,49 @@ for (const expected of transitionNotes.filter(({ midi }) => midi === 49 || midi 
 const steadyDistance = (t, time) => (time - t) * 280;
 const steadyNotes = Array.from({ length: 24 }, (_, i) => ({ midi: 60 + i, start: 1 + i * 0.11, end: 1.28 + i * 0.11, color: 4 }));
 const selectPitch = (frames, pitch) => rollNoteEvents(frames, scrollingRoll, 4).notes.filter(({ midi }) => midi === pitch);
+
+// Une tête claire suivie par intermittence ne réattaque pas la barre colorée
+// quand elle arrive juste après et que les deux queues coïncident à deux fenêtres près.
+const contourFrames = scrollingFrames(steadyDistance, [
+  ...steadyNotes,
+  { midi: 35, start: 2, end: 2.31, color: 5 },
+  { midi: 35, start: 2.064, end: 2.27, color: 'outline' },
+], 124);
+for (const [i, frame] of contourFrames.entries()) {
+  frame.bars = frame.bars.filter((bar) => bar.midi !== 35
+    || (bar.color === 'outline' ? [41, 42, 43, 52].includes(i) : i >= 43));
+}
+assert.deepEqual(selectPitch(contourFrames, 35).map(({ start, end }) => [start, end]), [[2.003, 2.314]],
+  'Le contour intermittent ne coupe pas la tenue');
+
+const gesture = (start, pitches) => pitches.map(([midi, color]) => ({ midi, color, start, end: start + 0.3 }));
+const gestureFrames = scrollingFrames(steadyDistance, [
+  ...[0.9, 1.4, 1.9, 2.4].flatMap((t) => gesture(t, [[41, 4], [74, 5]])),
+  ...gesture(2.9, [[53, 4], [57, 5], [60, 4]]),
+  ...gesture(3.4, [[37, 5], [60, 5], [65, 5], [70, 5]]),
+  ...gesture(3.9, [[56, 4], [62, 4], [67, 5]]),
+], 140);
+const gestureNotes = rollNoteEvents(gestureFrames, scrollingRoll, 4.65).notes;
+const handsAt = (notes, at) => guessHands(notes).filter(({ start }) => Math.abs(start - at) < 0.03)
+  .map(({ hand }) => hand);
+assert.deepEqual(handsAt(gestureNotes, 2.9), ['lh', 'lh', 'lh'], 'L’accord compact reste d’une seule main malgré le reflet');
+assert.deepEqual(handsAt(gestureNotes, 3.4), ['lh', 'rh', 'rh', 'rh'], 'Le grave séparé garde la gauche même si son bord est rose');
+assert.deepEqual(handsAt(gestureNotes, 3.9), ['lh', 'lh', 'rh'], 'Deux groupes de couleur confirmés gardent leurs mains');
+
+const grayFrames = scrollingFrames(steadyDistance, [
+  ...[1.1, 1.7, 2.3].flatMap((t) => gesture(t, [[52, 'neutral'], [57, 'neutral'], [60, 'outline']])),
+  ...gesture(2.9, [[45, 'neutral'], [66, 'outline']]),
+], 124);
+const grayNotes = rollNoteEvents(grayFrames, scrollingRoll, 4).notes;
+assert.deepEqual(handsAt(grayNotes, 1.7), ['lh', 'lh', 'lh'], 'Les contours gris ne scindent pas l’accord au Do central');
+assert.deepEqual(handsAt(grayNotes, 2.9), ['lh', 'rh'], 'La grande étendue des barres grises garde les deux mains');
+const noirStyleFrames = scrollingFrames(steadyDistance, [
+  ...[0.9, 1.4, 1.9, 2.4].flatMap((t) => gesture(t, [[41, 'outline'], [74, 'neutral']])),
+  ...gesture(2.9, [[62, 'outline'], [65, 'outline'], [69, 'neutral']]),
+], 124);
+const noirStyleNotes = rollNoteEvents(noirStyleFrames, { ...scrollingRoll, overlays: true }, 4).notes;
+assert.deepEqual(handsAt(noirStyleNotes, 2.9), ['lh', 'lh', 'rh'],
+  'La convention creuse/pleine vérifiée garde les deux mains rapprochées de Noir');
 
 // Quelques images séparent les deux barres. Leurs queues paraissent fusionnées sur les autres.
 const repeatedFrames = scrollingFrames(steadyDistance, [

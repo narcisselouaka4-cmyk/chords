@@ -109,6 +109,16 @@
   stroke-width: 2px;
 }
 #keyboard-container .note.black[data-technique-family] .piano-key { fill: var(--technique-color); }
+#keyboard-container .note[data-cover-lit="lh"] { --cover-hand-color: #70d7b6; }
+#keyboard-container .note[data-cover-lit="rh"] { --cover-hand-color: #91c8ff; }
+:root[data-theme="light"] #keyboard-container .note[data-cover-lit="lh"] { --cover-hand-color: #146b52; }
+:root[data-theme="light"] #keyboard-container .note[data-cover-lit="rh"] { --cover-hand-color: #205da1; }
+#keyboard-container .note:is([data-cover-lit="lh"], [data-cover-lit="rh"]) .piano-key {
+  fill: color-mix(in srgb, var(--cover-hand-color) 76%, #fff);
+  stroke: var(--cover-hand-color);
+  stroke-width: 2px;
+}
+#keyboard-container .note.black:is([data-cover-lit="lh"], [data-cover-lit="rh"]) .piano-key { fill: var(--cover-hand-color); }
 @media (prefers-reduced-motion: reduce) { .cover-keyboard > span { transition: none; } }
 
 /* Accord de base en cours dans la case « Accord » de la barre du clavier (vidéo, rejeu). */

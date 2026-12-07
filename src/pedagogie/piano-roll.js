@@ -614,18 +614,95 @@ function rollProjection(frames, roll, speed) {
   return constant;
 }
 
-function colorHands(notes) {
+function colorHands(notes, attacks) {
   const groups = new Map();
   for (const note of notes) {
-    if (!groups.has(note.color)) groups.set(note.color, []);
-    groups.get(note.color).push(note.midi);
+    if (note.handColor === null) continue;
+    if (!groups.has(note.handColor)) groups.set(note.handColor, []);
+    groups.get(note.handColor).push(note.midi);
   }
   const [a, b] = [...groups].sort((x, y) => y[1].length - x[1].length);
-  if (!a || !b || b[1].length < 3 || a[1].length + b[1].length < notes.length * 0.85) return new Map();
+  if (!a || !b || b[1].length < 3 || a[1].length + b[1].length < notes.filter((note) => note.handColor !== null).length * 0.85) return new Map();
   const pitchA = median(a[1]);
   const pitchB = median(b[1]);
-  if (Math.abs(pitchA - pitchB) < 5) return new Map();
-  return new Map([[a[0], pitchA < pitchB ? 'lh' : 'rh'], [b[0], pitchA < pitchB ? 'rh' : 'lh']]);
+  if (Math.abs(pitchA - pitchB) < 10) return new Map();
+  const palette = new Map([[a[0], pitchA < pitchB ? 'lh' : 'rh'], [b[0], pitchA < pitchB ? 'rh' : 'lh']]);
+  // Valider la palette sur des attaques où deux registres bien séparés
+  // donnent un repère indépendant de la couleur du contour.
+  let pairs = 0;
+  let ordered = 0;
+  for (const group of attacks) {
+    const colored = group.filter((note) => palette.has(note.handColor));
+    const low = colored[0];
+    const high = colored.at(-1);
+    if (!high || high.midi - low.midi <= 16 || low.handColor === high.handColor) continue;
+    pairs++;
+    if (palette.get(low.handColor) === 'lh') ordered++;
+  }
+  return ordered >= 3 && ordered >= pairs * 0.8 ? palette : new Map();
+}
+
+// Garder ensemble une attaque qu'une seule main peut couvrir. Une coupure
+// compacte demande deux couleurs confirmées et ordonnées dans deux registres.
+function assignRollHands(notes, monochrome) {
+  const maxSpan = 16;
+  const maxFingers = 5;
+  const sorted = [...notes].sort((a, b) => a.start - b.start || a.midi - b.midi);
+  const attacks = [];
+  for (const note of sorted) {
+    const group = attacks.at(-1);
+    if (group && note.start - group[0].start < 0.05) group.push(note);
+    else attacks.push([note]);
+  }
+  const pitchGroups = attacks.map((attack) => [...attack].sort((a, b) => a.midi - b.midi));
+  const span = (group) => group.at(-1).midi - group[0].midi;
+  const reachable = (group) => group.length <= maxFingers && span(group) <= maxSpan;
+  const colors = colorHands(notes, pitchGroups);
+  const hinted = (note) => colors.get(note.handColor);
+  const last = { lh: null, rh: null };
+  const neutral = { lh: 47, rh: 72 };
+  const result = new Map();
+  for (const group of pitchGroups) {
+    const now = Math.min(...group.map(({ start }) => start));
+    // La dernière position se conserve dans une phrase. Après un silence,
+    // les centres du grave et de l'aigu redonnent un point de départ.
+    const cost = (hand, part) => {
+      if (!part.length) return 0;
+      const center = (part[0].midi + part.at(-1).midi) / 2;
+      const recent = last[hand] && now - last[hand].t <= 1.5;
+      const distance = Math.abs(center - (recent ? last[hand].center : neutral[hand]));
+      const conflict = part.filter((note) => hinted(note) && hinted(note) !== hand).length;
+      return distance + conflict * 11 + Math.max(0, span(part) - maxSpan) * 5 + Math.max(0, part.length - maxFingers) * 20;
+    };
+    const compact = reachable(group);
+    let best = Infinity;
+    let chosen = 0;
+    const firstCut = compact ? 0 : 1;
+    const lastCut = compact ? group.length : group.length - 1;
+    for (let cut = firstCut; cut <= lastCut; cut++) {
+      const lower = group.slice(0, cut);
+      const upper = group.slice(cut);
+      const split = lower.length && upper.length;
+      const gap = split ? upper[0].midi - lower.at(-1).midi : 0;
+      if (compact && split && (gap < (monochrome ? 1 : 5) || !lower.some((n) => hinted(n) === 'lh') || !upper.some((n) => hinted(n) === 'rh')
+        || lower.some((n) => hinted(n) === 'rh') || upper.some((n) => hinted(n) === 'lh'))) continue;
+      const score = cost('lh', lower) + cost('rh', upper) + (compact && split ? 5 : 0) - gap;
+      if (score < best) {
+        best = score;
+        chosen = cut;
+      }
+    }
+    for (const [index, note] of group.entries()) {
+      // Sur les barres creuses et pleines, conserver la convention confirmée
+      // même si les deux mains se rapprochent ou se croisent (Noir).
+      result.set(note, (monochrome && hinted(note)) || (index < chosen ? 'lh' : 'rh'));
+    }
+    for (const hand of ['lh', 'rh']) {
+      const part = group.filter((note) => result.get(note) === hand);
+      if (part.length) last[hand] = { t: now, center: (part[0].midi + part.at(-1).midi) / 2 };
+    }
+  }
+  return result;
 }
 
 // Un petit contour sans couleur peut rester au même endroit pendant une partie
@@ -773,6 +850,13 @@ export function rollNoteEvents(frames, roll, duration) {
       // de la barre. Deux têtes suivies vers la même queue donnent un seul appui.
       // Deux attaques à moins de deux fenêtres l'une de l'autre sont aussi la même barre, perdue un instant
       // (sous le titre de Noir, dans un reflet) : on réunit leurs têtes et leurs fins.
+      // Un contour clair et intermittent peut suivre le bord voisin d'une
+      // vraie tête colorée. S'il arrive juste après et partage sa fin, ne pas
+      // interrompre la barre pleine pour ce contour (Si vers 1:54).
+      if (previous?.tails.length && note.tails.length && coloured(previous)
+        && note.colors.every((color) => color === 'outline') && note.heads.length * 4 <= previous.heads.length
+        && note.start - previous.start <= window * 3 && Math.abs(previous.end - note.end) <= window * 2
+        && note.start < previous.end - window) continue;
       if (previous && note.start - previous.start <= window * 2) {
         previous.heads.push(...note.heads);
         previous.clipped.push(...note.clipped);
@@ -801,13 +885,18 @@ export function rollNoteEvents(frames, roll, duration) {
       const palette = new Map();
       for (const c of n.colors) palette.set(c, (palette.get(c) || 0) + 1);
       const color = [...palette.keys()].sort((a, b) => palette.get(b) - palette.get(a))[0];
-      measured.push({ midi: n.midi, start: round3(Math.max(0, n.start)), end: round3(end), color, rollBar: true,
+      // Le moirage peut changer la teinte pendant le trajet d'une même note.
+      const handColor = (roll.overlays || typeof color === 'number') && palette.get(color) >= n.colors.length * 0.7 ? color : null;
+      measured.push({ midi: n.midi, start: round3(Math.max(0, n.start)), end: round3(end), color, handColor, rollBar: true,
         ...(n.tails.length ? { durationConfirmed: true, durationSource: 'image' } : {}) });
     }
   }
   if (!measured.length) return null;
-  const hands = colorHands(measured);
-  const notes = measured.map(({ color, ...n }) => ({ ...n, hand: hands.get(color) ?? null }))
+  const hands = assignRollHands(measured, roll.overlays);
+  const notes = measured.map((note) => {
+    const { color, handColor, ...n } = note;
+    return { ...n, hand: hands.get(note) };
+  })
     .sort((a, b) => a.start - b.start || a.midi - b.midi);
   return { notes, speed: round3(speed) };
 }

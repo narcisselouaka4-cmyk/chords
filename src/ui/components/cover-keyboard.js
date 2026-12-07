@@ -27,9 +27,16 @@ export function coverNoteColors(notes, techniques, { seconds, shift = 0, hand, i
     const note = notes[index];
     const midi = note.midi + shift;
     if (note.end <= seconds || (wanted && note.hand !== wanted) || (isShown && !isShown(midi))) continue;
+    if (note.rollBar && note.hand) {
+      if (!colors.has(midi)) colors.set(midi, note.hand);
+      continue;
+    }
     const technique = techniques.find((item) => (item.scope === 'both' || item.scope === note.hand)
       && item.keys.includes(note.midi));
-    if (!colors.has(midi) || technique) colors.set(midi, technique ? techniqueFamily(technique.id) : '');
+    const current = colors.get(midi);
+    if (!colors.has(midi) || (technique && current !== 'lh' && current !== 'rh')) {
+      colors.set(midi, technique ? techniqueFamily(technique.id) : '');
+    }
   }
   return colors;
 }
@@ -110,13 +117,17 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
   }
 
   function paint(next) {
-    for (const [node, family] of painted) {
-      if (!next.has(node)) node.removeAttribute('data-cover-lit');
-      if (family && !next.get(node)) node.removeAttribute('data-technique-family');
+    for (const node of painted.keys()) {
+      if (next.has(node)) continue;
+      node.removeAttribute('data-cover-lit');
+      node.removeAttribute('data-technique-family');
     }
-    for (const [node, family] of next) {
-      if (!painted.has(node)) node.dataset.coverLit = '';
-      if (family && painted.get(node) !== family) node.dataset.techniqueFamily = family;
+    for (const [node, color] of next) {
+      if (painted.get(node) === color) continue;
+      const byHand = color === 'lh' || color === 'rh';
+      node.dataset.coverLit = byHand ? color : '';
+      if (color && !byHand) node.dataset.techniqueFamily = color;
+      else node.removeAttribute('data-technique-family');
     }
     painted.clear();
     for (const [node, family] of next) painted.set(node, family);
