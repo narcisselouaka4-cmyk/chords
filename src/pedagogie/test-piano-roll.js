@@ -146,15 +146,15 @@ const scrollingRoll = { strike: 300, width: 14 };
 const scrollingNotes = Array.from({ length: 12 }, (_, i) => ({
   midi: 48 + i, start: 1.5 + i * 0.1, end: 1.9 + i * 0.1,
 }));
-const scrollingFrames = (distance, expected, length) => Array.from({ length }, (_, i) => {
-  const t = i / 30;
+const scrollingFrames = (distance, expected, length, fps = 30) => Array.from({ length }, (_, i) => {
+  const t = i / fps;
   const edge = (time) => scrollingRoll.strike - distance(t, time);
-  const bars = expected.flatMap(({ midi, start, end }) => {
+  const bars = expected.flatMap(({ midi, start, end, color = 2 }) => {
     const bottom = Math.floor(edge(start));
     const top = Math.ceil(edge(end));
     if (bottom < 105 || top > 287) return [];
     return [{ midi, bottom: Math.min(287, bottom), top: Math.max(105, top),
-      head: bottom < 287, tail: top > 105, color: 2 }];
+      head: bottom < 287, tail: top > 105, color }];
   });
   return { t, bars };
 });
@@ -192,6 +192,82 @@ for (const [result, expectedNotes] of [[slowedScroll, scrollingNotes], [editedSc
     assert.ok(Math.abs(got.end - expected.end) <= 0.03, `Fin ${got.end}, attendue à ${expected.end}`);
   }
 }
+
+// L'alternance de petits et grands pas brouille le vote à quatre images d'écart.
+const shortAndLongSteps = [9, 9, 4, 9, 4, 9, 9, 4, 9, 4, 9, 9, 4, 9, 4, 9, 9, 4];
+const distances = [0];
+for (let i = 0; i < 200; i++) distances.push(distances.at(-1) + (shortAndLongSteps[i - 60] ?? 9.5));
+const positionAt = (t) => {
+  const i = Math.floor(t * 30);
+  return distances[i] + (distances[i + 1] - distances[i]) * (t * 30 - i);
+};
+const alternatingNotes = Array.from({ length: 5 }, (_, i) => ({
+  midi: 90 + i, start: 2.74 + i * 0.035, end: 3.34 + i * 0.035,
+}));
+const alternatingFrames = scrollingFrames((t, time) => positionAt(time) - positionAt(t), [
+  ...Array.from({ length: 15 }, (_, i) => ({ midi: 48 + i, start: 0.95 + i * 0.07, end: 1.29 + i * 0.07 })),
+  ...alternatingNotes,
+  ...Array.from({ length: 24 }, (_, i) => ({ midi: 48 + i, start: 3.5 + i * 0.11, end: 3.83 + i * 0.11 })),
+], 190);
+const alternatingScroll = rollNoteEvents(alternatingFrames, scrollingRoll, 6.35);
+for (const expected of alternatingNotes) {
+  const got = alternatingScroll.notes.find(({ midi }) => midi === expected.midi);
+  assert.ok(got && Math.abs(got.start - expected.start) < 0.03, `Attaque après alternance du déplacement : MIDI ${expected.midi}`);
+}
+
+const steadyDistance = (t, time) => (time - t) * 280;
+const steadyNotes = Array.from({ length: 24 }, (_, i) => ({ midi: 60 + i, start: 1 + i * 0.11, end: 1.28 + i * 0.11, color: 4 }));
+const selectPitch = (frames, pitch) => rollNoteEvents(frames, scrollingRoll, 4).notes.filter(({ midi }) => midi === pitch);
+
+// Quelques images séparent les deux barres. Leurs queues paraissent fusionnées sur les autres.
+const repeatedFrames = scrollingFrames(steadyDistance, [
+  ...steadyNotes,
+  { midi: 46, start: 1, end: 1.34, color: 4 },
+  { midi: 46, start: 1.355, end: 1.49, color: 5 },
+], 124);
+repeatedFrames.forEach(({ bars }, i) => {
+  const first = bars.find((bar) => bar.midi === 46 && bar.color === 4);
+  const next = bars.find((bar) => bar.midi === 46 && bar.color === 5);
+  if (first?.tail && next && i !== 25 && i !== 26) first.top = next.top;
+});
+assert.deepEqual(selectPitch(repeatedFrames, 46).map(({ start }) => start), [1.003, 1.359],
+  'Deux corps distincts gardent leurs attaques malgré la fin commune');
+
+// Un reflet fait une deuxième tête dans le corps. Plus bas, l'étiquette confirme la première tête.
+const labelledFrames = scrollingFrames(steadyDistance, [
+  ...steadyNotes,
+  { midi: 58, start: 2, end: 2.41, color: 4 },
+  { midi: 58, start: 2.2, end: 2.41, color: 5 },
+], 124);
+labelledFrames.forEach(({ bars }, i) => {
+  const first = bars.find((bar) => bar.midi === 58 && bar.color === 4);
+  if (!first?.head || i <= 48) return;
+  if (i === 57) Object.assign(first, { top: first.bottom - 13, color: 'outline', tail: true });
+  else first.head = false;
+});
+assert.deepEqual(selectPitch(labelledFrames, 58).map(({ start }) => start), [2.005],
+  'Le reflet au-dessus de l’étiquette ne remplace pas l’attaque');
+
+// Les premières fausses queues s'accordent. Le corps encore coupé en haut et les trois fins suivantes les départagent.
+const longFrames = scrollingFrames(steadyDistance, [...steadyNotes, { midi: 36, start: 1.4, end: 2.8, color: 4 }], 124);
+longFrames.forEach(({ bars }, i) => {
+  const bar = bars.find(({ midi }) => midi === 36);
+  if (!bar) return;
+  if (i < 28 && bar.head) Object.assign(bar, { top: bar.bottom - 16, tail: true });
+  else if (i < 65 || i > 67) bar.tail = false;
+});
+assert.ok(Math.abs(selectPitch(longFrames, 36)[0].end - 2.8) < 0.02,
+  'Les queues incompatibles avec une barre encore visible ne la raccourcissent pas');
+
+// Même MIDI pour le contour immobile et une vraie barre de 50 ms.
+const stationaryFrames = scrollingFrames(steadyDistance, [
+  ...steadyNotes, { midi: 90, start: 1.7, end: 1.75, color: 'neutral' },
+], 220, 60);
+for (const { bars, t } of stationaryFrames) {
+  if (t >= 0.5 && t <= 0.8) bars.push({ midi: 90, top: 225, bottom: 244, head: true, tail: true, color: 'neutral' });
+}
+assert.deepEqual(selectPitch(stationaryFrames, 90).map(({ start, end }) => [start, end]), [[1.693, 1.744]],
+  'Le contour immobile disparaît et la barre courte qui descend reste présente');
 
 const byMotion = Array.from({ length: 60 }, (_, i) => {
   const t = i / 30;

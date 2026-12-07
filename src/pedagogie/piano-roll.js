@@ -300,8 +300,7 @@ function withLabels(frame, bars, lanes, { width, last }) {
   return dropped.size ? bars.filter((bar) => !dropped.has(bar)) : bars;
 }
 
-function visitRollShifts(frames, roll, visit) {
-  const lag = 4;
+function visitRollShifts(frames, roll, visit, lag = 4) {
   for (let i = lag; i < frames.length; i++) {
     const a = frames[i - lag];
     const b = frames[i];
@@ -320,8 +319,8 @@ function visitRollShifts(frames, roll, visit) {
         const headShift = next.bottom - previous.bottom;
         const tailShift = next.top - previous.top;
         if (head && tail && Math.abs(headShift - tailShift) > roll.width * 0.4) continue;
-        if (head) visit(previous.bottom, next.bottom, dt, b.t, i);
-        if (tail) visit(previous.top, next.top, dt, b.t, i);
+        if (head) visit(previous.bottom, next.bottom, dt, b.t, i, previous.midi);
+        if (tail) visit(previous.top, next.top, dt, b.t, i, previous.midi);
       }
     }
   }
@@ -377,7 +376,35 @@ function heightTravelTime(bins, first, last, band, strike) {
   };
 }
 
-function timeTravelDistance(bins, speed, span, step) {
+/** Mesure courte : quatre couloirs et des bords répartis en hauteur doivent se déplacer ensemble. */
+function frameRollRates(frames, roll, speed) {
+  const edges = Array.from({ length: frames.length }, () => []);
+  visitRollShifts(frames, roll, (from, to, dt, t, i, midi) => {
+    const rate = (to - from) / dt;
+    if (rate >= speed * 0.3 && rate <= speed * 1.65) edges[i].push({ from, rate, midi });
+  }, 1);
+  const localRates = edges.map((samples) => {
+    if (samples.length < 4) return null;
+    const rate = median(samples.map((sample) => sample.rate));
+    const supported = samples.filter((sample) => Math.abs(sample.rate - rate) <= speed * 0.15);
+    if (supported.length < samples.length * 0.6 || new Set(supported.map((sample) => sample.midi)).size < 4) return null;
+    const heights = supported.map((sample) => sample.from);
+    if (Math.max(...heights) - Math.min(...heights) < roll.width * 2) return null;
+    return median(supported.map((sample) => sample.rate));
+  });
+  // Combler au plus quelques images entre deux déplacements concordants.
+  return localRates.map((rate, i) => {
+    if (rate !== null) return rate;
+    for (let radius = 1; radius <= 3; radius++) {
+      const earlier = localRates[i - radius];
+      const later = localRates[i + radius];
+      if (earlier && later && Math.abs(earlier - later) < speed * 0.15) return (earlier + later) / 2;
+    }
+    return null;
+  });
+}
+
+function timeTravelDistance(bins, speed, span, step, frames, roll) {
   const measured = bins.map((bin) => {
     if (bin.length < 16) return null;
     const heights = bin.map(({ y }) => y).sort((a, b) => a - b);
@@ -399,7 +426,32 @@ function timeTravelDistance(bins, speed, span, step) {
   // Écarter un changement vu dans un seul quart de seconde.
   const rates = filled.map((rate, i) =>
     (filled[i - 1] ?? speed) === speed && (filled[i + 1] ?? speed) === speed ? speed : rate);
-  if (rates.every((rate) => rate === speed)) return null;
+
+  const interval = frames[1].t - frames[0].t;
+  if (interval <= 0 || interval > 0.04) {
+    return rates.every((rate) => rate === speed) ? null : travelDistance(rates, speed, step);
+  }
+  // Des pas courts et longs alternent parfois d'une image à l'autre. Le vote à quatre
+  // images peut alors être dispersé même si les barres avancent ensemble. Reprendre
+  // uniquement les quarts revenus à la vitesse globale et corroborés par un quart voisin.
+  const localRates = frameRollRates(frames, roll, speed);
+  const close = (rate) => Math.abs(rate - speed) < speed * 0.08;
+  const alternating = rates.map((rate, j) => {
+    const start = Math.ceil(j * step / interval);
+    const count = Math.ceil((j + 1) * step / interval) - start;
+    const observed = localRates.slice(start + 1, start + count + 1).filter((rate) => rate !== null);
+    if (rate !== speed || observed.length < count * 0.65) return null;
+    const slow = observed.map((rate) => rate <= speed * 0.7);
+    if (slow.filter(Boolean).length < 2 || observed.filter(close).length < 2
+      || slow.filter((value, i) => i > 0 && value !== slow[i - 1]).length < 3) return null;
+    return observed.reduce((sum, rate) => sum + rate, 0) / observed.length;
+  });
+  const fine = rates.map((rate, i) => alternating[i] && (alternating[i - 1] || alternating[i + 1])
+    ? alternating[i] : rate);
+  return fine.every((rate) => rate === speed) ? null : travelDistance(fine, speed, step);
+}
+
+function travelDistance(rates, speed, step) {
   // Relier le déplacement parcouru à l'horloge de la vidéo. Un bord observé
   // avant un changement de cadence peut atteindre la frappe après celui-ci.
   const distances = [0];
@@ -444,7 +496,7 @@ function rollProjection(frames, roll, speed) {
   const constant = (t, y) => t + (strike - y) / speed;
   if (validation.length < 24) return constant;
   const height = heightTravelTime(heightBins, first, last, band, strike);
-  const temporal = timeTravelDistance(timeBins, speed, last - first, step);
+  const temporal = timeTravelDistance(timeBins, speed, last - first, step, frames, roll);
   // Borner l'influence des faux bords. L'erreur reste exprimée en secondes
   // pour comparer les deux profils et garder le meilleur sur les images réservées.
   const error = (residual) => validation.reduce((sum, shift) =>
@@ -472,6 +524,38 @@ function colorHands(notes) {
   return new Map([[a[0], pitchA < pitchB ? 'lh' : 'rh'], [b[0], pitchA < pitchB ? 'rh' : 'lh']]);
 }
 
+// Un petit contour sans couleur peut rester au même endroit pendant une partie
+// du tutoriel (logo ou texte). Vérifier que ses deux bords restent immobiles.
+// Les barres courtes gardent leur passage lorsqu'elles descendent.
+function stationaryBars(frames, width) {
+  const running = new Map();
+  const stationary = new Set();
+  for (const { t, bars } of frames) {
+    for (const bar of bars) {
+      if (typeof bar.color === 'number' || !bar.tail || bar.bottom - bar.top > width * 2.5) continue;
+      const active = (running.get(bar.midi) ?? []).filter((run) => t - run.last <= 0.1);
+      running.set(bar.midi, active);
+      let match = active.find(({ top, bottom }) =>
+        Math.abs(bar.top - top) <= 3 && Math.abs(bar.bottom - bottom) <= 3);
+      if (!match) {
+        match = { top: bar.top, bottom: bar.bottom, first: t, last: t, bars: [] };
+        active.push(match);
+      }
+      match.last = t;
+      if (match.fixed) stationary.add(bar);
+      else {
+        match.bars.push(bar);
+        if (match.bars.length >= 5 && t - match.first >= 0.18) {
+          for (const observation of match.bars) stationary.add(observation);
+          match.bars = [];
+          match.fixed = true;
+        }
+      }
+    }
+  }
+  return stationary;
+}
+
 export function rollNoteEvents(frames, roll, duration) {
   const speed = measureRollSpeed(frames, roll);
   if (!speed) return null;
@@ -481,18 +565,21 @@ export function rollNoteEvents(frames, roll, duration) {
   // [Claude] — 2026-12-07 — Les reflets d'une barre colorée décalent parfois son haut juste après son entrée
   // à l'écran : quelques fausses fins, contre une vraie fin revue sur des dizaines d'images. On retient la fin
   // la plus souvent vue, et la note reste ouverte tant que sa barre est visible (`reach`).
-  const agreedEnd = (tails) => {
+  const agreedEnd = (tails, minVotes = 1) => {
     const sorted = [...tails].sort((a, b) => a - b);
     let best = [];
     for (let i = 0, j = 0; i < sorted.length; i = j) {
       for (j = i + 1; j < sorted.length && sorted[j] - sorted[j - 1] <= window; j++);
       if (j - i >= best.length) best = sorted.slice(i, j);
     }
-    return median(best);
+    return best.length >= minVotes ? median(best) : undefined;
   };
   const project = rollProjection(frames, roll, speed);
+  const stationary = stationaryBars(frames, roll.width);
+  const { first, last } = rollBounds(roll.strike, roll.width);
   for (const { t, bars } of frames) {
     for (const bar of bars) {
+      if (stationary.has(bar)) continue;
       if (!tracks.has(bar.midi)) tracks.set(bar.midi, []);
       const notes = tracks.get(bar.midi);
       if (!running.has(bar.midi)) running.set(bar.midi, []);
@@ -506,7 +593,10 @@ export function rollNoteEvents(frames, roll, duration) {
         let note = open.find((n) => Math.abs(n.start - onset) <= window
           || (t - n.lastHeadFrame <= 0.15 && Math.abs(n.heads.at(-1) - onset) <= window));
         if (!note) {
-          note = { midi: bar.midi, start: onset, end: release, reach: release, heads: [], tails: [], colors: [] };
+          note = {
+            midi: bar.midi, start: onset, end: release, reach: release,
+            heads: [], tails: [], clipped: [], paired: new Map(), colors: [],
+          };
           notes.push(note);
           open.push(note);
         }
@@ -517,7 +607,12 @@ export function rollNoteEvents(frames, roll, duration) {
         note.start = median(note.heads);
         note.colors.push(bar.color);
         note.reach = Math.max(note.reach, release);
-        if (bar.tail) note.tails.push(release);
+        if (bar.tail) {
+          note.tails.push(release);
+          note.paired.set(t, { top: bar.top, bottom: bar.bottom, color: bar.color, release });
+        } else if (typeof bar.color === 'number' && bar.top === first && bar.bottom - first >= (last - first) * 0.65) {
+          note.clipped.push(release);
+        }
         note.end = note.tails.length ? agreedEnd(note.tails) : Math.max(note.end, release);
       } else if (bar.tail) {
         // La tête est déjà arrivée (ou la frappe l'éblouit). La queue reste
@@ -536,6 +631,23 @@ export function rollNoteEvents(frames, roll, duration) {
       }
     }
   }
+  // Pour deux pistes auxquelles le suivi a donné la même fin, retourner aux images
+  // communes. Deux corps distincts peuvent s'y suivre, ou un reflet couper le
+  // corps au-dessus d'une tête attestée par l'étiquette au ras du clavier.
+  const sameTailEvidence = (previous, note) => {
+    let separateFrames = 0;
+    let earlierLabel = false;
+    for (const [t, upper] of note.paired) {
+      const lower = previous.paired.get(t);
+      if (!lower || lower.top <= upper.bottom || typeof upper.color !== 'number') continue;
+      if (typeof lower.color === 'number' && lower.color !== upper.color && lower.bottom - lower.top >= roll.width * 2
+        && upper.bottom - upper.top >= roll.width * 2 && Math.abs(lower.release - note.start) <= window * 2
+        && upper.release - lower.release > window * 2) separateFrames++;
+      if (lower.color === 'outline' && lower.top - upper.bottom >= roll.width * 2
+        && roll.strike - lower.bottom <= roll.width * 3 && note.start - previous.start >= window * 4) earlierLabel = true;
+    }
+    return { separateBars: separateFrames >= 2, earlierLabel };
+  };
   const measured = [];
   for (const notes of tracks.values()) {
     const distinct = [];
@@ -559,18 +671,28 @@ export function rollNoteEvents(frames, roll, duration) {
       // (sous le titre de Noir, dans un reflet) : on réunit leurs têtes et leurs fins.
       if (previous && note.start - previous.start <= window * 2) {
         previous.heads.push(...note.heads);
+        previous.clipped.push(...note.clipped);
+        for (const [t, bounds] of note.paired) previous.paired.set(t, bounds);
         previous.tails.push(...note.tails);
         previous.colors.push(...note.colors);
         previous.start = median(previous.heads);
         previous.end = previous.tails.length ? agreedEnd(previous.tails) : Math.max(previous.end, note.end);
       } else if (previous?.tails.length && note.tails.length && Math.abs(previous.end - note.end) <= window
         && note.start < previous.end - window) {
-        if (note.heads.length > previous.heads.length) distinct[distinct.length - 1] = note;
+        const evidence = coloured(previous) && coloured(note) ? sameTailEvidence(previous, note) : null;
+        if (evidence?.separateBars) distinct.push(note);
+        else if (!evidence?.earlierLabel && note.heads.length > previous.heads.length) distinct[distinct.length - 1] = note;
       } else distinct.push(note);
     }
     for (let i = 0; i < distinct.length; i++) {
       const n = distinct[i];
-      const end = Math.min(n.end, distinct[i + 1]?.start ?? Infinity, duration);
+      // Quand une longue barre touche encore le haut du champ, sa queue est
+      // au-delà. Une fin antérieure peut être un reflet devenu concordant après
+      // projection. Il faut trois vraies lectures plus tardives pour la remplacer.
+      const minEnd = n.clipped.length >= 3 ? median(n.clipped) : 0;
+      const endWithClipping = n.end < minEnd - window
+        ? agreedEnd(n.tails.filter((release) => release >= minEnd - window), 3) ?? n.end : n.end;
+      const end = Math.min(endWithClipping, distinct[i + 1]?.start ?? Infinity, duration);
       if (end - n.start < 0.025) continue;
       const palette = new Map();
       for (const c of n.colors) palette.set(c, (palette.get(c) || 0) + 1);
