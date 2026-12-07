@@ -2902,6 +2902,12 @@ function initPracticeExercise() {
   // demoContext : { kind: 'movement', stepBefore, passingBefore } | { kind: 'preview', previewId }
   //   | { kind: 'copilot', id, tempo } | null
   let demoContext = null;
+  registerCopilotContext('cover-replay', () => {
+    const example = demoContext?.tutorialExample;
+    if (!example?.tutorialTranspose || !demoPlayer.isActive()) return null;
+    return { shift: example.tutorialTranspose, path: example.tutorialPath || example.source?.path };
+  });
+  const notifyCoverReplay = () => document.dispatchEvent(new Event('cover-replay-transposition'));
   let demoScore = null;
   let demoStartRequest = null;
   // Le piano de ces vues partage un seul ordonnanceur. Conserver la partition et la tête de lecture
@@ -2961,6 +2967,7 @@ function initPracticeExercise() {
         ? document.getElementById('pedagogie-video-player') : null,
     });
     demoPlayer.play(score, options);
+    if (previous?.tutorialExample?.tutorialTranspose || context.tutorialExample?.tutorialTranspose) notifyCoverReplay();
   }
 
   demoHooks.onStart = () => nowPlaying.notifyStarted(demoContext?.source);
@@ -3335,6 +3342,7 @@ function initPracticeExercise() {
     if (demoRenderFrame !== null) cancelAnimationFrame(demoRenderFrame);
     demoRenderFrame = null;
     demoContext = null;
+    if (context?.tutorialExample?.tutorialTranspose) notifyCoverReplay();
     demoScore = null;
     if (context) nowPlaying.unregisterSource(context.source);
     playingHighlights.clear();

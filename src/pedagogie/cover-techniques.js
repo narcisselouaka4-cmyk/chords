@@ -157,7 +157,7 @@ export function leftHandMotifs(groups, chords, { pulse: measuredPulse, end } = {
     .filter((motif) => motif.end > motif.start);
 }
 
-function coveredSeconds(spans) {
+export function coveredSeconds(spans) {
   let seconds = 0;
   let until = -Infinity;
   for (const { start, end } of [...spans].sort((a, b) => a.start - b.start)) {

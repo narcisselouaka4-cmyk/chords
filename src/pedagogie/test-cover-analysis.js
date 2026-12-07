@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { analyzeCover, coverAnalysisLines, coverScaleLines } from './cover-analysis.js';
+import { analyzeCover, coverAnalysisLines, coverScaleLines, prioritizeCoverTechniques } from './cover-analysis.js';
+import { transposeCoverAnalysis } from './cover-transposition.js';
 import { coverPerformanceTimeline, coverTechniqueCandidates, datedTechniqueTimeline, leftHandMotifs } from './cover-techniques.js';
 import { mergeTutorialNotes } from './tutorial-note-events.js';
 import { SCALES, extractScaleRequest } from './scales.js';
+import { coverPerformanceParts } from './cover-form.js';
 
 const grid = (labels, step = 1, start = 0) => labels.map((label, i) => ({ label, start: start + i * step, end: start + (i + 1) * step }));
 const attack = (midis, start, hand = 'rh', duration = 0.4) => midis.map((midi) => ({ midi, hand, start, end: start + duration }));
@@ -27,7 +29,15 @@ assert.equal(song.key.name, 'Do majeur');
 assert.equal(song.parts.find((p) => p.key?.rootPc === 1).start, 36);
 assert.equal(song.parts.findLast((p) => p.key?.rootPc === 1).end, 60);
 assert.deepEqual(song.keys.filter((p) => p.key.rootPc === 1).map(({ start, end }) => [start, end]), [[36, 60]]);
-assert.ok(song.parts.some((p) => p.name === 'Reprise'));
+assert.deepEqual(song.parts.map(({ name }) => name), ['Verse', 'Bridge', 'Verse']);
+assert.match(song.parts[1].reason, /Changement de tonalité/);
+const announced = analyzeCover({ chords: repeats, transcript: [{ start: 0, text: 'Voici le refrain.' }] });
+assert.equal(announced.parts[0].name, 'Chorus');
+assert.match(announced.parts[0].reason, /annoncé/);
+const spokenWithin = analyzeCover({ chords: repeats, transcript: [
+  { start: 0, text: 'Voici le couplet.' }, { start: 15, text: 'On passe au pré-refrain.' },
+] });
+assert.deepEqual(spokenWithin.parts.map(({ name, start }) => [name, start]), [['Verse', 0], ['Pre-chorus', 15]]);
 assert.deepEqual(analyzeCover({ chords: repeats }).order, ['I', 'IV', 'V', 'vi']);
 const fragmented = [0, 14, 24, 35, 44, 53].flatMap((start) => grid(['C', 'F', 'G7', 'C'], 1.5, start));
 const short = analyzeCover({ chords: fragmented, duration: 60 });
@@ -198,6 +208,12 @@ const bluesCover = analyzeCover({ notes: chorus, chords: [...scaleChords, ...gri
 assert.equal(bluesCover.summary[0].id, 'scale-blues');
 assert.match(coverScaleLines(bluesCover, { start: 2, end: 6 }).join('\n'), /Blues scale \(Ré\).*main droite.*La♭.*♭5 sur Dm.*♭9 sur Gm.*♭7 sur Bb/);
 assert.deepEqual(coverScaleLines(bluesCover, { start: 13, end: 15 }), []);
+const movedBlues = transposeCoverAnalysis(bluesCover, 5);
+assert.equal(movedBlues.key.name, 'Sol mineur');
+assert.equal(movedBlues.key.originalName, 'Ré mineur');
+assert.equal(movedBlues.displaySummary[0].term, 'Blues scale (Sol)');
+assert.match(coverScaleLines(movedBlues).join('\n'), /Blues scale \(Sol\).*Si♭.*Ré♭.*♭5 sur Gm.*♭9 sur Cm.*♭7 sur Eb/);
+assert.equal(bluesCover.key.name, 'Ré mineur');
 const scale = playedScales(scalePart(blues))[0];
 const gesture = { id: 'run', term: 'Run', start: 2, end: 3, hand: 'rh', keys: [67] };
 assert.deepEqual(datedTechniqueTimeline([scale, gesture], [], 6).map(({ id, scope, start, end }) => [id, scope, start, end]), [
@@ -226,4 +242,27 @@ assert.ok(coverage.some((t) => t.id === 'stride' && t.scope === 'lh'));
 assert.ok(coverage.some((t) => t.id === 'scale-blues' && t.scope === 'rh'));
 assert.ok(coverage.some((t) => t.id === 'melodic-line' && t.scope === 'rh'));
 const fullCover = analyzeCover({ notes, chords: scaleChords, key: 'Dm', duration: 7.5 });
+const rows = [
+  { id: 'bass-notes', occurrences: [{ start: 100, end: 102.5 }] },
+  { id: 'twice', occurrences: [{ start: 7, end: 9 }, { start: 20, end: 22 }] },
+  { id: 'pulsing-octaves', occurrences: [{ start: 2, end: 10 }] },
+  { id: 'overlap', occurrences: [{ start: 55, end: 58 }, { start: 56, end: 58.5 }] },
+];
+assert.deepEqual(prioritizeCoverTechniques(rows, 110).map(({ id, seconds }) => [id, seconds]),
+  [['pulsing-octaves', 8], ['twice', 4]]);
+const tail = mergeTutorialNotes(attack([41], 100, 'lh', 2.5));
+const bassTail = { id: 'bass-notes', term: 'Bass notes', start: 100, end: 102.5, hand: 'lh', bassMotif: true };
+assert.ok(coverPerformanceTimeline(tail, [bassTail])
+  .some((t) => t.id === 'bass-notes' && t.start === 100 && t.end === 102.5));
 assert.ok(fullCover.displaySummary.every((t) => !['repeated-note', 'grace-notes', 'ostinato', 'shell-voicing', 'arpeggio', 'octaves'].includes(t.id)));
+
+// [Claude] — 2026-12-07 — Les motifs de main gauche tenus découpent les parties : les octaves du début
+// prolongent l'intro, les octaves à chaque temps font la montée, deux cases voisines du même nom fusionnent.
+const textured = coverPerformanceParts({ key: null }, [], [
+  { name: 'Intro', start: 0, end: 4 }, { name: 'Boucle', start: 4, end: 40 },
+], { techniques: [
+  { term: 'Octave bass', bassMotif: true, start: 4, end: 9 },
+  { term: 'Pulsing octaves', bassMotif: true, start: 20, end: 30 },
+] });
+assert.deepEqual(textured.map(({ name, start, end }) => [name, start, end]),
+  [['Intro', 0, 9], ['Verse', 9, 20], ['Build-up', 20, 30], ['Verse', 30, 40]]);

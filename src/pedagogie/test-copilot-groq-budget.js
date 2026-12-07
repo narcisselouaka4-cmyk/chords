@@ -51,7 +51,7 @@ const bluesPitches = [74, 81, 77, 80, 84, 79];
 const noteEvents = Array.from({ length: 36 }, (_, i) => ({
   midi: bluesPitches[i % bluesPitches.length], hand: 'rh', start: i / 3, end: i / 3 + 0.2,
 }));
-const scaleContext = { type: 'tutorial', name: 'Blues synthétique', key: 'Dm', duration: 12, chords, noteEvents,
+const scaleContext = { type: 'tutorial', name: 'Blues synthétique', path: '/test/blues.mp4', key: 'Dm', duration: 12, chords, noteEvents,
   moment: { start: 0, end: 6, now: 3, chosen: true } };
 for (const baseUrl of ['https://api.groq.com/openai/v1', 'https://example.test/v1']) {
   store.set('piano-jazz-ai-config', JSON.stringify({ apiKey: 'fake-test', baseUrl, model: 'openai/gpt-oss-20b' }));
@@ -60,6 +60,12 @@ for (const baseUrl of ['https://api.groq.com/openai/v1', 'https://example.test/v
   assert.match(prompt, /Blues scale \(Ré\).*main droite.*La♭.*♭5 sur Dm/);
   assert.match(prompt, /uniquement les gammes jouées du relevé daté/);
   assert.doesNotMatch(prompt, /bebop dominante|Dominant bebop/);
+  const coverReplay = { path: scaleContext.path, shift: 5 };
+  assert.ok((await sendCopilotMessage({ message: 'Explique-moi ce passage', context: { ...scaleContext, coverReplay } })).ok);
+  const shifted = captured.messages[0].content;
+  assert.match(shifted, /\+5 demi-tons.*Sol mineur/);
+  assert.match(shifted, /Blues scale \(Sol\).*main droite.*Si♭.*Ré♭.*♭5 sur Gm/);
+  assert.doesNotMatch(shifted, /Blues scale \(Ré\)/);
 }
 let calls = 0;
 global.fetch = async () => { calls++; return { ok: false, status: 413, text: async () => 'Limit 8000 Requested 11269' }; };

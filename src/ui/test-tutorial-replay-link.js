@@ -63,10 +63,11 @@ try {
   emit('pedagogie-replay-available', transposed);
   emit('copilot-play-example', transposed);
   emit('copilot-example-state', { id: transposed.id, playing: true, position: 0 });
-  assert.equal(link.isReplay(), false);
+  assert.equal(link.isReplay(), true, 'La vidéo d’origine suit les dates du rejeu transposé');
+  assert.equal(video.muted, true, 'Le son d’origine reste coupé pendant le rejeu transposé');
   assert.equal(replayTimeAt(example, 17), 5.5, 'Pause raccourcie : prochaine note');
   assert.equal(replayTimeAt(example, 13), 3);
-  assert.match(replayLinkReason({ ...example, tutorialTranspose: 2 }, path), /transposé/);
+  assert.equal(replayLinkReason({ ...example, tutorialTranspose: 2 }, path), '');
   assert.match(replayLinkReason({ ...example, tutorialPath: '/autre' }, path), /autre vidéo/);
   link.reset(); assert.equal(link.isReplay(), false);
   // 05/12 : l'image suit le son ENTENDU (position moins le retard de sortie audio, borné à 0,6 s).

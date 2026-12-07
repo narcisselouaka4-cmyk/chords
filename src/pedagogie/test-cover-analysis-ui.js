@@ -19,13 +19,14 @@ class Element {
   addEventListener(name, callback) { this[name] = callback; }
 }
 const doc = { createElement: (tag) => new Element(tag) };
-const key = { name: 'Do majeur' };
-const other = { name: 'Ré♭ majeur' };
+const key = { name: 'Do majeur', originalName: 'Sol majeur' };
+const other = { name: 'Ré♭ majeur', originalName: 'La♭ majeur' };
 const chords = [{ chord: 'C', degree: 'I', seconds: 10 }, { chord: 'F', degree: 'IV', seconds: 20 }];
 const data = {
   key, base: chords, order: ['I', 'IV'],
   bases: [{ key, base: chords }, { key: other, base: [{ chord: 'Db', degree: 'I' }] }],
-  parts: [{ name: 'Couplet', key, start: 0, end: 68 }, { name: 'Pont', key: other, start: 68, end: 132 }],
+  parts: [{ name: 'Verse', key, start: 0, end: 68 },
+    { name: 'Bridge', key: other, start: 68, end: 132, reason: 'Changement de tonalité ponctuel.' }],
   summary: [{ id: 'drop-2', term: 'Drop 2', occurrences: [{ start: 12, end: 15,
     effect: 'La note descend d’une octave.', reuse: 'Essaie sur Do majeur.' }] }],
   path: '/test/cover.mp4', duration: 132,
@@ -33,11 +34,14 @@ const data = {
 const actions = [];
 const card = renderCoverAnalysis(doc, data, (action) => actions.push(action));
 const [keys, base, plan, techniques] = card.children;
+assert.equal(keys.children[1].children[0].title, 'Original : Sol majeur');
 assert.equal(keys.children[1].children[1].textContent, 'Ré♭ majeur de 1:08 à 2:12');
+assert.equal(keys.children[1].children[1].title, 'Original : La♭ majeur');
 assert.deepEqual(base.children[1].children.map((node) => [node.textContent, node.children[0].textContent]), [['C', 'I'], ['F', 'IV']]);
 assert.equal(plan.children[0].style.flexGrow, '68');
-assert.equal(plan.children[1].textContent, 'Pont · Ré♭');
+assert.equal(plan.children[1].textContent, 'Bridge · Ré♭');
 assert.match(plan.children[1].title, /Db \(I\)/);
+assert.match(plan.children[1].title, /Changement de tonalité ponctuel/);
 plan.children[1].click();
 const [drop] = techniques.children[1].children;
 assert.equal(drop.dataset.techniqueFamily, 'voicing');

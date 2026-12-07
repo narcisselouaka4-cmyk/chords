@@ -2,7 +2,7 @@
 import { coverHarmony } from './cover-harmony.js';
 import { coverGridForWindow } from './cover-note-harmony.js';
 import { coverPerformanceParts } from './cover-form.js';
-import { BASS_MOTIFS, coverPerformanceTimeline, coverTechniqueCandidates, summarizeTechniques, sustainedCoverTechniques } from './cover-techniques.js';
+import { BASS_MOTIFS, coveredSeconds, coverPerformanceTimeline, coverTechniqueCandidates, summarizeTechniques, sustainedCoverTechniques } from './cover-techniques.js';
 import { mergeTutorialNotes } from './tutorial-note-events.js';
 import { analyzedRanges, remainingRanges } from './tutorial-chunks.js';
 import { keyText, readSpokenTheory } from './spoken-theory.js';
@@ -10,6 +10,7 @@ import { tutorialSpeech } from './tutorial-prompt-evidence.js';
 import { explainCoverTechnique } from './cover-technique-explanations.js';
 import { clock } from './tutorial-moment.js';
 import { frenchPitchName } from './example-guide.js';
+import { coverPitchName } from './cover-transposition.js';
 
 const MIN_PART_SECONDS = 15;
 const SHORT_SILENCE_SECONDS = 5;
@@ -88,10 +89,12 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
   const candidates = [];
   const techniques = [];
   const featured = [];
+  let playedSeconds = 0;
   const sourceEnd = end;
   for (const window of windows) {
     const observed = music.filter((n) => n.start >= window.start && n.start < window.end)
       .map((n) => ({ ...n, end: Math.min(n.end, window.end) }));
+    playedSeconds += coveredSeconds(observed);
     const localCandidates = [];
     if (!fromSound) {
       // Les règles harmoniques et les gammes utilisent le centre du passage.
@@ -113,15 +116,16 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
     }
     candidates.push(...localCandidates);
     const display = sustainedCoverTechniques(localCandidates);
-    featured.push(...display.filter((t) => !t.bassMotif || t.end - t.start >= 4
-      || (t.id === 'bass-notes' && t.end - t.start >= 2)));
+    featured.push(...display);
     techniques.push(...coverPerformanceTimeline(observed, display, { fromSound }));
   }
-  const parts = consolidateParts(harmony.parts, windows, end);
+  const parts = coverPerformanceParts(measuredHarmony, music, consolidateParts(harmony.parts, windows, end), {
+    techniques: featured, transcript,
+  });
   const harmonyLimit = !harmony.key && music.some((n) => windows.some((r) => n.start >= r.start && n.start < r.end))
     ? 'Le passage ne fournit pas assez d’indices pour établir une tonalité et des accords de base.' : null;
   const summary = summarizeTechniques(candidates);
-  const displaySummary = summarizeTechniques(featured);
+  const displaySummary = prioritizeCoverTechniques(summarizeTechniques(featured), playedSeconds);
   const baseAt = (start) => harmony.parts.find((part) => part.start <= start && part.end > start && part.base.length)?.base ?? harmony.base;
   const scaleContexts = summary.filter((t) => t.id.startsWith('scale-')).flatMap((t) => t.occurrences.filter((o) => o.hand === 'rh')
     .map((o) => ({ ...o, term: t.term })));
@@ -131,8 +135,16 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
   for (const t of [...summary, ...displaySummary]) {
     t.occurrences = t.occurrences.map((o) => ({ ...o, ...explain(t, o) }));
   }
-  return { ...harmony, keys, parts: coverPerformanceParts(measuredHarmony, music, parts), techniques, summary, displaySummary,
+  return { ...harmony, keys, parts, techniques, summary, displaySummary, playedSeconds,
+    explanationChords: harmonicGrid.map(({ start, end, label }) => ({ start, end, label })),
     coverage: measured === null ? null : windows, partial, fromSound, duration: end, harmonyLimit };
+}
+
+export function prioritizeCoverTechniques(summary, playedSeconds) {
+  return summary.map((technique) => ({ ...technique, seconds: coveredSeconds(technique.occurrences) }))
+    .filter((technique) => (playedSeconds > 0 && technique.seconds >= 0.05 * playedSeconds)
+      || (technique.occurrences.length >= 2 && technique.seconds >= 4))
+    .sort((a, b) => b.seconds - a.seconds);
 }
 
 export function analyzeTutorialCover(context) {
@@ -152,8 +164,9 @@ export function coverScaleLines(analysis, window) {
   const lines = ['Gammes jouées (relevé daté) :'];
   for (const { technique, occurrence } of scales.slice(0, 24)) {
     const { hand, start, end, keys, characteristic, characteristicName, effect, reuse } = occurrence;
+    const key = analysis.keys.find((part) => part.start <= start && part.end > start)?.key ?? analysis.key;
     const notes = [...new Set(keys.map((midi) => midi % 12 === characteristic?.pitch
-      ? characteristicName : frenchPitchName(midi)))].join('–');
+      ? characteristicName : analysis.shift ? coverPitchName(midi, key) : frenchPitchName(midi)))].join('–');
     lines.push(`- **${technique.term}** ${clock(start)}–${clock(end)} · main ${hand === 'lh' ? 'gauche' : 'droite'} · ${notes}. ${effect} À essayer au piano. ${reuse}`);
   }
   if (scales.length > 24) lines.push(`${scales.length - 24} autres plages existent dans le relevé.`);
@@ -193,7 +206,7 @@ export function coverAnalysisLines(analysis) {
     let parts = analysis.parts;
     if (parts.length > 10) parts = [...parts.slice(0, 5), null, ...parts.slice(-5)];
     for (const part of parts) lines.push(part
-      ? `- ${clock(part.start)}–${clock(part.end)} ${part.name} · ${part.key?.name || 'tonalité indéterminée'}`
+      ? `- ${clock(part.start)}–${clock(part.end)} ${part.name} · ${part.key?.name || 'tonalité indéterminée'}${part.reason ? ` · ${part.reason}` : ''}`
       : `- ${analysis.parts.length - 10} autres parties dans le relevé.`);
   }
   if (analysis.summary.length) {

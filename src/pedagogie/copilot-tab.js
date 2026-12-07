@@ -65,6 +65,24 @@ import { createDictation } from './copilot-dictation.js';
 import { refreshPlayingResult } from './playing-advice.js';
 import { asksForCoverAnalysis } from './tutorial-prompt-evidence.js';
 import { renderCoverAnalysis } from '../ui/components/cover-analysis-card.js';
+import { transposeCoverAnalysis } from './cover-transposition.js';
+
+const coverCards = new WeakMap();
+const coverViews = new WeakMap();
+
+function coverCard(analysis) {
+  const replay = readCopilotContext('cover-replay');
+  const shift = replay?.path && replay.path === analysis.path ? replay.shift : 0;
+  let views = coverViews.get(analysis);
+  if (!views) { views = new Map(); coverViews.set(analysis, views); }
+  if (!views.has(shift)) views.set(shift, transposeCoverAnalysis(analysis, shift));
+  const panel = renderCoverAnalysis(document, views.get(shift), (detail) => {
+    const type = detail.end > detail.start ? 'pedagogie-play-extract' : 'pedagogie-open-part';
+    document.dispatchEvent(new CustomEvent(type, { detail }));
+  });
+  coverCards.set(panel, { analysis, shift });
+  return panel;
+}
 
 const els = {};
 let currentTutorialPath = null;
@@ -869,7 +887,9 @@ function renderExampleCard(msg) {
       type: 'button', className: 'copilot-card-toggle copilot-card-video-btn', 'data-action': 'video-link', text: 'Vidéo',
       'aria-pressed': String(replayIsLinked(id)),
       'aria-label': 'Lier la vidéo au Copilote',
-      title: reason || 'Lier la vidéo au Copilote : lancer l\'un lance l\'autre, la vidéo suit le rejeu (on entend le Copilote).',
+      title: reason || (example.tutorialTranspose
+        ? 'L’image originale suit le rejeu transposé. Le clavier et le son du Copilote suivent la tonalité d’arrivée.'
+        : 'Lier la vidéo au Copilote : lancer l\'un lance l\'autre, la vidéo suit le rejeu (on entend le Copilote).'),
       onClick: () => {
         if (reason) return;
         document.dispatchEvent(new CustomEvent('pedagogie-replay-link', {
@@ -1619,10 +1639,7 @@ function renderOneMessage(msg, { last = false } = {}) {
   content.appendChild(author);
   if (!isUser && msg.toolResult?.coverAnalysis) {
     row.classList.add('has-cover-analysis');
-    content.appendChild(renderCoverAnalysis(content.ownerDocument, msg.toolResult.coverAnalysis, (detail) => {
-      const type = detail.end > detail.start ? 'pedagogie-play-extract' : 'pedagogie-open-part';
-      document.dispatchEvent(new CustomEvent(type, { detail }));
-    }));
+    content.appendChild(coverCard(msg.toolResult.coverAnalysis));
     row.appendChild(content);
     els.messages.appendChild(row);
     return;
@@ -2424,6 +2441,7 @@ export async function conversationTurnContext(entry) {
  */
 async function runCopilotTurn(text, { review = false, take = null, revisedEntry = null, attachmentOnly = false } = {}) {
   if (turnBusy) return;
+  const coverReplay = readCopilotContext('cover-replay');
   // [Claude] — 2026-09-26 — Narcisse : « on ne peut plus converser avec l'IA, la case
   // ne réagit plus, même en rechargeant ». La case était désactivée pendant chaque
   // tour et ne se réactivait qu'à la fin d'un tour réussi : une réponse qui
@@ -2477,6 +2495,7 @@ async function runCopilotTurn(text, { review = false, take = null, revisedEntry 
       const tutorial = readCopilotContext('tutorial');
       if (tutorial?.path) context = { ...context, ...tutorial };
     }
+    if (coverReplay) context = { ...context, coverReplay };
     if (!revisedEntry && !userMessage.take) {
       const source = conversationSourceForTurn(context, turnMessages);
       if (source) {
@@ -2770,6 +2789,16 @@ export async function initCopilotTab() {
     const sessionContext = e.detail;
     if (!sessionContext?.sessionId) return;
     switchToSessionMode(sessionContext);
+  });
+
+  document.addEventListener('cover-replay-transposition', () => {
+    const replay = readCopilotContext('cover-replay');
+    for (const panel of els.messages?.querySelectorAll('.cover-analysis') || []) {
+      const current = coverCards.get(panel);
+      if (current && current.shift !== (replay?.path && replay.path === current.analysis.path ? replay.shift : 0)) {
+        panel.replaceWith(coverCard(current.analysis));
+      }
+    }
   });
 
   // Lecture d'un exemple commencée / finie (main.js).

@@ -15,6 +15,7 @@ import { clock } from './tutorial-moment.js';
 
 /** « ⟲ 5 s » : de combien on revient en arrière. */
 export const BACK_SECONDS = 5;
+const validatedMaps = new WeakMap();
 
 /** Secondes par temps de l'exemple (tempo 60 : un temps = une seconde). */
 export function secondsPerBeat(example) {
@@ -39,13 +40,27 @@ export function exampleSeconds(example) {
  */
 export function videoTimeAt(example, t) {
   const time = Math.max(0, Number(t) || 0);
-  const map = Array.isArray(example?.timeMap) ? example.timeMap.filter((p) => Array.isArray(p) && p.length === 2) : [];
+  const raw = example?.timeMap;
+  let map = [];
+  if (Array.isArray(raw)) {
+    map = validatedMaps.get(raw);
+    if (!map) {
+      map = raw.filter((p) => Array.isArray(p) && p.length === 2);
+      validatedMaps.set(raw, map);
+    }
+  }
   if (!map.length) return Number.isFinite(example?.tutorialStart) ? example.tutorialStart + time : null;
   if (time <= map[0][0]) return map[0][1];
-  for (let k = 1; k < map.length; k += 1) {
-    const [e0, v0] = map[k - 1];
-    const [e1, v1] = map[k];
-    if (time <= e1) return e1 > e0 ? v0 + ((time - e0) * (v1 - v0)) / (e1 - e0) : v1;
+  if (time <= map.at(-1)[0]) {
+    let low = 1, high = map.length - 1;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (map[middle][0] < time) low = middle + 1;
+      else high = middle;
+    }
+    const [e0, v0] = map[low - 1];
+    const [e1, v1] = map[low];
+    return e1 > e0 ? v0 + ((time - e0) * (v1 - v0)) / (e1 - e0) : v1;
   }
   // Après le dernier point : le temps file comme dans la vidéo.
   const [eLast, vLast] = map[map.length - 1];

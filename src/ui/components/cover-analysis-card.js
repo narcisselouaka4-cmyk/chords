@@ -28,14 +28,19 @@ export function renderCoverAnalysis(doc, analysis, navigate) {
     return values;
   };
   const keys = row('Tonalité');
-  keys.append(make('strong', '', analysis.key?.name || 'Indéterminée'));
+  const mainKey = make('strong', '', analysis.key?.name || 'Indéterminée');
+  if (analysis.key?.originalName) mainKey.title = `Original : ${analysis.key.originalName}`;
+  keys.append(mainKey);
   for (const part of analysis.keys || analysis.parts) {
     if (!part.key || part.key.name === analysis.key?.name) continue;
-    keys.append(make('span', 'cover-other-key', `${part.key.name} de ${clock(part.start)} à ${clock(part.end)}`));
+    const otherKey = make('span', 'cover-other-key', `${part.key.name} de ${clock(part.start)} à ${clock(part.end)}`);
+    if (part.key.originalName) otherKey.title = `Original : ${part.key.originalName}`;
+    keys.append(otherKey);
   }
   const base = row('Accords de base');
-  for (const { chord, degree } of orderedBase(analysis)) {
+  for (const { chord, degree, originalChord } of orderedBase(analysis)) {
     const chip = make('span', 'cover-chord', chord);
+    if (originalChord) chip.title = `Original : ${originalChord}`;
     chip.append(make('small', '', degree));
     base.append(chip);
   }
@@ -56,7 +61,7 @@ export function renderCoverAnalysis(doc, analysis, navigate) {
       button.dataset.key = String(Math.max(0, analysis.bases.findIndex(({ key }) => key.name === part.key?.name)) % 4);
       const other = part.key?.name !== analysis.key?.name && analysis.bases.find(({ key }) => key.name === part.key?.name);
       const chords = other && orderedBase(other).map(({ chord, degree }) => `${chord} (${degree})`).join(' · ');
-      button.title = [`${part.name} · ${part.key?.name || 'Tonalité indéterminée'} · ${clock(part.start)}–${clock(part.end)}`, chords].filter(Boolean).join('\n');
+      button.title = [`${part.name} · ${part.key?.name || 'Tonalité indéterminée'} · ${clock(part.start)}–${clock(part.end)}`, part.reason, chords].filter(Boolean).join('\n');
       button.setAttribute('aria-label', button.title);
       button.disabled = !analysis.path;
       button.addEventListener('click', () => navigate({ path: analysis.path, start: part.start }));

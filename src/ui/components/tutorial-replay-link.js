@@ -5,11 +5,9 @@ let linkedReplayId = null;
 export const replayIsLinked = (id) => linkedReplayId === id;
 const MAX_DRIFT = 0.35;
 const DRIFT_DEADBAND = 0.045;
+const RATE_STEP_MS = 220;
 
 export function replayLinkReason(example, path) {
-  if (example?.tutorialTranspose || /transpos/i.test(example?.subtitle || '')) {
-    return 'Rejeu transposé : il ne correspond plus à la vidéo';
-  }
   if (example?.tutorialPath && example.tutorialPath !== path) return 'Rejeu d’une autre vidéo';
   return videoTimeAt(example, 0) === null ? 'Ce rejeu ne correspond pas à cette vidéo' : '';
 }
@@ -39,7 +37,7 @@ export function heardPosition(position, latencySec) {
 
 export function bindTutorialReplayLink({ video, getPath, getLatency = () => 0 }) {
   let replay = null, linked = false, active = false, paused = true, position = 0, rate = 1;
-  let saved = null, lastSeek = -Infinity, internalSeek = false, appliedRate = null, videoOrigin = false, reported = false;
+  let saved = null, lastSeek = -Infinity, lastRate = -Infinity, internalSeek = false, appliedRate = null, videoOrigin = false, reported = false;
   const emit = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
   const control = (action, extra = {}) => emit('copilot-example-control', { id: replay?.id, action, ...extra });
   const valid = () => linked && replay?.path === getPath();
@@ -47,6 +45,7 @@ export function bindTutorialReplayLink({ video, getPath, getLatency = () => 0 })
     const wasLinked = linked;
     linked = false; linkedReplayId = null;
     appliedRate = null;
+    lastRate = -Infinity;
     // Un rejeu peut encore sonner : couper son image avant de rendre le son de la vidéo.
     if (wasLinked) video.pause();
     for (const button of document.querySelectorAll?.('[data-action="video-link"]') || []) button.setAttribute('aria-pressed', 'false');
@@ -76,8 +75,9 @@ export function bindTutorialReplayLink({ video, getPath, getLatency = () => 0 })
     const correction = jump || Math.abs(drift) < DRIFT_DEADBAND ? 0
       : Math.round(Math.max(-0.06, Math.min(0.06, drift * 0.35)) * 100) / 100;
     const nextRate = Math.max(.0625, Math.min(16, rate * Math.max(.0625, slope) * (1 + correction)));
-    if (Math.abs(video.playbackRate - nextRate) > .001) {
+    if ((force || now - lastRate >= RATE_STEP_MS) && Math.abs(video.playbackRate - nextRate) > .001) {
       appliedRate = nextRate;
+      lastRate = now;
       video.playbackRate = nextRate;
     }
     if (active && !paused) {

@@ -86,6 +86,7 @@ import { sourceTransferRequest, transferFollowup, insertionFollowup } from './so
 import { tutorialEvidence, evidenceLines, tutorialMeaningAnswer, tutorialPlayback, tutorialConversation } from './tutorial-evidence.js';
 import { asksAboutTutorialMelody, asksForCoverAnalysis, COVER_ANALYSIS_GUIDANCE, PLAYED_SCALE_GUIDANCE, tutorialPromptEvidence, tutorialSpeech, TUTORIAL_EVIDENCE_GUIDANCE, TUTORIAL_REFERENCE } from './tutorial-prompt-evidence.js';
 import { analyzeTutorialCover, coverAnalysisLines, coverBassLines, coverGestureLines, coverScaleLines } from './cover-analysis.js';
+import { transposeCoverAnalysis } from './cover-transposition.js';
 import { isLongTutorialContext, longTutorialPromptEvidence, requestedTutorialWindow, tutorialCoverageGap } from './tutorial-prompt-evidence.js';
 import { NARRATION_REASON } from './glossary.js';
 import { personalPlayingAnswer } from './playing-advice.js';
@@ -1489,22 +1490,35 @@ function isVirtualKeyboardCollapsed() {
   }
 }
 
-function playedTechniqueEvidence(context, question = '') {
+function coverReplayView(analysis, replay) {
+  return replay?.path && replay.path === analysis.path ? transposeCoverAnalysis(analysis, replay.shift) : analysis;
+}
+
+function replayCoverLines(analysis) {
+  if (!analysis.shift) return [];
+  const amount = `${analysis.shift > 0 ? '+' : ''}${analysis.shift}`;
+  return [`Rejeu actif transposé de ${amount} demi-tons. Tonalité du rejeu : ${analysis.key?.name || 'indéterminée'} (original : ${analysis.key?.originalName || 'indéterminée'}). L’image, la parole et le relevé brut ci-dessous restent dans la tonalité d’origine.`,
+    ...(analysis.base?.length ? [`Accords de base du rejeu : ${analysis.base.map((t) => `${t.degree} ${t.chord}`).join(' · ')}.`] : [])];
+}
+
+function playedTechniqueEvidence(context, question = '', replay) {
   if (!context.noteEvents?.length) return [];
   const window = requestedTutorialWindow(question, context);
   const techniqueQuestion = /\b(?:gammes?|scales?|modes?|ce passage|ce moment|ici|this passage|main gauche|left hand|stride|octaves?|basse|bass|ostinato|shell|arp[eè]ge|arpeggio|grace notes|notes? r[ée]p[ée]t[ée]es?)\b/i.test(question);
-  if (!window && !techniqueQuestion && (isLongTutorialContext(context) || !question)) return [];
-  const analysis = analyzeTutorialCover(context);
-  const lines = coverScaleLines(analysis, window);
-  if (!lines.length) lines.push('Gammes jouées : aucune gamme suffisamment étayée par les notes relevées dans ce passage.');
+  const shifted = replay?.path && replay.path === context.path;
+  if (!shifted && !window && !techniqueQuestion && (isLongTutorialContext(context) || !question)) return [];
+  const analysis = coverReplayView(analyzeTutorialCover(context), replay);
+  const scales = coverScaleLines(analysis, window);
+  const lines = [...replayCoverLines(analysis), ...scales];
+  if (!scales.length) lines.push('Gammes jouées : aucune gamme suffisamment étayée par les notes relevées dans ce passage.');
   lines.push(...coverBassLines(analysis, window), ...coverGestureLines(analysis, window));
   return lines;
 }
 
 function formatContext(context, options = {}) {
   if (context?.type === 'tutorial' && asksForCoverAnalysis(options.question)) {
-    const analysis = analyzeTutorialCover(context);
-    return [`Vidéo : ${context.name || 'inconnu'}`, COVER_ANALYSIS_GUIDANCE, ...coverAnalysisLines(analysis)].join('\n');
+    const analysis = coverReplayView(analyzeTutorialCover(context), options.coverReplay);
+    return [`Vidéo : ${context.name || 'inconnu'}`, COVER_ANALYSIS_GUIDANCE, ...replayCoverLines(analysis), ...coverAnalysisLines(analysis)].join('\n');
   }
   const lines = [];
   const type = context?.type;
@@ -1559,7 +1573,7 @@ function formatContext(context, options = {}) {
     lines.push('## Vidéo en cours', `Fichier : ${context.name || 'inconnu'}`);
     if (context.sourceLabel) lines.push(`Relevé : ${context.sourceLabel}`);
     lines.push(...longTutorialPromptEvidence(context, options.question));
-    lines.push(...playedTechniqueEvidence(context, options.question));
+    lines.push(...playedTechniqueEvidence(context, options.question, options.coverReplay));
     if (context.noteEvents?.length && !options.attachment) {
       lines.push('Pour rejouer les notes du relevé : play_tutorial_passage (start et end en secondes dans une plage analysée).');
     }
@@ -1568,7 +1582,7 @@ function formatContext(context, options = {}) {
     lines.push('## Vidéo en cours');
     lines.push(`Fichier : ${context?.name || 'inconnu'}`);
     lines.push(...tutorialPromptEvidence(context, options.question));
-    lines.push(...playedTechniqueEvidence(context, options.question));
+    lines.push(...playedTechniqueEvidence(context, options.question, options.coverReplay));
     const sourceEvidence = tutorialEvidence(context);
     if (sourceEvidence) lines.push(`Tonalité corroborée pour le mouvement ${sourceEvidence.degrees} : ${sourceEvidence.key} (${sourceEvidence.announced ? "annoncée puis retrouvée dans la grille ; prioritaire sur l'estimation globale" : 'cohérente avec les fondamentales de cette progression'}).`);
     else if (context?.key) lines.push(`Tonalité détectée : ${context.key}`);
@@ -2438,7 +2452,8 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   }
   if (asksCover) {
     const { techniques, ...coverAnalysis } = analyzeTutorialCover(cover);
-    return { ok: true, content: coverAnalysisLines(coverAnalysis).join('\n'),
+    const presented = coverReplayView(coverAnalysis, context?.coverReplay);
+    return { ok: true, content: [...replayCoverLines(presented), ...coverAnalysisLines(presented)].join('\n'),
       toolResult: { coverAnalysis }, suggestedActions: [], autoplay: false };
   }
   const addressedTutorial = context?.type === 'tutorial' ? context
@@ -2665,7 +2680,7 @@ async function sendCopilotMessageRaw({ message, messages = [], context, conversa
   const contextText = [
     tutorials.length || tutorialLineQuestion ? TUTORIAL_EVIDENCE_GUIDANCE : '',
     tutorials.length ? PLAYED_SCALE_GUIDANCE : '',
-    formatContext(context || {}, { copilotStyleId, question: message, focusedTutorial }),
+    formatContext(context || {}, { copilotStyleId, question: message, focusedTutorial, coverReplay: context?.coverReplay }),
     profileForPrompt(profile), focusedTutorial ? '' : conversationMemoryContext(memory),
     recall.context, rememberTool ? REMEMBER_GUIDANCE : '',
   ].filter(Boolean).join('\n\n');

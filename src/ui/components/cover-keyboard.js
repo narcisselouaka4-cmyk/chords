@@ -4,6 +4,7 @@ import { readCopilotContext, resolveAttachmentContext } from '../../pedagogie/co
 import { mergeTutorialNotes } from '../../pedagogie/tutorial-note-events.js';
 import { guessHands } from '../../pedagogie/teacher-notes.js';
 import { coverTechniqueTime, coverTechniqueTooltip } from '../../pedagogie/cover-technique-explanations.js';
+import { transposeCoverAnalysis } from '../../pedagogie/cover-transposition.js';
 
 const LABEL_GAP = 6;
 const coverHand = (hand) => hand?.startsWith('l') ? 'lh' : hand?.startsWith('r') ? 'rh' : null;
@@ -53,14 +54,14 @@ export function placeTechniqueLabels(labels, width) {
 }
 
 function prepareReading(context) {
-  const { techniques } = analyzeTutorialCover(context);
-  const timelines = Map.groupBy(techniques, (item) => item.scope);
+  const analysis = analyzeTutorialCover(context);
+  const timelines = new Map([[0, Map.groupBy(analysis.techniques, (item) => item.scope)]]);
   let lastRelease = 0;
   const notes = guessHands(mergeTutorialNotes(context.noteEvents || [])).map((note) => {
     lastRelease = Math.max(lastRelease, note.end);
     return { ...note, lastRelease };
   });
-  return { timelines, notes };
+  return { analysis, timelines, notes };
 }
 
 export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
@@ -147,15 +148,19 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
       void load(source).catch((error) => console.warn('[Pédagogie] Techniques du clavier indisponibles :', error));
     }
     if (!source.data) return;
-    const { timelines, notes } = source.data;
+    const { analysis, timelines, notes } = source.data;
     schedule();
     const { seconds, shift = 0 } = playing;
     const hand = coverHand(playing.hand);
     if (!Number.isFinite(seconds)) { hide(); return; }
+    if (!timelines.has(shift)) {
+      const named = transposeCoverAnalysis(analysis, shift).techniques;
+      timelines.set(shift, Map.groupBy(named.map((item, i) => ({ ...item, keys: analysis.techniques[i].keys })), (item) => item.scope));
+    }
     const active = [];
     let visibilityChanged = false;
     for (const [scope, label] of labels) {
-      const items = timelines.get(scope) || [];
+      const items = timelines.get(shift).get(scope) || [];
       const item = items[lastStarted(items, seconds)];
       const visible = Boolean(item && item.end > seconds && (!hand || scope === 'both' || scope === hand));
       if (visible) active.push({ item, label });
