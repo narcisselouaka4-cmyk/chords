@@ -1,5 +1,5 @@
 import { createTutorialMemory, READING_REVISION } from './tutorial-memory.js';
-import { isMp4Name, libraryFolder, listTutorialFiles, tutorialDisplayName } from './tutorial-library.js';
+import { isMp4Name, libraryFolder, listTutorialFiles, mergeTutorialGallery, tutorialDisplayName } from './tutorial-library.js';
 import { keyboardReading, readTutorial } from './tutorial-reading.js';
 import { youtubeVideoId } from './youtube-url.js';
 import { LONG_TUTORIAL_SECONDS, MAX_TUTORIAL_SECONDS, TUTORIAL_CHUNK_SECONDS, TUTORIAL_LIMIT_MESSAGE, tutorialEstimateText } from './tutorial-duration.js';
@@ -124,8 +124,8 @@ export function createTutorialJobs({
   }
 
   function useMedia(entry, media) {
-    const { path, key, title, youtubeId, duration, chapters } = media;
-    update(entry, { path, key, title, youtubeId, duration, chapters });
+    const { path, key, fingerprint, title, youtubeId, duration, chapters } = media;
+    update(entry, { path, key, fingerprint, title, youtubeId, duration, chapters });
   }
 
   async function prepare(entry) {
@@ -415,11 +415,65 @@ export function createTutorialJobs({
   return {
     enqueueTutorial, confirmTutorial, resumePendingTutorials, jobOf: (id) => jobs.get(id)?.job, subscribe, cancel,
     activeJob: () => active?.job,
+    pendingTutorials: () => [...jobs.values()].map(({ job }) => job).filter((job) => job.path && !terminal(job)),
     pendingJobForPath: (path) => [...jobs.values()].find(({ job }) => job.path === path && !terminal(job))?.job,
   };
 }
 
-export const { enqueueTutorial, confirmTutorial, resumePendingTutorials, jobOf, subscribe, cancel, activeJob, pendingJobForPath } = createTutorialJobs();
+export const { enqueueTutorial, confirmTutorial, resumePendingTutorials, jobOf, subscribe, cancel, activeJob, pendingJobForPath, pendingTutorials } = createTutorialJobs();
+
+const cardFingerprint = (card) => card.fingerprint || (card.mediaKey?.startsWith('media:') ? card.mediaKey : null);
+
+function matchesGalleryCard(card, media) {
+  const fingerprint = cardFingerprint(card);
+  if (fingerprint) return fingerprint === media.fingerprint;
+  return card.analyzedSize == null || (card.analyzedSize === media.stat.size
+    && Math.round(card.analyzedMtimeMs) === Math.round(media.stat.mtimeMs));
+}
+
+/** Catalogue de l'accueil : bibliothèque, pièces jointes lues et relevés en cours. */
+export async function listGalleryTutorials(library, api = globalThis.window?.electronAPI) {
+  const memory = await getTutorialMemory(api);
+  const cards = await memory?.readGalleryIndex() || {};
+  const libraryPaths = new Set(library.map(({ path }) => path));
+  const paths = new Set([...libraryPaths, ...Object.keys(cards).filter((path) => cards[path]?.analyzedAt && isMp4Name(path))]);
+  const candidates = [];
+  for (const path of paths) {
+    const card = cards[path] || {};
+    const job = pendingJobForPath(path);
+    const library = libraryPaths.has(path);
+    const accessible = library || !api?.files?.exists || await api.files.exists(path).catch(() => false);
+    const media = accessible ? await identifyPath(api, memory, path).catch(() => null) : null;
+    const matches = media && matchesGalleryCard(card, media);
+    if (card.analyzedAt && !matches && api?.media?.fingerprint) {
+      candidates.push({ path, card, fingerprint: cardFingerprint(card), missing: true });
+    }
+    if (library || matches || job) {
+      if (!media && card.analyzedAt && api?.media?.fingerprint) continue;
+      candidates.push({ path, card: matches || !api?.media?.fingerprint || !card.analyzedAt ? card : {},
+        fingerprint: media?.fingerprint, library });
+    }
+  }
+  return mergeTutorialGallery(candidates);
+}
+
+/** Le sélecteur natif approuve le nouveau chemin, l’empreinte confirme le relevé. */
+export async function locateGalleryTutorial(tutorial, api = globalThis.window?.electronAPI) {
+  const selected = await api?.studio?.selectVideoFile?.();
+  if (!selected) return null;
+  const path = typeof selected === 'string' ? selected : selected.path || selected.filePath;
+  if (!isMp4Name(path)) throw new Error('Choisis la vidéo au format MP4.');
+  const memory = await getTutorialMemory(api);
+  const media = await identifyPath(api, memory, path);
+  const card = tutorial.card;
+  if (!matchesGalleryCard(card, media) || (!cardFingerprint(card) && card.analyzedSize == null && path !== tutorial.path)) {
+    throw new Error('Cette vidéo ne correspond pas au tuto analysé. Choisis le fichier d’origine.');
+  }
+  if (path === tutorial.path) return path;
+  const target = await memory?.restoreGalleryPath(tutorial.path, path, card, media);
+  if (!target) throw new Error('Impossible de rattacher le relevé à cette vidéo.');
+  return path;
+}
 
 /** Recherche locale seule, y compris la migration, pour rattacher une vidéo déjà lue. */
 export async function findAnalyzedTutorial(path) {

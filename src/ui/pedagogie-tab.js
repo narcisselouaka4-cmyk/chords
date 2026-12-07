@@ -58,7 +58,7 @@ import { soundCheckSentence } from '../pedagogie/sound-reconcile.js';
 import { busiestWindow } from '../pedagogie/sound-sampling.js';
 import { appConfirm } from './components/app-dialog.js';
 import { listTutorialFiles, copyTutorialIntoFolder, tutorialDisplayName, isMp4Name, libraryFolder, deleteTutorialFile } from '../pedagogie/tutorial-library.js';
-import { getTutorialFolder, saveTutorialFolder } from '../pedagogie/tutorial-folder-pref.js';
+import { getTutorialFolder, saveTutorialFolder, legacyBannerDismissed, dismissLegacyBanner } from '../pedagogie/tutorial-folder-pref.js';
 import { compactTimeline, passageExample } from '../pedagogie/teacher-notes.js';
 import { getAIConfig, callChatCompletions } from '../ai/openai-config.js';
 import { registerCopilotContext } from '../pedagogie/copilot-context.js';
@@ -68,7 +68,8 @@ import { FOLLOW_SECONDS, MAX_PASSAGE_SECONDS, setRangeBound } from '../pedagogie
 import { createPassageTimeline } from './components/passage-timeline.js';
 import { DEFAULT_SHARE, shareAt, isWide, toggledShare, shareForKey, storedShare, clampShare } from '../pedagogie/copilot-width.js';
 import { cardDuration } from '../pedagogie/tutorial-memory.js';
-import { activeJob, cancel, confirmTutorial, enqueueTutorial, getTutorialMemory, pendingJobForPath, resumePendingTutorials, subscribe } from '../pedagogie/tutorial-jobs.js';
+import { activeJob, cancel, confirmTutorial, enqueueTutorial, getTutorialMemory, jobOf, listGalleryTutorials,
+  locateGalleryTutorial, pendingJobForPath, pendingTutorials, resumePendingTutorials, subscribe } from '../pedagogie/tutorial-jobs.js';
 import { MAX_TUTORIAL_SECONDS, TUTORIAL_LIMIT_MESSAGE, tutorialEstimate } from '../pedagogie/tutorial-duration.js';
 import { coverageText, remainingRanges, selectedTutorialSeconds } from '../pedagogie/tutorial-chunks.js';
 import { formatTutorialRangeTime, parseTutorialRange } from '../pedagogie/tutorial-clock.js';
@@ -87,6 +88,10 @@ import { bindTutorialVideoZoom } from './components/tutorial-video-zoom.js';
 const els = {};
 // La vue sélectionne un chemin. La file reconnaît le contenu et retrouve son relevé.
 let tutorials = [];
+let gallery = [];
+let galleryRefresh = 0;
+const galleryAdds = new Set();
+const locatingTutorials = new Set();
 let selectedPath = null;
 // La vidéo est prête à lire (contrôles du lecteur) : une fois le tuto analysé.
 // [Claude] — 2026-10-03 — Avant, elle démarrait avec « Lire ce tutoriel », pendant le relevé.
@@ -240,7 +245,8 @@ function legacyFolder() {
 
 /** Le titre d'un tuto : le nom que Narcisse lui a donné, sinon son nom de fichier. */
 function tutorialTitle(path) {
-  const given = cards[path]?.name || cards[path]?.title;
+  const listed = gallery.find((item) => item.path === path && !item.missing)?.card;
+  const given = cards[path]?.name || listed?.name || listed?.title || cards[path]?.title;
   if (typeof given === 'string' && given.trim()) return given.trim();
   return tutorialDisplayName(String(path || '').split('/').pop() || String(path || ''));
 }
@@ -249,6 +255,7 @@ function tutorialTitle(path) {
 let legacy = null;
 let legacyProblem = null;
 let locatingLegacy = false;
+let legacyDismissed = false;
 
 /**
  * Les tutos de la bibliothèque, en cartes sur l'accueil et dans le tiroir « Bibliothèque ».
@@ -257,18 +264,24 @@ let locatingLegacy = false;
  * « Bibliothèque », comme dans Sessions MIDI : recherche, renommer, supprimer.
  */
 async function refreshTutorials() {
+  const refresh = ++galleryRefresh;
   // Les fiches (« Déjà lu », vignettes, noms) avant les cartes.
   await getMemory();
   const dir = await getLibraryDir();
+  const result = dir && await listTutorialFiles(dir);
+  if (refresh !== galleryRefresh) return;
   if (!dir) {
     tutorials = [];
     libraryProblem = 'La bibliothèque n\'est pas disponible dans cet environnement.';
   } else {
-    const result = await listTutorialFiles(dir);
     tutorials = result.files;
     libraryProblem = result.ok ? null : 'La bibliothèque n\'a pas pu être lue (accès refusé ou système de fichiers indisponible).';
   }
   await detectLegacy(dir);
+  if (refresh !== galleryRefresh) return;
+  const listed = await listGalleryTutorials(tutorials);
+  if (refresh !== galleryRefresh) return;
+  gallery = listed;
   renderHomeGrid();
 }
 // La bibliothèque n'a pas pu être lue : l'accueil le dit.
@@ -294,17 +307,38 @@ async function detectLegacy(dir) {
 function renderLegacyHint() {
   if (!els.legacyHint) return;
   els.legacyHint.innerHTML = '';
+  if (els.galleryOptions) {
+    els.galleryOptions.hidden = true;
+    if (!legacyProblem) els.galleryOptions.open = false;
+  }
   if (legacyProblem) {
-    els.legacyHint.appendChild(el('p', {
-      text: 'Ton ancien dossier de tutoriels n’est plus accessible. Tu peux le retrouver pour récupérer tes vidéos.',
-    }));
-    els.legacyHint.appendChild(el('button', {
+    const recover = el('button', {
       className: 'pedagogie-folder-btn',
       type: 'button',
       text: locatingLegacy ? 'Sélection en cours…' : 'Retrouver le dossier',
       disabled: locatingLegacy ? '' : null,
       title: legacyProblem.folder,
       onClick: locateLegacyFolder,
+    });
+    if (legacyDismissed || legacyBannerDismissed(globalThis.localStorage)) {
+      if (els.galleryOptions) {
+        els.galleryOptions.hidden = false;
+        els.galleryOptionsMenu.replaceChildren(recover);
+      }
+      return;
+    }
+    els.legacyHint.appendChild(el('p', {
+      text: 'Ton ancien dossier de tutoriels n’est plus accessible. Tu peux le retrouver pour récupérer tes vidéos.',
+    }));
+    els.legacyHint.appendChild(recover);
+    els.legacyHint.appendChild(el('button', {
+      type: 'button', className: 'tr-icon-button pedago-legacy-dismiss', text: '×', 'aria-label': 'Fermer le bandeau',
+      onClick: () => {
+        legacyDismissed = true;
+        dismissLegacyBanner(globalThis.localStorage);
+        renderLegacyHint();
+        els.galleryOptions?.querySelector('summary')?.focus();
+      },
     }));
     return;
   }
@@ -473,15 +507,26 @@ async function updateCard(path, patch) {
   if (!mem || !Object.keys(patch).length) return;
   await mem.updateCard(path, patch);
   cards = await mem.readIndex();
+  for (const tut of gallery) if (tut.path === path && !tut.missing) Object.assign(tut.card, patch);
   refreshCard(path);
   renderLibraryDrawer();
 }
 
 const CARD_PLACEHOLDER = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>';
 
-/** La carte d'un tuto : sa vignette, sa durée, son nom, « Déjà lu ». */
+const galleryTitle = (tut) => tut.card.name || tut.card.title || tutorialDisplayName(tut.path.split(/[/\\]/).pop());
+
+function galleryStatus(tut) {
+  if (tut.missing) return 'missing';
+  const job = pendingJobForPath(tut.path) || (tut.fingerprint && pendingTutorials().find((item) => item.fingerprint === tut.fingerprint));
+  if (job) return job.state === 'queued' ? 'waiting' : job.state === 'choice' ? 'choice' : 'reading';
+  if (tut.card.analyzedAt) return 'ready';
+  return tut.card.duration > MAX_TUTORIAL_SECONDS ? 'tooLong' : 'todo';
+}
+
+/** La carte d'un tuto : vignette, durée, tonalité et état de l'analyse. */
 function buildCard(tut) {
-  const card = cards[tut.path] || {};
+  const { card } = tut;
   const thumb = el('span', { className: 'pedago-card-thumb' });
   if (card.thumb) thumb.appendChild(el('img', { src: card.thumb, alt: '' }));
   else {
@@ -492,47 +537,99 @@ function buildCard(tut) {
   const duration = cardDuration(card.duration);
   if (duration) thumb.appendChild(el('span', { className: 'pedago-card-duration', text: duration }));
   // [Claude] — 2026-10-03 — Où en est son analyse : elle continue si l'on revient aux cartes.
-  const status = tutorialStatus(tut.path);
+  const status = galleryStatus(tut);
   const day = card.analyzedAt ? new Date(card.analyzedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : '';
   const meta = {
     reading: 'Analyse en cours…',
     waiting: 'Analyse en attente…',
-    ready: day ? `Prêt · analysé le ${day}` : 'Prêt',
+    ready: card.gallery?.partial || (day ? `Prêt · analysé le ${day}` : 'Prêt'),
     tooLong: 'Trop long · 2 h au plus',
     choice: 'Périmètre à choisir',
     todo: 'Pas encore analysé',
+    missing: 'Vidéo introuvable',
   }[status] || '';
-  return el('button', {
-    className: `pedago-card${status === 'ready' ? ' is-read' : ''}${status === 'reading' || status === 'waiting' ? ' is-reading' : ''}${status === 'tooLong' ? ' is-too-long' : ''}`,
-    type: 'button',
+  const title = galleryTitle(tut);
+  const harmony = card.gallery?.harmony;
+  const className = `pedago-card${status === 'ready' ? ' is-read' : ''}${status === 'reading' || status === 'waiting' ? ' is-reading' : ''}${status === 'tooLong' ? ' is-too-long' : ''}`;
+  return el(tut.missing ? 'div' : 'button', {
+    className: className + (tut.missing ? ' is-missing' : ''),
+    type: tut.missing ? null : 'button',
     title: tut.path,
     'data-path': tut.path,
-    onClick: () => selectTrack(tut.path),
+    ...(tut.missing ? {} : { onClick: () => selectTrack(tut.path) }),
   }, [
     thumb,
     el('span', { className: 'pedago-card-body' }, [
-      el('strong', { className: 'pedago-card-title', text: tutorialTitle(tut.path) }),
+      el('strong', { className: 'pedago-card-title', text: title }),
+      harmony && el('span', { className: 'pedago-card-harmony', text: harmony, title: harmony }),
       el('span', { className: 'pedago-card-meta', text: meta }),
+      tut.missing && el('button', {
+        className: 'pedagogie-folder-btn pedago-card-locate', type: 'button', text: 'Retrouver',
+        'aria-label': `Retrouver ${title}`, disabled: locatingTutorials.has(tut.path) ? '' : null,
+        onClick: () => locateVideo(tut),
+      }),
     ]),
   ]);
 }
 
+async function locateVideo(tut) {
+  if (locatingTutorials.has(tut.path)) return;
+  locatingTutorials.add(tut.path);
+  try {
+    const found = await locateGalleryTutorial(tut);
+    if (found) {
+      homeNotice('');
+      await refreshTutorials();
+    }
+  } catch (err) {
+    homeNotice(err.message, 'error');
+  } finally {
+    locatingTutorials.delete(tut.path);
+    refreshCard(tut.path);
+  }
+}
+
+function galleryRows() {
+  const paths = new Set(gallery.filter(({ missing }) => !missing).map(({ path }) => path));
+  const fingerprints = new Set(gallery.filter(({ missing }) => !missing).map(({ fingerprint }) => fingerprint));
+  const pending = pendingTutorials().filter(({ path, fingerprint }) => {
+    if (paths.has(path) || (fingerprint && fingerprints.has(fingerprint))) return false;
+    if (fingerprint) fingerprints.add(fingerprint);
+    return true;
+  });
+  return [...gallery, ...pending.map(({ path, title, duration, fingerprint }) => ({
+    path, fingerprint, card: { title, duration, ...cards[path] },
+  }))];
+}
+
 /** Redessine la carte d'un tuto (relevé commencé, fini). */
 function refreshCard(path) {
-  const old = [...(els.homeGrid?.querySelectorAll('.pedago-card') || [])].find((b) => b.dataset.path === path);
-  const tut = tutorials.find((t) => t.path === path);
-  if (old && tut) old.replaceWith(buildCard(tut));
+  if (!els.homeGrid) return;
+  const rows = galleryRows();
+  const existing = [...els.homeGrid.querySelectorAll('.pedago-card[data-path]')];
+  if (existing.length !== rows.length || rows.some((tut, i) => tut.path !== existing[i].dataset.path)) {
+    renderHomeGrid();
+    return;
+  }
+  const fingerprint = pendingJobForPath(path)?.fingerprint;
+  rows.forEach((tut, i) => {
+    if (tut.path === path || (fingerprint && tut.fingerprint === fingerprint)) {
+      const focused = existing[i].contains(document.activeElement);
+      const replacement = buildCard(tut);
+      existing[i].replaceWith(replacement);
+      if (focused) (replacement.querySelector('button') || replacement).focus();
+    }
+  });
 }
 
 /** Accueil : les tutos du dossier en cartes. */
 function renderHomeGrid() {
   if (!els.homeGrid) return;
-  els.homeGrid.innerHTML = '';
-  const list = tutorials;
-  els.home?.classList.toggle('has-cards', list.length > 0);
+  const list = galleryRows();
+  for (const item of [...els.homeGrid.children]) if (item !== els.galleryAdd) item.remove();
   renderLibraryDrawer();
   renderHome();
-  for (const tut of list) els.homeGrid.appendChild(el('div', { role: 'listitem' }, [buildCard(tut)]));
+  for (const tut of list) els.homeGrid.insertBefore(el('div', { role: 'listitem' }, [buildCard(tut)]), els.galleryAdd);
   ensureThumbnails();
 }
 
@@ -547,8 +644,8 @@ async function ensureThumbnails() {
   if (thumbsRunning || !api?.thumbnail || !(await getMemory())) return;
   thumbsRunning = true;
   try {
-    for (const tut of [...tutorials]) {
-      if (cards[tut.path]?.thumb || thumbTried.has(tut.path)) continue;
+    for (const tut of galleryRows()) {
+      if (tut.missing || tut.card.thumb || thumbTried.has(tut.path)) continue;
       thumbTried.add(tut.path);
       const result = await api.thumbnail(tut.path, { width: 360 }).catch(() => null);
       const patch = {};
@@ -1460,6 +1557,7 @@ function incompleteReading() {
 
 function onTutorialJob(job) {
   const { path, state, status, result } = job;
+  if (galleryAdds.has(job.id)) renderGalleryAddJob(job);
   if (!path) return;
   const here = selectedPath === path;
   const finished = state === 'ready' || state === 'failed';
@@ -1483,9 +1581,30 @@ function onTutorialJob(job) {
   clearInterval(readingTicker);
   readingTicker = !finished && isReadingHere() ? setInterval(renderReading, 1000) : null;
   if (state === 'ready') {
-    // Une vidéo ajoutée depuis le Copilote peut arriver dans la bibliothèque pendant que la vue est ouverte.
-    void (job.youtubeId ? refreshTutorials() : getMemory().then(renderHomeGrid));
-    if (!job.cached && !(here && isViewVisible())) showReadyToast(path);
+    void refreshTutorials();
+    if (!job.cached && !(isViewVisible() && (here || !selectedPath))) showReadyToast(path);
+  }
+}
+
+function renderGalleryAddJob(job) {
+  if (job.state === 'failed' || job.state === 'ready') galleryAdds.delete(job.id);
+  if (job.state === 'failed') homeNotice(job.error || 'Cette vidéo n’a pas pu être analysée.', 'error');
+  else homeNotice(job.path ? '' : job.step, 'busy');
+}
+
+function onGalleryAddResult(result) {
+  if (!result) return;
+  if (result.status === 'failed') {
+    homeNotice(result.error, 'error');
+    return;
+  }
+  homeNotice('');
+  const job = result.jobId && jobOf(result.jobId);
+  if (job) {
+    galleryAdds.add(job.id);
+    renderGalleryAddJob(job);
+  } else {
+    void refreshTutorials();
   }
 }
 
@@ -1544,8 +1663,7 @@ function render() {
     els.redoBtn.textContent = partial ? 'Poursuivre l’analyse' : "Refaire l'analyse";
     els.redoBtn.title = partial ? 'Choisir les passages qui restent à analyser' : 'Relire toute la vidéo';
   }
-  // [Claude] — 2026-10-13 — « Importer une vidéo » est toujours là : la bibliothèque n'a pas à être choisie.
-  if (els.importBtn) els.importBtn.disabled = false;
+  if (els.importBtn) els.importBtn.hidden = !hasTutorial;
   if (els.videoActions) els.videoActions.style.display = ready ? '' : 'none';
   if (els.calibrateBtn) {
     const needsKeyboard = analysis && analysis.source !== 'video';
@@ -1563,19 +1681,15 @@ function render() {
 /** Accueil (aucun tutoriel ouvert) : choisir un tutoriel de la bibliothèque (en cartes). */
 function renderHome() {
   if (!els.homeTitle) return;
-  const withCards = tutorials.length > 0;
+  const withCards = gallery.length > 0 || pendingTutorials().length > 0;
+  els.homeTitle.textContent = 'Tes tutoriels';
   if (libraryProblem) {
-    els.homeTitle.textContent = 'La bibliothèque n\'a pas pu être lue';
     els.homeText.textContent = libraryProblem;
   } else if (withCards) {
-    els.homeTitle.textContent = 'Tes tutoriels';
-    els.homeText.textContent = 'Ouvre un tuto : la vidéo du pianiste s\'affiche à gauche, et le Copilote à droite répond à tes questions sur ce qu\'il vient de jouer. Un tuto déjà lu s\'ouvre tout de suite.';
+    els.homeText.textContent = 'Ouvre un tuto pour revoir la vidéo et poser tes questions au Copilote.';
   } else {
-    els.homeTitle.textContent = 'Ta bibliothèque de tutoriels est vide';
-    els.homeText.textContent = 'Importe une vidéo .mp4 : elle est gardée dans la bibliothèque de Pédagogie IA, avec son analyse. Ouvre ensuite un tuto : la vidéo du pianiste s\'affiche à gauche, et le Copilote à droite répond à tes questions sur ce qu\'il vient de jouer.';
+    els.homeText.textContent = 'Aucun tuto pour le moment.';
   }
-  // Le gros bouton d'import sert tant que la bibliothèque est vide ; « Importer une vidéo » est en haut sinon.
-  if (els.homeImportBtn) els.homeImportBtn.hidden = withCards;
   renderLegacyHint();
 }
 
@@ -1773,6 +1887,10 @@ export function openTutorialAnywhere(path, { chooseRegion = false } = {}) {
     document.dispatchEvent(new CustomEvent('app-switch-tab', { detail: { tab: 'copilot' } }));
   }
   if (!viewActive) document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'pedagogie' } }));
+  if (!path) {
+    if (selectedPath) closeTutorial();
+    return;
+  }
   if (selectedPath !== path) selectTrack(path);
   if (chooseRegion && !pendingJobForPath(path)?.chapters?.length) {
     choosingAnalysisRegion = true;
@@ -1989,8 +2107,16 @@ export function initPedagogieTab() {
   els.home = document.getElementById('pedagogie-home');
   els.homeTitle = document.getElementById('pedagogie-home-title');
   els.homeText = document.getElementById('pedagogie-home-text');
-  els.homeImportBtn = document.getElementById('pedagogie-home-import-btn');
   els.homeGrid = document.getElementById('pedagogie-home-grid');
+  els.galleryAdd = document.getElementById('pedagogie-gallery-add');
+  els.galleryOptions = document.getElementById('pedagogie-gallery-options');
+  els.galleryOptionsMenu = document.getElementById('pedagogie-gallery-options-menu');
+  const galleryAddBtn = document.getElementById('pedagogie-gallery-add-btn');
+  const galleryAddMenu = document.getElementById('pedagogie-gallery-add-menu');
+  if (galleryAddBtn && galleryAddMenu) {
+    void import('../pedagogie/copilot-attach-ui.js').then(({ bindGalleryAddMenu }) =>
+      bindGalleryAddMenu(galleryAddBtn, galleryAddMenu, onGalleryAddResult, (err) => homeNotice(err.message, 'error')));
+  }
   els.speed = document.getElementById('pedagogie-speed');
   els.metronome = document.getElementById('pedagogie-metronome');
   els.redoBtn = document.getElementById('pedagogie-redo-btn');
@@ -2041,7 +2167,6 @@ export function initPedagogieTab() {
   els.momentRange = document.getElementById('pedagogie-moment-range');
 
   els.importBtn?.addEventListener('click', () => { importVideo(); });
-  els.homeImportBtn?.addEventListener('click', () => { importVideo(); });
   els.librarySearch?.addEventListener('input', () => { libraryQuery = els.librarySearch.value; renderLibraryDrawer(); });
   els.libraryFilters?.addEventListener('click', (e) => {
     const button = e.target.closest('[data-library-filter]');

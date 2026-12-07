@@ -11,6 +11,15 @@
 
 const STORAGE_KEY = 'piano-jazz-tutorial-folder';
 const CATEGORY_KEY = 'piano-jazz-tutorial-category';
+const LEGACY_BANNER_KEY = 'pjc.pedagogie.legacy-banner-dismissed';
+
+export function legacyBannerDismissed(storage) {
+  try { return storage?.getItem(LEGACY_BANNER_KEY) === '1'; } catch { return false; }
+}
+
+export function dismissLegacyBanner(storage) {
+  try { storage?.setItem(LEGACY_BANNER_KEY, '1'); } catch { /* Le bandeau se ferme aussi sans stockage. */ }
+}
 
 /** Catégories de tutoriel connues. */
 export const TUTORIAL_CATEGORIES = {

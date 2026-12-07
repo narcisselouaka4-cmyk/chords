@@ -77,6 +77,29 @@ export function tutorialDisplayName(fileName) {
   return isMp4Name(fileName) ? fileName.slice(0, -MP4_EXTENSION.length) : fileName;
 }
 
+/** Une vidéo lisible en bibliothèque l'emporte sur ses copies et anciens chemins. */
+export function mergeTutorialGallery(candidates) {
+  const grouped = new Map();
+  const rank = ({ missing, library }) => missing ? 0 : library ? 2 : 1;
+  for (const candidate of candidates) {
+    const id = candidate.fingerprint || (candidate.missing ? `missing:${candidate.path}` : candidate.path);
+    const previous = grouped.get(id);
+    if (!previous) {
+      grouped.set(id, candidate);
+      continue;
+    }
+    const available = rank(candidate) > rank(previous) ? candidate : previous;
+    const freshest = (candidate.card.analyzedAt || '') > (previous.card.analyzedAt || '') ? candidate : previous;
+    grouped.set(id, {
+      ...available,
+      card: { ...available.card, ...freshest.card,
+        name: available.card.name || freshest.card.name,
+        thumb: available.card.thumb || freshest.card.thumb },
+    });
+  }
+  return [...grouped.values()];
+}
+
 /**
  * Liste les tutoriels .mp4 d'un dossier réel.
  *

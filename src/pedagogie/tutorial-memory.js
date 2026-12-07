@@ -19,6 +19,8 @@
 // module se teste sans Electron (test-tutorial-memory.js). Refaire le relevé d'un tuto
 // réécrit simplement son fichier.
 
+import { summarizeTutorial } from './tutorial-gallery-summary.js';
+
 export const MEMORY_VERSION = 1;
 
 // [Claude] — 2026-10-09 — Révision de la LECTURE du clavier dessiné. Narcisse a refait son test du
@@ -238,14 +240,24 @@ export function createTutorialMemory(files, home) {
   }
 
   function attachAnalysis(path, packed, media) {
-    return readIndex().then((cards) => writeCard(path, {
-      analyzedAt: packed.savedAt,
-      ...(media?.key ? { mediaKey: media.key, fingerprint: media.fingerprint, youtubeId: media.youtubeId } : {}),
-      ...(cards[path]?.fingerprint && cards[path].fingerprint !== media?.fingerprint ? { thumb: null } : {}),
-      ...(media?.title ? { title: media.title } : {}),
-      ...(media?.duration > 0 ? { duration: media.duration } : {}),
-      ...(media?.chapters?.length ? { chapters: media.chapters } : {}),
-    }));
+    return readIndex().then((cards) => {
+      const card = cards[path];
+      const duration = media?.duration || packed.duration || packed.analysis.stats?.duration || card?.duration;
+      const chapters = media?.chapters?.length ? media.chapters : packed.analysis.chapters || card?.chapters;
+      const shared = !packed.gallery && media?.key && Object.values(cards).find((candidate) =>
+        candidate?.mediaKey === media.key && candidate.analyzedAt === packed.savedAt && candidate.gallery);
+      return writeCard(path, {
+        analyzedAt: packed.savedAt,
+        ...(media?.key ? { mediaKey: media.key, fingerprint: media.fingerprint, youtubeId: media.youtubeId } : {}),
+        ...(card?.fingerprint && media?.fingerprint && card.fingerprint !== media.fingerprint ? { thumb: null } : {}),
+        ...(media?.title ? { title: media.title } : {}),
+        ...(duration > 0 ? { duration } : {}),
+        ...(Number.isFinite(packed.size) ? { analyzedSize: packed.size } : {}),
+        ...(Number.isFinite(packed.mtimeMs) ? { analyzedMtimeMs: packed.mtimeMs } : {}),
+        ...(chapters?.length ? { chapters } : {}),
+        gallery: packed.gallery ?? shared?.gallery ?? summarizeTutorial(packed, duration, chapters),
+      });
+    });
   }
 
   /** Garde le relevé d'un tuto, et note sur sa fiche qu'il est lu. */
@@ -261,6 +273,8 @@ export function createTutorialMemory(files, home) {
       v2nState: entry.v2nState,
       ...(entry.parts ? { parts: entry.parts } : {}),
     });
+    packed.gallery = summarizeTutorial(packed, entry.media?.duration || packed.analysis.stats?.duration,
+      entry.media?.chapters?.length ? entry.media.chapters : packed.analysis.chapters);
     return serialize(async () => {
       await ensure();
       await files.writeFile(analysisPath(entry.path, packed.mediaKey), JSON.stringify(packed));
@@ -281,7 +295,7 @@ export function createTutorialMemory(files, home) {
         if (!saved) return null;
         const cards = await readIndex();
         const card = cards[path];
-        if (card?.mediaKey !== media.key || card.analyzedAt !== saved.savedAt || card.fingerprint !== media.fingerprint) {
+        if (card?.mediaKey !== media.key || card.analyzedAt !== saved.savedAt || card.fingerprint !== media.fingerprint || !card.gallery) {
           await attachAnalysis(path, saved, media).catch((err) => console.warn('[Pedagogie] fiche non enregistrée :', err.message));
         }
         return saved;
@@ -298,6 +312,67 @@ export function createTutorialMemory(files, home) {
         console.warn('[Pedagogie] relevé ancien non migré :', err?.message || err);
       }
       return migrated;
+    });
+  }
+
+  /** Récupère les anciens résumés et les relevés écrits avant leur fiche (par ex. après un arrêt). */
+  let galleryIndex;
+  function readGalleryIndex() {
+    galleryIndex ??= serialize(async () => {
+      const cards = await readIndex();
+      const known = new Set();
+      const register = async (file, indexedPath) => {
+        const saved = await readJson(file);
+        const path = saved?.path;
+        if (saved?.version !== MEMORY_VERSION || !/\.mp4$/i.test(path || '')
+          || !Array.isArray(saved.analysis?.segments) || !saved.savedAt
+          || file !== analysisPath(path, saved.mediaKey)) return;
+        // Une ancienne révision peut encore renseigner la galerie. L'ouverture
+        // continue de passer par loadAnalysis et ses contrôles de validité.
+        const media = saved.mediaKey ? { key: saved.mediaKey, fingerprint: saved.fingerprint,
+          youtubeId: saved.youtubeId, title: saved.title, duration: saved.duration } : null;
+        const target = indexedPath || path;
+        const previous = cards[target];
+        if (previous?.analyzedAt > saved.savedAt && previous.gallery) return;
+        if (previous?.mediaKey && previous.mediaKey !== saved.mediaKey) return;
+        try {
+          await attachAnalysis(target, saved, media);
+        } catch (err) {
+          console.warn('[Pedagogie] résumé de galerie non enregistré :', err.message);
+        }
+      };
+      for (const [path, card] of Object.entries(cards)) {
+        if (!card?.analyzedAt) continue;
+        const file = analysisPath(path, card.mediaKey);
+        known.add(file);
+        if (!card.gallery) await register(file, path);
+      }
+      const filesInMemory = files.readDir ? await files.readDir(dir).catch(() => []) : [];
+      for (const { name, isFile } of filesInMemory) {
+        if (!isFile || !/^(?:[a-f0-9]{8}|media[a-f0-9]{64}|youtube[a-f0-9]{22})\.json$/.test(name)) continue;
+        const file = `${dir}/${name}`;
+        if (!known.has(file)) await register(file);
+      }
+      return cards;
+    });
+    return galleryIndex;
+  }
+
+  function restoreGalleryPath(previousPath, path, card, media) {
+    return serialize(async () => {
+      const previous = await readJson(analysisPath(previousPath, card.mediaKey));
+      if (!previous || !Array.isArray(previous.analysis?.segments)) return null;
+      if (!card.mediaKey) {
+        const migrated = { ...previous, path, mediaKey: media.key, fingerprint: media.fingerprint,
+          title: card.title || media.title, duration: media.duration };
+        const destination = analysisPath(path, media.key);
+        if (!(await readJson(destination))) await files.writeFile(destination, JSON.stringify(migrated));
+      }
+      const saved = await readJson(analysisPath(path, media.key));
+      if (!saved) return null;
+      await attachAnalysis(path, saved, { ...media, title: card.title || media.title });
+      const current = (await readIndex())[path];
+      return writeCard(path, { name: current.name || card.name, thumb: current.thumb || card.thumb });
     });
   }
 
@@ -327,5 +402,5 @@ export function createTutorialMemory(files, home) {
     return saved?.mediaKey === key ? unpackAnalysis(saved) : null;
   }
 
-  return { dir, readIndex, updateCard, saveAnalysis, loadAnalysis, loadAnalysisByKey, analysisPath, forget };
+  return { dir, readIndex, readGalleryIndex, restoreGalleryPath, updateCard, saveAnalysis, loadAnalysis, loadAnalysisByKey, analysisPath, forget };
 }

@@ -19,7 +19,7 @@ export { attachmentPath };
 // Les entrées du « + », dans l'ordre des maquettes. « Jouer maintenant » reste le bouton « Qu'en penses-tu ? » du champ :
 // pas de seconde entrée pour la même chose.
 const ENTRIES = [
-  { id: 'video', label: 'Vidéo', hint: 'Un fichier MP4 de tuto', run: () => attachVideoFile() },
+  { id: 'video', label: 'Vidéo', hint: 'Un fichier MP4 de tuto', run: (options) => attachVideoFile(undefined, options) },
   { id: 'youtube', label: 'Lien YouTube', hint: 'Colle l’adresse d’une vidéo', sub: 'youtube' },
   { id: 'tutos', label: 'Mes tutos', hint: 'Un tuto déjà analysé', sub: 'tutos' },
   { id: 'session', label: 'Mon jeu', hint: 'Une session MIDI enregistrée', sub: 'session' },
@@ -70,53 +70,46 @@ function iconButton(className, icon, label) {
 const isTuto = (a) => ['tutorial', 'youtube'].includes(a?.kind) && a.status === 'ready' && attachmentPath(a);
 
 
-export function mountCopilotAttachUi(root = document.getElementById('practice-view-copilot')) {
-  const composer = root?.querySelector('.tr-composer');
-  const tools = composer?.querySelector('.tr-composer-tools');
-  const input = composer?.querySelector('#copilot-input');
-  if (!composer || !tools || !input || composer.querySelector('.copilot-plus-btn')) return;
+export function bindGalleryAddMenu(plus, menu, onResult, onError) {
+  bindAttachmentMenu({
+    plus, menu, returnFocus: plus, onResult, onError, options: { gallery: true },
+    label: 'Ajouter un tuto', entries: ENTRIES.slice(0, 2).map((entry) =>
+      entry.id === 'video' ? { ...entry, label: 'Vidéo MP4', hint: '' } : { ...entry, hint: '' }),
+  });
+}
 
-  let lastAttachments = [];
-  let lastConversationId = null;
-
-  // ── « + » et sa liste, dans le champ ──────────────────────────────────────────────────────────
-  const plus = iconButton('copilot-plus-btn', ICONS.plus, 'Joindre à la conversation');
+function bindAttachmentMenu({
+  plus, menu, returnFocus, entries = ENTRIES, label = 'Joindre à la conversation', options,
+  onToggle = () => {}, onResult = () => {},
+  onError = (err) => console.warn('[Copilote] pièce jointe :', err),
+}) {
   plus.setAttribute('aria-haspopup', 'menu');
   plus.setAttribute('aria-expanded', 'false');
-  tools.prepend(plus);
-  const menu = el('div', 'copilot-plus-menu');
-  menu.hidden = true;
-  menu.id = 'copilot-plus-menu';
   plus.setAttribute('aria-controls', menu.id);
-  const strip = el('div', 'copilot-attachments');
-  strip.setAttribute('aria-label', 'Pièces jointes de la conversation');
-  strip.hidden = true;
-  composer.insertBefore(menu, input);
-  composer.insertBefore(strip, input);
-
   const close = ({ focus = false } = {}) => {
     menu.hidden = true;
     plus.setAttribute('aria-expanded', 'false');
-    composer.classList.remove('has-plus-menu');
+    onToggle(false);
     if (focus) plus.focus();
   };
   const run = async (task) => {
     close();
-    try { await task(); } catch (err) { console.warn('[Copilote] pièce jointe :', err); }
-    input.focus();
+    try { onResult(await task()); } catch (err) { onError(err); }
+    returnFocus?.focus();
   };
 
   function showRoot() {
     menu.replaceChildren();
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'Joindre à la conversation');
-    for (const entry of ENTRIES) {
+    menu.setAttribute('aria-label', label);
+    for (const entry of entries) {
       const item = el('button', 'copilot-plus-item');
       item.type = 'button';
       item.setAttribute('role', 'menuitem');
       item.innerHTML = ICONS[entry.id];
-      item.append(el('span', 'copilot-plus-label', entry.label), el('span', 'copilot-plus-hint', entry.hint));
-      item.onclick = () => (entry.sub ? showSub(entry.sub) : run(entry.run));
+      item.append(el('span', 'copilot-plus-label', entry.label));
+      if (entry.hint) item.append(el('span', 'copilot-plus-hint', entry.hint));
+      item.onclick = () => (entry.sub ? showSub(entry.sub) : run(() => entry.run(options)));
       menu.append(item);
     }
   }
@@ -139,13 +132,13 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
       field.type = 'url';
       field.placeholder = 'https://www.youtube.com/watch?v=…';
       field.setAttribute('aria-label', 'Adresse de la vidéo YouTube');
-      const go = el('button', 'tr-button tr-primary', 'Joindre');
+      const go = el('button', 'tr-button tr-primary', options?.gallery ? 'Ajouter' : 'Joindre');
       go.type = 'submit';
       form.append(field, go);
       form.onsubmit = (event) => {
         event.preventDefault();
         const url = field.value.trim();
-        if (url) void run(() => attachYoutube(url));
+        if (url) void run(() => attachYoutube(url, options));
       };
       menu.append(subHeader('Lien YouTube'), form, el('p', 'copilot-plus-note', 'La vidéo est téléchargée puis analysée comme un tuto.'));
       field.focus();
@@ -172,7 +165,7 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
     if (!menu.hidden) { close(); return; }
     showRoot();
     menu.hidden = false;
-    composer.classList.add('has-plus-menu');
+    onToggle(true);
     plus.setAttribute('aria-expanded', 'true');
     menu.querySelector('button')?.focus();
   };
@@ -187,6 +180,32 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
   });
   document.addEventListener('pointerdown', (event) => {
     if (!menu.hidden && !menu.contains(event.target) && !plus.contains(event.target)) close();
+  });
+}
+
+export function mountCopilotAttachUi(root = document.getElementById('practice-view-copilot')) {
+  const composer = root?.querySelector('.tr-composer');
+  const tools = composer?.querySelector('.tr-composer-tools');
+  const input = composer?.querySelector('#copilot-input');
+  if (!composer || !tools || !input || composer.querySelector('.copilot-plus-btn')) return;
+
+  let lastAttachments = [];
+  let lastConversationId = null;
+
+  // ── « + » et sa liste, dans le champ ──────────────────────────────────────────────────────────
+  const plus = iconButton('copilot-plus-btn', ICONS.plus, 'Joindre à la conversation');
+  tools.prepend(plus);
+  const menu = el('div', 'copilot-plus-menu');
+  menu.hidden = true;
+  menu.id = 'copilot-plus-menu';
+  const strip = el('div', 'copilot-attachments');
+  strip.setAttribute('aria-label', 'Pièces jointes de la conversation');
+  strip.hidden = true;
+  composer.insertBefore(menu, input);
+  composer.insertBefore(strip, input);
+
+  bindAttachmentMenu({
+    plus, menu, returnFocus: input, onToggle: (open) => composer.classList.toggle('has-plus-menu', open),
   });
 
   // ── Pièces jointes de la conversation ─────────────────────────────────────────────────────────
@@ -242,7 +261,6 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
   tutoMenu.setAttribute('role', 'menu');
   tutoMenu.hidden = true;
   tutoWrap.append(tutoButton, tutoMenu);
-  tutoWrap.hidden = true;
   actions?.prepend(tutoWrap);
 
   let activeTutoPath = null;
@@ -258,7 +276,6 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
   const announced = new Set();
   function renderTutoButton(attachments) {
     const tutos = (attachments || []).filter(isTuto);
-    tutoWrap.hidden = !tutos.length;
     // Une vidéo qui vient d'être prête : « Vue tuto » s'annonce une fois (Narcisse : un nouvel utilisateur ne saurait pas).
     const fresh = tutos.filter((t) => !announced.has(t.id));
     fresh.forEach((t) => announced.add(t.id));
@@ -271,8 +288,13 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
     if (tutos.length > 1) {
       tutoButton.insertAdjacentHTML('beforeend', `<span class="tr-count">${tutos.length}</span>${ICONS.chevron}`);
     }
+    tutoButton.setAttribute('aria-haspopup', tutos.length > 1 ? 'menu' : 'false');
     tutoButton.setAttribute('aria-expanded', 'false');
     tutoButton.onclick = () => {
+      if (!tutos.length) {
+        void import('../ui/pedagogie-tab.js').then(({ openTutorialAnywhere }) => openTutorialAnywhere());
+        return;
+      }
       if (tutos.length === 1) { void openTuto(tutos[0]); return; }
       tutoMenu.hidden = !tutoMenu.hidden;
       tutoButton.setAttribute('aria-expanded', String(!tutoMenu.hidden));
@@ -300,12 +322,15 @@ export function mountCopilotAttachUi(root = document.getElementById('practice-vi
   backToChat.type = 'button';
   backToChat.innerHTML = `${ICONS.back}<span>Retour au chat</span>`;
   backToChat.onclick = () => document.dispatchEvent(new CustomEvent('app-switch-training-view', { detail: { view: 'copilot' } }));
+  const backToGallery = el('button', 'tr-button copilot-tuto-gallery', 'Tes tutoriels');
+  backToGallery.type = 'button';
+  backToGallery.onclick = () => import('../ui/pedagogie-tab.js').then(({ openTutorialAnywhere }) => openTutorialAnywhere());
   const tabs = el('div', 'copilot-tuto-tabs');
   tabs.setAttribute('role', 'tablist');
   tabs.setAttribute('aria-label', 'Tutos de la conversation');
   const badge = el('span', 'copilot-tuto-badge');
   badge.innerHTML = `${ICONS.video}<span>Vue tuto</span>`;
-  bar.append(backToChat, tabs, badge);
+  bar.append(backToChat, backToGallery, tabs, badge);
   subnav?.prepend(bar);
   function renderTutoBar(attachments) {
     lastAttachments = attachments || [];

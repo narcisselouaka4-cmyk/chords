@@ -93,6 +93,14 @@ export function createCopilotAttachments({
 
   // Tous les retours du menu suivent la forme d'une pièce jointe, sauf un dialogue annulé.
   async function attach(kind, title, key, options, operation, error) {
+    if (options?.gallery) {
+      try {
+        return await operation(null);
+      } catch (err) {
+        console.warn('[Pédagogie] ajout de vidéo :', err);
+        return failure(error);
+      }
+    }
     const record = await reserve(kind, title, key, options);
     if (!record.conversationId) return { ...record.item, ...failure(noConversation) };
     try {
@@ -195,8 +203,10 @@ export function createCopilotAttachments({
       if (cached) return ready(mediaRef(cached), cached.title, { keyboard: cached.keyboard, step: cached.step });
       const ref = { key: file, path: file };
       const patch = { ref, title: videoTitle(file), status: 'processing' };
-      if (!await update(record, patch)) return null;
-      watch(record, jobs.enqueueTutorial({ path: file }), patch);
+      if (record && !await update(record, patch)) return null;
+      const jobId = jobs.enqueueTutorial({ path: file });
+      if (!record) return { ...patch, jobId };
+      watch(record, jobId, patch);
       return patch;
     }, 'Cette vidéo n’a pas pu être ouverte.');
   }
@@ -205,7 +215,9 @@ export function createCopilotAttachments({
     const id = youtubeVideoId(url);
     return attach('youtube', 'Vidéo YouTube', id && 'youtube:' + id, options, (record) => {
       if (!id) return failure('Colle un lien vers une vidéo YouTube ou un Short.');
-      watch(record, jobs.enqueueTutorial({ youtubeUrl: url }));
+      const jobId = jobs.enqueueTutorial({ youtubeUrl: url });
+      if (!record) return { status: 'processing', jobId };
+      watch(record, jobId);
       return { status: 'processing' };
     }, 'Le téléchargement YouTube n’a pas pu démarrer.');
   }

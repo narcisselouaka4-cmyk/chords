@@ -15,6 +15,8 @@
 #practice-view-pedagogie [hidden] { display: none !important; }
 
 /* ---- Accueil (aucun tutoriel ouvert) ------------------------------------- */
+#practice-tab:has(#pedagogie-home:not([hidden])) :is(.copilot-tuto-gallery, .copilot-tuto-tabs) { display: none; }
+#practice-tab:has(#pedagogie-home:not([hidden])) #pedagogie-import-btn { display: none; }
 #practice-view-pedagogie .pedago-home {
   flex: 1;
   min-height: 0;
@@ -23,59 +25,32 @@
   gap: 18px;
   overflow: auto;
 }
-#practice-view-pedagogie .pedago-home-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  max-width: 540px;
-  margin: auto;
-  padding: 36px 20px;
-  text-align: center;
-}
-#practice-view-pedagogie .pedago-home-icon {
+#practice-view-pedagogie .pedago-home-heading {
   display: grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  margin-bottom: 4px;
-  border-radius: 50%;
-  background: var(--tr-accent-soft);
-  color: var(--tr-accent);
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title options" "text options";
+  align-items: center;
+  gap: 2px 16px;
+  padding: 2px 2px 0;
 }
-#practice-view-pedagogie .pedago-home-empty h2 {
+#practice-view-pedagogie .pedago-home-heading h2 {
+  grid-area: title;
   margin: 0;
   color: var(--tr-text);
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 550;
   letter-spacing: -0.03em;
 }
-#practice-view-pedagogie .pedago-home-empty p {
+#practice-view-pedagogie .pedago-home-heading p {
+  grid-area: text;
   margin: 0;
   color: var(--tr-secondary);
   font-size: 12.5px;
   line-height: 1.65;
 }
-#practice-view-pedagogie .pedago-home-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
-
-/* [Claude] — 2026-10-03 — Lot 5 : l'accueil en cartes (vignette, durée, « Déjà lu »).
-   Avec des tutos, l'en-tête se range en haut à gauche et les cartes prennent la place. */
-#practice-view-pedagogie .pedago-home.has-cards .pedago-home-empty {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "title actions" "text actions";
-  align-items: center;
-  gap: 2px 16px;
-  max-width: none;
-  margin: 0;
-  padding: 2px 2px 0;
-  text-align: left;
-}
-#practice-view-pedagogie .pedago-home.has-cards .pedago-home-icon { display: none; }
-#practice-view-pedagogie .pedago-home.has-cards .pedago-home-empty h2 { grid-area: title; font-size: 18px; }
-#practice-view-pedagogie .pedago-home.has-cards .pedago-home-empty p { grid-area: text; }
-#practice-view-pedagogie .pedago-home.has-cards .pedago-home-actions { grid-area: actions; margin: 0; }
-#practice-view-pedagogie .pedago-home.has-cards .pedago-home-actions:not(:has(> :not([hidden]))) { display: none; }
+#practice-view-pedagogie .pedago-gallery-options { grid-area: options; position: relative; }
+#practice-view-pedagogie .pedago-gallery-options summary { display: grid; place-items: center; cursor: pointer; list-style: none; }
+#practice-view-pedagogie .pedago-gallery-options summary::-webkit-details-marker { display: none; }
 #practice-view-pedagogie .pedago-home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -105,6 +80,7 @@
   position: relative;
   display: grid;
   place-items: center;
+  width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   background: var(--tr-inset);
@@ -144,7 +120,7 @@
    remplacer : elles empilaient le chemin et le bouton en colonne. */
 :root[data-skin] #practice-view-pedagogie .pedagogie-folder-hint {
   display: inline-flex;
-  flex-direction: row;
+  flex-flow: row wrap;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -153,6 +129,13 @@
   font-size: 11.5px;
 }
 #practice-view-pedagogie .pedagogie-folder-hint:empty { display: none; }
+#practice-view-pedagogie .pedagogie-folder-hint:has(.pedago-legacy-dismiss) {
+  padding: 7px 10px;
+  border: 1px solid var(--tr-border);
+  border-radius: 10px;
+  background: var(--tr-surface);
+}
+#practice-view-pedagogie .pedagogie-folder-hint p { margin: 0; }
 :root[data-skin] #practice-view-pedagogie .pedagogie-folder-path {
   max-width: 260px;
   overflow: hidden;
@@ -174,10 +157,52 @@
   cursor: pointer;
 }
 :root[data-skin] #practice-view-pedagogie .pedagogie-folder-btn:hover { color: var(--tr-text); border-color: var(--tr-accent); }
-@media (max-width: 720px) {
-  #practice-view-pedagogie .pedago-home.has-cards .pedago-home-empty { grid-template-columns: 1fr; grid-template-areas: "title" "text" "actions"; }
-  #practice-view-pedagogie .pedago-home.has-cards .pedago-home-actions { justify-content: flex-start; margin-top: 6px; }
+#practice-view-pedagogie .pedago-home-grid > [role="listitem"] { display: flex; min-width: 0; }
+#practice-view-pedagogie .pedago-card-harmony {
+  overflow: hidden;
+  color: var(--tr-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+#practice-view-pedagogie .pedago-card.is-missing { cursor: default; background: var(--tr-inset); }
+#practice-view-pedagogie .pedago-card.is-missing .pedago-card-thumb { filter: grayscale(1); opacity: .55; }
+#practice-view-pedagogie .pedago-card.is-missing .pedago-card-meta { color: var(--tr-secondary); }
+#practice-view-pedagogie .pedago-card.is-missing:hover { border-color: var(--tr-border); transform: none; box-shadow: none; }
+#practice-view-pedagogie .pedago-card-locate { align-self: flex-start; margin-top: 2px; }
+#practice-view-pedagogie .pedago-gallery-add { position: relative; }
+#practice-view-pedagogie .pedago-card.is-add {
+  min-height: 180px;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--tr-muted) 45%, var(--tr-border));
+  background: transparent;
+  color: var(--tr-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+#practice-view-pedagogie .pedago-card.is-add:hover { border-color: var(--tr-accent); }
+#practice-view-pedagogie .pedago-gallery-plus { color: var(--tr-accent); font-size: 24px; }
+#practice-view-pedagogie .pedago-gallery-menu {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  padding: 6px;
+  margin: 4px 0 0;
+  border: 1px solid var(--tr-border);
+  border-radius: 10px;
+  background: var(--tr-surface);
+  box-shadow: var(--tr-shadow);
+}
+#practice-view-pedagogie .pedago-gallery-add .pedago-gallery-menu {
+  top: 50%;
+  left: 0;
+}
+#practice-view-pedagogie .pedago-gallery-add .copilot-plus-youtube { flex-wrap: wrap; }
+#practice-view-pedagogie .pedago-gallery-add .copilot-plus-youtube input { flex-basis: 100%; }
+#practice-view-pedagogie .pedago-legacy-dismiss { flex: 0 0 auto; margin-left: auto; font-size: 18px; }
 
 /* ---- Vidéo à gauche, Copilote à droite ------------------------------------ */
 /* [Claude] — 2026-10-03 — La vidéo, la poignée, le Copilote. La part du Copilote

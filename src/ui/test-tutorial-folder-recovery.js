@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { getTutorialFolder, saveTutorialFolder } from '../pedagogie/tutorial-folder-pref.js';
+import { getTutorialFolder, saveTutorialFolder, legacyBannerDismissed, dismissLegacyBanner } from '../pedagogie/tutorial-folder-pref.js';
 
 const source = readFileSync(new URL('./pedagogie-tab.js', import.meta.url), 'utf8');
 function body(name) {
@@ -17,11 +17,12 @@ function element(tag) {
     setAttribute(key, value) { this.attrs[key] = value; },
     addEventListener(key, value) { this.listeners[key] = value; },
     appendChild(child) { this.children.push(child); },
+    replaceChildren(...children) { this.children = children; },
+    querySelector() { return null; },
     set innerHTML(value) { this.children = []; },
   };
 }
-function harness() {
-  const store = new Map([['piano-jazz-tutorial-folder', '/old']]);
+function harness(store = new Map([['piano-jazz-tutorial-folder', '/old']])) {
   const storage = { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key) };
   const reads = [], notices = [], copies = [];
   const results = new Map([
@@ -31,9 +32,11 @@ function harness() {
   const context = vm.createContext({
     window: { electronAPI: { pedagogie: { selectTutorialFolder: async () => null } } },
     document: { createElement: element }, localStorage: storage,
-    getTutorialFolder, saveTutorialFolder,
-    legacy: null, legacyProblem: null, locatingLegacy: false,
-    tutorials: [{ name: 'known.mp4' }], els: { legacyHint: element('div') },
+    getTutorialFolder, saveTutorialFolder, legacyBannerDismissed, dismissLegacyBanner,
+    legacy: null, legacyProblem: null, locatingLegacy: false, legacyDismissed: false,
+    tutorials: [{ name: 'known.mp4' }], els: {
+      legacyHint: element('div'), galleryOptions: element('details'), galleryOptionsMenu: element('div'),
+    },
     listTutorialFiles: async path => { reads.push(path); return results.get(path) || { ok: false, reason: 'missing', files: [] }; },
     getLibraryDir: async () => '/library',
     copyTutorialIntoFolder: async path => { copies.push(path); return { ok: true }; },
@@ -102,6 +105,19 @@ function harness() {
   await c.importLegacy();
   assert.equal(c.legacyFolder(), '/found', 'une copie échouée ne fait pas oublier le dossier');
   assert.equal(h.notices.at(-1)[1], 'error');
+}
+{
+  const h = harness(), c = h.context;
+  await c.refreshTutorials();
+  assert.equal(c.els.galleryOptions.hidden, true, 'une seule action de récupération');
+  c.els.legacyHint.children[2].listeners.click();
+  assert.equal(c.els.legacyHint.children.length, 0);
+  assert.equal(c.els.galleryOptions.hidden, false);
+  assert.equal(c.els.galleryOptionsMenu.children[0].textContent, 'Retrouver le dossier');
+  const restarted = harness(h.store).context;
+  await restarted.refreshTutorials();
+  assert.equal(restarted.els.legacyHint.children.length, 0, 'le bandeau ne revient pas après rechargement');
+  assert.equal(restarted.els.galleryOptions.hidden, false);
 }
 {
   const h = harness(), c = h.context;

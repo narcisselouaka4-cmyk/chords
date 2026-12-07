@@ -325,8 +325,10 @@ check('Un ancien dossier inaccessible propose une nouvelle sélection native, pa
   && electronMain.includes("ipcMain.handle('files:directory-status'"));
 check('Les vidéos importées sont copiées dans la bibliothèque de l\'application (Pedagogie/bibliotheque)',
   tabCode.includes('libraryFolder') && readText('src/pedagogie/tutorial-library.js').includes("LIBRARY_SUBDIR = 'Pedagogie/bibliotheque'"));
-check('« Importer une vidéo » est toujours disponible (la bibliothèque n\'est pas à choisir)',
-  tabCode.includes('els.importBtn.disabled = false') && !tabCode.includes('els.importBtn.style.display = folder'));
+check('La galerie a une seule entrée Ajouter, en dernière carte',
+  tabCode.includes('els.importBtn.hidden = !hasTutorial') && !html.includes('pedagogie-home-import-btn')
+  && html.includes('id="pedagogie-gallery-add-btn"') && tabCode.includes('bindGalleryAddMenu(galleryAddBtn')
+  && tabCode.includes("els.homeGrid.insertBefore(el('div', { role: 'listitem' }, [buildCard(tut)]), els.galleryAdd)"));
 check('L\'ancien dossier se reprend d\'un clic dans la bibliothèque (importLegacy)',
   html.includes('id="pedagogie-legacy-hint"') && tabCode.includes('async function importLegacy()') && tabCode.includes('Reprendre mes'));
 check('translateNarrationSegments n\'est plus importée dans pedagogie-tab.js',
@@ -422,8 +424,9 @@ check('Importer : contrôle du plafond avant la copie et choix du périmètre po
   /api\.pedagogie\.thumbnail\(filePath, \{ width: 360 \}\)/.test(tabCode)
   && /duration > MAX_TUTORIAL_SECONDS[\s\S]{0,300}TUTORIAL_LIMIT_MESSAGE/.test(tabCode) && /importNotice\(''\);\s*selectTrack\(path\);/.test(tabCode)
   && html.includes('id="pedagogie-analysis-estimate"') && html.includes('Tout analyser') && html.includes('Choisir une partie'));
-check('Prêt : un message, depuis n\'importe quel onglet, ouvre le tuto',
-  /if \(!job.cached && !\(here && isViewVisible\(\)\)\) showReadyToast\(path\);/.test(tabCode) && tabCode.includes("id: 'pedagogie-ready-toast'")
+check('Prêt : un message ouvre le tuto quand il n’est pas déjà visible dans la vue ou la galerie',
+  tabCode.includes('if (!job.cached && !(isViewVisible() && (here || !selectedPath))) showReadyToast(path);')
+  && tabCode.includes("id: 'pedagogie-ready-toast'")
   && /function openTutorialAnywhere\(path[,)]/.test(tabCode));
 check('Un tuto trop long, ou une analyse qui n\'aboutit pas, est dit (et « Relancer l\'analyse »)',
   tabCode.includes("title = 'Tutoriel trop long'") && tabCode.includes("title = 'L\\'analyse n\\'a pas abouti'")
