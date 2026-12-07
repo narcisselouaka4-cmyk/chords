@@ -190,7 +190,8 @@ function initAstraKeyboardChrome() {
     const notes = pills.length
       ? pills.map((p) => p.textContent.trim()).join(' ')
       : (notesDisplay?.textContent || '').trim();
-    if (chordOut) chordOut.textContent = chord || '—';
+    // Pendant une vidéo ou un rejeu, cover-keyboard.js y affiche l'accord de base (data-cover).
+    if (chordOut && !chordOut.dataset.cover) chordOut.textContent = chord || '—';
     if (notesOut) notesOut.textContent = notes || 'aucune note';
     if (railOut) {
       railOut.innerHTML = '';

@@ -56,13 +56,17 @@ export function placeTechniqueLabels(labels, width) {
 function prepareReading(context) {
   const analysis = analyzeTutorialCover(context);
   const timelines = new Map([[0, Map.groupBy(analysis.techniques, (item) => item.scope)]]);
+  const baseLines = new Map([[0, analysis.baseTimeline || []]]);
   let lastRelease = 0;
   const notes = guessHands(mergeTutorialNotes(context.noteEvents || [])).map((note) => {
     lastRelease = Math.max(lastRelease, note.end);
     return { ...note, lastRelease };
   });
-  return { analysis, timelines, notes };
+  return { analysis, timelines, baseLines, notes };
 }
+
+/** « Bb » → « B♭ » pour l'affichage. */
+const typeset = (chord) => chord.replace(/^([A-G])b/, '$1♭').replace(/^([A-G])#/, '$1♯');
 
 export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
   if (!row || !keyboard || !video) return;
@@ -84,6 +88,26 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
   let keyNodes = new Map();
   let visible = false;
   const readings = new WeakMap();
+  // [Claude] — 2026-12-07 — L'accord de base en cours, dans la case « Accord » de la barre du clavier,
+  // pendant la vidéo et le rejeu. astra-shell.js n'y écrit pas tant que data-cover est posé.
+  const readout = doc.getElementById('keyboard-readout-chord');
+
+  function showBase(span) {
+    if (!readout) return;
+    const key = span ? `${span.chord}|${span.degree}` : '';
+    if ((readout.dataset.cover || '') === key) return;
+    if (!span) {
+      delete readout.dataset.cover;
+      readout.textContent = '—';
+      readout.removeAttribute('title');
+      return;
+    }
+    const degree = doc.createElement('small');
+    degree.textContent = span.degree;
+    readout.dataset.cover = key;
+    readout.replaceChildren(typeset(span.chord), degree);
+    readout.title = 'Accord de base en cours (et son degré), lu sur la basse de la main gauche';
+  }
 
   function paint(next) {
     for (const [node, family] of painted) {
@@ -99,6 +123,7 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
   }
 
   function hide() {
+    showBase(null);
     if (!visible && !painted.size) return;
     visible = false;
     row.setAttribute('aria-hidden', 'true');
@@ -148,15 +173,19 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
       void load(source).catch((error) => console.warn('[Pédagogie] Techniques du clavier indisponibles :', error));
     }
     if (!source.data) return;
-    const { analysis, timelines, notes } = source.data;
+    const { analysis, timelines, baseLines, notes } = source.data;
     schedule();
     const { seconds, shift = 0 } = playing;
     const hand = coverHand(playing.hand);
     if (!Number.isFinite(seconds)) { hide(); return; }
     if (!timelines.has(shift)) {
-      const named = transposeCoverAnalysis(analysis, shift).techniques;
-      timelines.set(shift, Map.groupBy(named.map((item, i) => ({ ...item, keys: analysis.techniques[i].keys })), (item) => item.scope));
+      const view = transposeCoverAnalysis(analysis, shift);
+      timelines.set(shift, Map.groupBy(view.techniques.map((item, i) => ({ ...item, keys: analysis.techniques[i].keys })), (item) => item.scope));
+      baseLines.set(shift, view.baseTimeline || []);
     }
+    const spans = baseLines.get(shift);
+    const span = spans[lastStarted(spans, seconds)];
+    showBase(span && span.end > seconds ? span : null);
     const active = [];
     let visibilityChanged = false;
     for (const [scope, label] of labels) {

@@ -92,6 +92,7 @@ export function transposeCoverAnalysis(analysis, shift) {
     const moved = movedOccurrence(t);
     return { ...moved, term: termOf(t.term, moved), ...explained(t, moved) };
   });
-  return { ...analysis, key, keys, base, bases, parts, techniques, shift, explanationChords: chords,
+  const baseTimeline = (analysis.baseTimeline || []).map((span) => ({ ...span, chord: chordLabel(span.chord, keyAt(span.start)) }));
+  return { ...analysis, key, keys, base, bases, parts, techniques, shift, explanationChords: chords, baseTimeline,
     summary: moveSummary(analysis.summary), displaySummary: moveSummary(analysis.displaySummary) };
 }

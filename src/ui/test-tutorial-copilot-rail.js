@@ -31,7 +31,7 @@ try {
   const state = bindTutorialCopilotRail({ root, split, panel, getPath: () => path });
   assert.equal(classes.has('is-copilot-collapsed'), false);assert.equal(panel.inert, false);
   assert.equal(controls.open.disabled, true);state.update(true);assert.equal(controls.open.disabled, false);
-  assert.equal(controls['rail-actions'].children.length, 4);
+  assert.equal(controls['rail-actions'].children.length, 5); // 4 raccourcis (07/12) + « Qu'en penses-tu ? »
   controls.collapse.dispatchEvent(new Event('click'));
   emit('pedagogie-response-preview', { path, text: 'La dernière réponse', received: true });
   assert.equal(controls.unread.hidden, false);assert.equal(controls['preview-text'].textContent, 'La dernière réponse');

@@ -110,3 +110,11 @@
 }
 #keyboard-container .note.black[data-technique-family] .piano-key { fill: var(--technique-color); }
 @media (prefers-reduced-motion: reduce) { .cover-keyboard > span { transition: none; } }
+
+/* Accord de base en cours dans la case « Accord » de la barre du clavier (vidéo, rejeu). */
+#keyboard-readout-chord[data-cover] small {
+  margin-left: .35em;
+  font-size: .72em;
+  font-weight: 500;
+  color: var(--tr-secondary);
+}

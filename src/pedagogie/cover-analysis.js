@@ -11,6 +11,7 @@ import { explainCoverTechnique } from './cover-technique-explanations.js';
 import { clock } from './tutorial-moment.js';
 import { frenchPitchName } from './example-guide.js';
 import { coverPitchName } from './cover-transposition.js';
+import { baseChordTimeline } from './cover-base-timeline.js';
 
 const MIN_PART_SECONDS = 15;
 const SHORT_SILENCE_SECONDS = 5;
@@ -137,6 +138,7 @@ export function analyzeCover({ notes = [], chords = [], key = null, duration, co
   }
   return { ...harmony, keys, parts, techniques, summary, displaySummary, playedSeconds,
     explanationChords: harmonicGrid.map(({ start, end, label }) => ({ start, end, label })),
+    baseTimeline: baseChordTimeline(music, harmonicGrid, { base: harmony.base, bases: harmony.bases, keys }, end),
     coverage: measured === null ? null : windows, partial, fromSound, duration: end, harmonyLimit };
 }
 
