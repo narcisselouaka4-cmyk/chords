@@ -17,7 +17,7 @@ import {
   isPcKeyboardToMidiEnabled,
 } from './virtual-keyboard.js';
 import {
-  setSustain, ensurePianoSamples, resumeAudio, setPitchBend, setModulation, getAudioContext,
+  setSustain, ensurePianoSamples, resumeAudio, setPitchBend, setModulation, getAudioContext, createScheduledDemoAudio,
 } from './audio/simple-synth.js';
 import {
   createDrumLoop, drumKitFor, drumTempoFor, drumStyles, setDrumManifest,
@@ -715,11 +715,12 @@ function feedMidiEvent(type, a, b, playbackAudio) {
 // state.playbackNotes). Notes à leur hauteur écrite : la transposition
 // d'affichage est compensée. Sortie MIDI choisie : les notes partent vers le
 // VST et le piano intégré se tait.
-function feedDemoEvent(type, a, b) {
+function feedDemoEvent(type, a, b, audioScheduled = false) {
   // [Claude] — 2026-10-04 — « show » / « hide » : la touche s'allume ou s'éteint sans le son
   // ni la sortie MIDI (l'exemple du Copilote en pause, ou le curseur qu'on tire).
   const display = type === 'show' || type === 'hide';
   const toOutput = !display && isMidiOutputActive();
+  const audible = !toOutput && !display && !audioScheduled;
   if (toOutput) {
     if (type === 'noteOn') sendMidi([0x90, a, Math.max(1, Math.min(127, Math.round((b ?? 0.8) * 127)))]);
     else if (type === 'noteOff') sendMidi([0x80, a, 0]);
@@ -727,9 +728,9 @@ function feedDemoEvent(type, a, b) {
   }
   state.isPlayback = true;
   try {
-    if (type === 'noteOn' || type === 'show') handleNoteOn(a - state.transpose, b, true, !toOutput && !display);
-    else if (type === 'noteOff' || type === 'hide') handleNoteOff(a - state.transpose, true, !toOutput && !display);
-    else if (type === 'sustain') handleSustain(Boolean(a));
+    if (type === 'noteOn' || type === 'show') handleNoteOn(a - state.transpose, b, true, audible);
+    else if (type === 'noteOff' || type === 'hide') handleNoteOff(a - state.transpose, true, audible);
+    else if (type === 'sustain') handleSustain(Boolean(a), audioScheduled ? () => {} : setSustain);
   } finally {
     state.isPlayback = false;
   }
@@ -751,8 +752,12 @@ function cachedTopNoteChoices(rootPc, quality) {
 const demoHooks = { onStep: null, onPassing: null, onStart: null, onEnd: null, onVisual: null, cardExtras: null, playingPassing: null };
 // TEMPORAIRE (Narcisse, 22/11) : outil de superposition, à retirer.
 document.addEventListener('pedagogie-dev-note', ({ detail: { type, a, b } }) => feedDemoEvent(type, a, b));
+const scheduledDemoAudio = createScheduledDemoAudio();
 const demoPlayer = createDemoPlayer({
   send: feedDemoEvent,
+  // La sortie MIDI native ne prend pas d'horodatage et garde son chemin habituel.
+  getScheduledAudio: () => !isMidiOutputActive() && getAudioContext().state === 'running'
+    ? scheduledDemoAudio : null,
   onStep: (step) => demoHooks.onStep?.(step),
   onPassing: (after) => demoHooks.onPassing?.(after),
   onStart: () => demoHooks.onStart?.(),
@@ -1290,6 +1295,7 @@ function initSettings() {
     if (els.spelling) state.spelling = writeSpelling(els.spelling.value);
     state.transpose = Number(els.transposeInput.value) || 0;
     state.silentMode = els.silentMode.checked;
+    scheduledDemoAudio.setMuted(state.silentMode);
     state.pcKeyboardToMidi = els.pcKeyboardMidi ? els.pcKeyboardMidi.checked : true;
     setPcKeyboardToMidiEnabled(state.pcKeyboardToMidi);
     state.colorNote = els.colorNote.value;

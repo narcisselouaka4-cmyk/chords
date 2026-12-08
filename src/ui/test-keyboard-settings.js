@@ -16,6 +16,7 @@ const els = Object.fromEntries([
 const state = { noteStart: 'C0', noteEnd: 'C9', notation: 'english', transpose: 0, colorNote: '#2563eb' };
 let refreshes = 0;
 const changes = [];
+const muteChanges = [];
 const noop = () => {};
 let stored = 'auto';
 const ctx = vm.createContext({
@@ -25,6 +26,7 @@ const ctx = vm.createContext({
   readKeyColors: () => ({}), saveKeyColors: noop, applyYouColor: noop,
   refreshAppKeyColor: noop, setPcKeyboardToMidiEnabled: noop,
   shiftTransposedState: noop, noteGrouper: null,
+  scheduledDemoAudio: { setMuted: value => muteChanges.push(value) },
   refreshKeyboard: () => { refreshes++; }, refreshChord: noop,
   // Réglage d'orthographe des accords : le stockage est simulé.
   DEFAULT_SPELLING: 'auto',
@@ -62,5 +64,10 @@ els.spelling.listeners.change();
 assert.equal(stored, 'flats', 'le choix est enregistré');
 assert.equal(state.spelling, 'flats', 'l\'état suit le choix');
 assert.equal(changes[changes.length - 1].spelling, 'flats', 'le choix voyage avec les réglages du clavier');
+els.silentMode.checked = true;
+els.silentMode.listeners.change();
+els.silentMode.checked = false;
+els.silentMode.listeners.change();
+assert.deepEqual(muteChanges.slice(-2), [true, false], 'la sortie anticipée suit le mode silencieux');
 
 console.log('✅ Réglages du clavier : étendue, notation, transposition, orthographe');

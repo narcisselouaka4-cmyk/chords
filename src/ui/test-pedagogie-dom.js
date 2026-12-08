@@ -519,7 +519,8 @@ const playerCode = stripComments(readText('src/exercise-demo-player.js'));
 const bridgeCss = readText('src/ui/refonte/astra-bridge.css');
 check('Le lecteur sait faire pause, reprendre, aller à un instant ; la reprise remet la pédale et les notes tenues',
   /return \{\s*play,\s*stop,\s*pause,\s*resume,\s*seek,\s*(?:setPedal,\s*)?(?:setRate,\s*)?position,/.test(playerCode)
-  && /if \(sustain\) fire\(\{ type: 'sustain', value: true \}\);/.test(playerCode) && /send\('noteOn', note, d\.velocity\);/.test(playerCode));
+  && /if \(sustain\) fire\(\{ type: 'sustain', value: true \}, keys, emit, visual\);/.test(playerCode)
+  && /emit\('noteOn', note, d\.velocity\);/.test(playerCode));
 check('main.js : commandes de la carte (pause, reprise, −5 s, aller à) et position envoyée toutes les 250 ms',
   mainJs.includes("document.addEventListener('copilot-example-control'") && /exampleTicker = setInterval\(sendExampleProgress, 250\);/.test(mainJs)
   && mainJs.includes("new CustomEvent('copilot-example-progress'") && /else if \(action === 'back'\) demoPlayer\.seek\(demoPlayer\.position\(\) - /.test(mainJs));
@@ -626,8 +627,9 @@ check('« Plus de détails » sous la dernière réponse seulement ; les erreurs
 const mainCode = stripComments(mainJs);
 check('Le clavier reçoit « show » / « hide » : la touche sans le son ni la sortie MIDI',
   /const display = type === 'show' \|\| type === 'hide';\s*const toOutput = !display && isMidiOutputActive\(\);/.test(mainCode)
-  && /if \(type === 'noteOn' \|\| type === 'show'\) handleNoteOn\(a - state\.transpose, b, true, !toOutput && !display\);/.test(mainCode)
-  && /else if \(type === 'noteOff' \|\| type === 'hide'\) handleNoteOff\(a - state\.transpose, true, !toOutput && !display\);/.test(mainCode));
+  && /const audible = !toOutput && !display && !audioScheduled;/.test(mainCode)
+  && /if \(type === 'noteOn' \|\| type === 'show'\) handleNoteOn\(a - state\.transpose, b, true, audible\);/.test(mainCode)
+  && /else if \(type === 'noteOff' \|\| type === 'hide'\) handleNoteOff\(a - state\.transpose, true, audible\);/.test(mainCode));
 check('Pause : le son s\'arrête, le curseur recalcule les touches enfoncées à chaque instant',
   /function pause\(\) \{[\s\S]*?releaseAll\(\);[\s\S]*?showAt\(pausedAt\);/.test(playerCode)
   && /if \(paused\) \{\s*pausedAt = at;\s*showAt\(at\);/.test(playerCode)
@@ -682,9 +684,8 @@ check('La barre de lecture : le choix de vitesse (0,25× à 2×), retenu, passé
   && /\{ tempo, pedal, rate: Number\(e\.detail\.rate\) \|\| 1 \}/.test(mainCode)
   && /else if \(action === 'rate'\) demoPlayer\.setRate\(Number\(e\.detail\.rate\) \|\| 1\);/.test(mainCode)
   && /function setRate\(rate\) \{/.test(playerCode) && /const MIN_RATE = 0\.25;\s*const MAX_RATE = 2;/.test(playerCode));
-check('La vitesse change sans coupure : rien n\'est relâché ni rejoué, la suite est reprogrammée',
-  /function setRate\(rate\) \{[\s\S]*?clearTimers\(\);\s*fromBeat = at;\s*startedAt = now\(\) \+ wait;\s*schedule\(at\);/.test(playerCode)
-  && !/function setRate\(rate\) \{[^}]*releaseAll\(\)/.test(playerCode));
+// La continuité de la vitesse est exercée avec les deux horloges dans
+// practice-demo.test.js et audio/test-scheduled-demo-audio.js.
 check('Règle 8 : à « ralentis », le Copilote rappelle où se règle la vitesse (« Vitesse », sous l\'exemple)',
   readText('src/pedagogie/copilot-client.js').includes('dans sa barre de lecture (« Vitesse » : de 0,25× à 2×, par pas de 0,05) : son choix est gardé pour les exemples suivants.'));
 check('Vitesse et pédale sur la ligne du dessous, à droite (la première ligne garde sa place au curseur)',

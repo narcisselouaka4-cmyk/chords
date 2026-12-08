@@ -1,3 +1,5 @@
+import { createScheduledVoices } from './scheduled-demo-audio.js';
+
 // [Claude] — 2026-11-04 — `latencyHint: 'interactive'` demandé EXPLICITEMENT.
 // Narcisse joue sur un clavier MIDI et s'enregistre : un retard entre la touche
 // et le son lui fait décaler son jeu, et c'est ce jeu décalé qui part dans
@@ -50,7 +52,7 @@ export function setModulation(value) {
   }
 }
 
-function attachExpression(nodes) {
+function attachExpression(nodes, when) {
   nodes.expressionTargets = (nodes.pitchTargets || nodes.oscillators)
     .map((source) => ({ param: source.detune, base: source.detune.value }));
   const vibrato = audioCtx.createOscillator();
@@ -62,7 +64,7 @@ function attachExpression(nodes) {
     param.value = base + pitchBend * 200;
     depth.connect(param);
   }
-  vibrato.start();
+  vibrato.start(when);
   nodes.vibratoDepth = depth;
   nodes.oscillators.push(vibrato);
   nodes.gains.push(depth);
@@ -311,11 +313,10 @@ function nearestSampleFor(midi) {
  * par playbackRate (au plus une tierce mineure — l'écart de timbre reste
  * inaudible). Retourne null si aucun échantillon n'est chargé.
  */
-function playSampledPianoNote(midi, velocity, output) {
+function playSampledPianoNote(midi, velocity, output, now) {
   const sampleNote = nearestSampleFor(midi);
   if (sampleNote === null) return null;
 
-  const now = audioCtx.currentTime;
   const source = audioCtx.createBufferSource();
   source.buffer = pianoSampleBuffers.get(sampleNote);
   const semitones = midi - sampleNote;
@@ -377,9 +378,8 @@ function partialFrequency(freq, n, inharmonicB) {
   return freq * n * Math.sqrt(1 + inharmonicB * n * n);
 }
 
-function playPianoNote(midi, velocity, output) {
+function playPianoNote(midi, velocity, output, now) {
   const freq = midiToFrequency(midi);
-  const now = audioCtx.currentTime;
 
   // B inharmonique par registre : les graves ont des cordes raides (B fort),
   // les aigus des cordes fines (B faible).
@@ -467,9 +467,8 @@ function playPianoNote(midi, velocity, output) {
 // tient longuement, surtout dans les graves. Décroissance par registre et
 // index FM qui s'apaise au fil de la note (le « tine » mordant de l'attaque
 // laisse place au corps).
-function playRhodesNote(midi, velocity, output) {
+function playRhodesNote(midi, velocity, output, now) {
   const freq = midiToFrequency(midi);
-  const now = audioCtx.currentTime;
 
   // Graves ronds et longs, aigus plus courts — profil mesuré d'un Rhodes réel.
   const decaySec = Math.max(1.6, 10 * Math.pow(2, -(midi - 30) / 24));
@@ -582,25 +581,31 @@ function playVoice(voices, midi, velocity = 0.8) {
     voices.released.delete(midi);
   }
 
+  voices.active.set(midi, startVoice(midi, vel, voices.output, audioCtx.currentTime));
+}
+
+/** Bus du lecteur partagé, isolé des touches et de la pédale du pianiste. */
+export function createScheduledDemoAudio() {
+  return createScheduledVoices({ context: audioCtx, destination: synthOutput, startVoice });
+}
+
+function startVoice(midi, velocity, output, when) {
   let nodes = null;
   if (synthMode === 'piano') {
-    // Sampler d'abord : échantillons prêts → note réelle. Sinon on amorce le
-    // chargement (la TOUTE première note d'une session peut retomber sur le
-    // moteur synthétique le temps du décodage — un seul frais de départ).
+    // Tant que les échantillons se chargent, le même piano de secours reste disponible.
     if (pianoSampleBuffers.size > 0) {
-      nodes = playSampledPianoNote(midi, vel, voices.output);
+      nodes = playSampledPianoNote(midi, velocity, output, when);
     } else {
       ensurePianoSamples();
     }
   }
   if (nodes === null) {
     nodes = synthMode === 'rhodes'
-      ? playRhodesNote(midi, vel, voices.output)
-      : playPianoNote(midi, vel, voices.output);
+      ? playRhodesNote(midi, velocity, output, when)
+      : playPianoNote(midi, velocity, output, when);
   }
-
-  attachExpression(nodes);
-  voices.active.set(midi, nodes);
+  attachExpression(nodes, when);
+  return nodes;
 }
 
 // Pédale sustain du synthé : une note relâchée pédale enfoncée continue de

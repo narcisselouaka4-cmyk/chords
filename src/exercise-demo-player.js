@@ -23,6 +23,8 @@
 // s'arrête quand le doigt se lève.
 
 const START_DELAY_MS = 80;
+const AUDIO_LOOKAHEAD_MS = 180;
+const AUDIO_TICK_MS = 16;
 /** [Claude] — 2026-10-04 — Vitesses de lecture permises (1 : le tempo de la démo). */
 const MIN_RATE = 0.25;
 const MAX_RATE = 2;
@@ -99,7 +101,8 @@ export function withoutPedal(events) {
 
 /**
  * @param {{
- *   send: (type: 'noteOn'|'noteOff'|'sustain'|'show'|'hide', a: number|boolean, b?: number) => void,
+ *   send: (type: 'noteOn'|'noteOff'|'sustain'|'show'|'hide', a: number|boolean, b?: number, audioScheduled?: boolean) => void,
+ *   getScheduledAudio?: () => ({now: () => number, send: Function, cancelAfter: Function, stop: Function}|null),
  *   onStep?: (step: number) => void,
  *   onPassing?: (after: number) => void, // accord de passage joué après l'accord `after`
  *   onEnd?: (reason: 'finished'|'stopped') => void,
@@ -107,9 +110,11 @@ export function withoutPedal(events) {
  *   setTimer?: (fn: Function, ms: number) => any,
  *   clearTimer?: (id: any) => void,
  *   now?: () => number, // horloge en millisecondes (simulée dans les tests)
- * }} options - `show` / `hide` : allumer / éteindre une touche sans le son
+ * }} options - `show` / `hide` : allumer / éteindre une touche sans le son.
+ * Avec une sortie anticipée, `send` reçoit true en quatrième argument : le son
+ * est déjà programmé sur l'horloge de cette sortie (en millisecondes).
  */
-export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setTimer = setTimeout, clearTimer = clearTimeout, now = defaultNow }) {
+export function createDemoPlayer({ send, getScheduledAudio, onStep, onPassing, onEnd, onStart, setTimer = setTimeout, clearTimer = clearTimeout, now = defaultNow }) {
   let timers = [];
   const held = new Map(); // note → nombre d'appuis en cours
   // [Claude] — 2026-10-04 — Touches allumées sans le son (en pause) : note → force.
@@ -133,36 +138,44 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
   // [Claude] — 2026-10-04 — Les évènements programmés et pas encore joués (leur rang dans
   // `demo.events`) : un changement de vitesse ne reprogramme qu'eux, sans rien rejouer.
   let pending = new Set();
+  let audio = null;
+  let audioTimer;
+  let pumpAudio;
+  const clock = () => audio ? audio.now() : now();
+  const sendVisual = (...event) => {
+    if (audio) send(event[0], event[1], event[2], true);
+    else send(...event);
+  };
 
-  function fire(event) {
+  function fire(event, keys = held, emit = sendVisual, visual = true) {
     switch (event.type) {
       case 'noteOn': {
-        const count = held.get(event.note) || 0;
+        const count = keys.get(event.note) || 0;
         // Note déjà tenue : on la relâche pour la rejouer (nouvelle attaque).
-        if (count > 0) send('noteOff', event.note);
-        send('noteOn', event.note, event.velocity);
-        held.set(event.note, count + 1);
+        if (count > 0) emit('noteOff', event.note);
+        emit('noteOn', event.note, event.velocity);
+        keys.set(event.note, count + 1);
         break;
       }
       case 'noteOff': {
-        const count = held.get(event.note) || 0;
+        const count = keys.get(event.note) || 0;
         if (count <= 1) {
-          held.delete(event.note);
-          if (count === 1) send('noteOff', event.note);
+          keys.delete(event.note);
+          if (count === 1) emit('noteOff', event.note);
         } else {
-          held.set(event.note, count - 1);
+          keys.set(event.note, count - 1);
         }
         break;
       }
       case 'sustain':
-        pedal = Boolean(event.value);
-        send('sustain', pedal);
+        if (visual) pedal = Boolean(event.value);
+        emit('sustain', Boolean(event.value));
         break;
       case 'step':
-        onStep?.(event.step);
+        if (visual) onStep?.(event.step);
         break;
       case 'passing':
-        onPassing?.(event.passing);
+        if (visual) onPassing?.(event.passing);
         break;
       default:
         break;
@@ -170,9 +183,10 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
   }
 
   function releaseAll() {
-    for (const note of held.keys()) send('noteOff', note);
+    audio?.stop(clock());
+    for (const note of held.keys()) sendVisual('noteOff', note);
     held.clear();
-    if (pedal) send('sustain', false);
+    if (pedal) sendVisual('sustain', false);
     pedal = false;
   }
 
@@ -201,22 +215,26 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
   }
 
   function clearTimers() {
+    if (audioTimer != null) clearTimer(audioTimer);
+    audioTimer = null;
+    pumpAudio = null;
     timers.forEach((id) => clearTimer(id));
     timers = [];
   }
 
   /** Où en est la lecture, en temps de la démo. */
-  function position() {
+  function positionAt(at) {
     if (!demo) return 0;
     if (paused) return pausedAt;
     if (!playing) return 0;
-    return Math.min(demo.endBeat, fromBeat + Math.max(0, now() - startedAt) / demo.msPerBeat);
+    return Math.min(demo.endBeat, fromBeat + Math.max(0, at - startedAt) / demo.msPerBeat);
   }
+  const position = () => positionAt(clock());
 
   /** Point commun de départ pour la batterie : phase à l'instant prévu,
    * attente initiale du piano comprise. Les millisecondes sont relatives. */
   function syncPoint(leadMs = 30) {
-    const at = now();
+    const at = clock();
     const delayMs = Math.max(0, leadMs, playing ? startedAt - at : 0);
     const beat = playing && demo
       ? Math.min(demo.endBeat, fromBeat + Math.max(0, at + delayMs - startedAt) / demo.msPerBeat)
@@ -232,6 +250,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
     paused = false;
     token = null;
     demo = null;
+    audio = null;
     onEnd?.('finished');
   }
 
@@ -248,32 +267,89 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
     const at = Math.max(0, Math.min(Number(beat) || 0, endBeat));
     const { held: down, pedal: sustain, lastStep } = stateAt(events, at);
     fromBeat = at;
-    startedAt = now() + delayMs;
+    startedAt = clock() + delayMs;
     playing = true;
     paused = false;
     if (notifyStart) onStart?.();
     if (!playing || token !== current) return;
-    const chase = () => {
-      if (token !== current) return;
-      if (lastStep) fire(lastStep);
-      if (sustain) fire({ type: 'sustain', value: true });
+    const chase = (keys, emit, visual) => {
+      if (lastStep) fire(lastStep, keys, emit, visual);
+      if (sustain) fire({ type: 'sustain', value: true }, keys, emit, visual);
       // Une seule attaque par note tenue, même tenue deux fois.
       for (const [note, d] of down) {
-        send('noteOn', note, d.velocity);
-        held.set(note, d.count);
+        emit('noteOn', note, d.velocity);
+        keys.set(note, d.count);
       }
     };
-    // [Claude] — 2026-10-04 — Reprise (sans délai) : tout de suite, pour que les touches
-    // figées ne s'éteignent pas une image avant de se rallumer.
-    if (at > 0) {
-      if (delayMs > 0) timers.push(setTimer(chase, delayMs));
-      else chase();
+    // Le lecteur vidéo de superposition fournit sa propre horloge et ses minuteurs.
+    if (!audio && at > 0) {
+      const restore = () => { if (token === current) chase(held, sendVisual, true); };
+      if (delayMs > 0) timers.push(setTimer(restore, delayMs));
+      else restore();
     }
     pending = new Set();
     events.forEach((e, i) => {
       if (!playedBefore(e, at)) pending.add(i);
     });
-    schedule(at);
+    if (audio) scheduleAudio(at > 0 ? chase : null);
+    else schedule(at);
+  }
+
+  /** Un tic programme d'abord le son ; les callbacks d'interface attendent l'heure de lecture. */
+  function scheduleAudio(chase = null) {
+    const { events, endBeat, msPerBeat } = demo;
+    const queue = [...pending];
+    const keys = new Map(held);
+    const timeOf = (beat) => startedAt + Math.max(0, beat - fromBeat) * msPerBeat;
+    const finishAt = timeOf(endBeat) + 250;
+    let audioIndex = 0;
+    let visualIndex = 0;
+    let chaseAudio = chase;
+    let chaseVisual = chase;
+
+    const pump = (at, horizon = AUDIO_LOOKAHEAD_MS) => {
+      const until = at + horizon;
+      const emitter = (time) => {
+        const when = Math.max(time, at);
+        return (type, a, b) => audio.send(type, a, b, when);
+      };
+      if (chaseAudio && startedAt <= until) {
+        chaseAudio(keys, emitter(startedAt), false);
+        chaseAudio = null;
+      }
+      while (audioIndex < queue.length) {
+        const time = events[queue[audioIndex]].time;
+        const when = timeOf(time);
+        if (when > until) break;
+        // Même horodatage pour toutes les notes de l'accord, même si ce tic arrive en retard.
+        const emit = emitter(when);
+        do {
+          fire(events[queue[audioIndex++]], keys, emit, false);
+        } while (events[queue[audioIndex]]?.time === time);
+      }
+
+      if (chaseVisual && startedAt <= at) {
+        const restore = chaseVisual;
+        chaseVisual = null;
+        restore(held, sendVisual, true);
+        if (pumpAudio !== pump) return;
+      }
+      while (visualIndex < queue.length && timeOf(events[queue[visualIndex]].time) <= at) {
+        const i = queue[visualIndex++];
+        pending.delete(i);
+        fire(events[i]);
+        if (pumpAudio !== pump) return;
+      }
+      if (at >= finishAt) finish();
+    };
+    pumpAudio = pump;
+    const tick = () => {
+      if (pumpAudio !== pump) return;
+      audioTimer = null;
+      pump(clock());
+      if (pumpAudio === pump) audioTimer = setTimer(tick, AUDIO_TICK_MS);
+    };
+    tick();
   }
 
   /**
@@ -315,6 +391,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
    */
   function play({ events, beats }, { tempo = 72, pedal: usePedal = true, rate = 1, startDelay = START_DELAY_MS, position = 0, paused: startPaused } = {}) {
     stop(false);
+    audio = getScheduledAudio?.() ?? null;
     withPedal = usePedal !== false;
     speed = clampRate(rate);
     const sorted = events.map((e, i) => ({ e, i })).sort((a, b) => a.e.time - b.e.time || a.i - b.i).map(({ e }) => e);
@@ -395,20 +472,35 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
   function setRate(rate) {
     speed = clampRate(rate);
     if (!demo) return false;
-    const at = position();
-    demo.msPerBeat = 60000 / (demo.tempo * speed);
-    if (!playing) return true;
+    const atTime = clock();
+    const at = positionAt(atTime);
+    const nextMsPerBeat = 60000 / (demo.tempo * speed);
+    if (!playing || (audio && !pumpAudio)) {
+      demo.msPerBeat = nextMsPerBeat;
+      return true;
+    }
     // Le départ attendu (les 80 ms du début) reste attendu.
-    const wait = Math.max(0, startedAt - now());
+    const wait = Math.max(0, startedAt - atTime);
     // Une reprise dont l'état n'est pas encore rejoué repart simplement.
     if (wait > 0 && fromBeat > 0) {
+      demo.msPerBeat = nextMsPerBeat;
       startFrom(at, wait);
       return true;
     }
+    if (audio) {
+      const current = pumpAudio;
+      // Conserver les attaques et relâchements déjà partis, y compris si
+      // l'affichage a pris du retard. Seul l'avenir est annulé et recalculé.
+      current(atTime, 0);
+      if (pumpAudio !== current) return true;
+      audio.cancelAfter(atTime);
+    }
     clearTimers();
+    demo.msPerBeat = nextMsPerBeat;
     fromBeat = at;
-    startedAt = now() + wait;
-    schedule(at);
+    startedAt = atTime + wait;
+    if (audio) scheduleAudio();
+    else schedule(at);
     return true;
   }
 
@@ -422,6 +514,7 @@ export function createDemoPlayer({ send, onStep, onPassing, onEnd, onStart, setT
     demo = null;
     releaseAll();
     hideShown();
+    audio = null;
     if (wasActive && notify) onEnd?.('stopped');
   }
 
