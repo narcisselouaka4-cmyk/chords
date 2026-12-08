@@ -125,3 +125,8 @@ const coverCode = readFileSync(new URL('../ui/components/cover-keyboard.js', imp
 assert.match(coverCode, /paint\(playing\.videoOnly \? new Map\(\)/);
 assert.match(coverCode, /const visible = Boolean\(!playing\.videoOnly && item/);
 assert.match(coverCode, /showBase\(!playing\.videoOnly && span/);
+
+// Le rejeu audio ne doit pas être ralenti quand la fenêtre passe à l'arrière-plan.
+const electronCode = readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
+assert.match(electronCode, /backgroundThrottling: false/);
+assert.match(electronCode, /disable-backgrounding-occluded-windows/);

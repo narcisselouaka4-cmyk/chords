@@ -62,6 +62,8 @@ try {
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('disable-gpu');
 app.commandLine.appendSwitch('disable-software-rasterizer');
+// [Claude] — 2026-12-08 — Fenêtre recouverte par une autre : ne pas la mettre en veille (rejeu audio).
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 // [Claude] — 2026-11-04 — Retard entre la touche et le son. Narcisse joue au
 // clavier MIDI et s'enregistre : s'il entend son jeu en retard, il décale son
@@ -105,6 +107,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      // [Claude] — 2026-12-08 — Le rejeu programme ses notes 180 ms à l'avance avec une minuterie ;
+      // en arrière-plan Chromium la ralentit à ~1 s et le son se hache dès qu'on change de fenêtre.
+      backgroundThrottling: false,
     },
   });
 
