@@ -203,7 +203,7 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
     for (const [scope, label] of labels) {
       const items = timelines.get(shift).get(scope) || [];
       const item = items[lastStarted(items, seconds)];
-      const visible = Boolean(item && item.end > seconds && (!hand || scope === 'both' || scope === hand));
+      const visible = Boolean(!playing.videoOnly && item && item.end > seconds && (!hand || scope === 'both' || scope === hand));
       if (visible) active.push({ item, label });
       if (label.node.hidden === visible) {
         label.node.hidden = !visible;
@@ -259,9 +259,9 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
         if (label.node.style.left !== left) label.node.style.left = left;
       });
     }
-    // [Claude] — 2026-12-08 — Les touches ne s'allument que pendant le rejeu du Copilote (Narcisse) ;
-    // la vidéo seule garde ses étiquettes de technique et la progression.
-    paint(playing.lightKeys === false ? new Map()
+    // [Claude] — 2026-12-08 — Touches et étiquettes de technique seulement pendant le rejeu du Copilote
+    // (Narcisse) ; la vidéo seule ne garde que la progression.
+    paint(playing.videoOnly ? new Map()
       : new Map([...coverNoteColors(notes, active.map(({ item }) => item), playing)]
         .filter(([midi]) => keyNodes.has(midi)).map(([midi, family]) => [keyNodes.get(midi), family])));
   }

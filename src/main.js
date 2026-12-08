@@ -3006,7 +3006,7 @@ function initPracticeExercise() {
           isShown: (midi) => state.playbackNotes.has(midi) };
       }
       const video = coverVideoFrame();
-      return video ? { ...video, identity: video.reading, lightKeys: false } : null;
+      return video ? { ...video, identity: video.reading, videoOnly: true } : null;
     },
   });
   demoHooks.onVisual = () => {
