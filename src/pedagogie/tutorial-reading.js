@@ -8,7 +8,7 @@ import { normalizeTranscription, alignNarration } from './transcription.js';
 import { eventsFromTranscription } from './teacher-notes.js';
 import { buildDrawnVideoAnalysis } from './drawn-video-analysis.js';
 import { withMeasuredVelocity } from './dynamics.js';
-import { READING_REVISION, isCurrentImageReader } from './tutorial-memory.js';
+import { READING_REVISION, ROLL_SOUND_READING_REVISION, isCurrentImageReader } from './tutorial-memory.js';
 import { cleanTeacherNotes } from './teacher-activity.js';
 import { NARRATION_REASON } from './glossary.js';
 
@@ -261,6 +261,7 @@ export async function readTutorial({ api, path, duration, signal, report, origin
     built.pedals = [];
     built.rollSpeed = result.rollSpeed;
     built.rollRevision = result.rollRevision;
+    built.rollSoundRevision = ROLL_SOUND_READING_REVISION;
     built.imageReaderRevision = result.readerRevision;
     built.notesSource = 'image (barres défilantes)';
   } else {
@@ -309,7 +310,7 @@ export async function readTutorial({ api, path, duration, signal, report, origin
         job.keyboard = keyboardReading({ implemented: false, reason: 'sparse-image' });
         job.analysis = { ...buildVideoAnalysis({ geometry: result.geometry, narration, rollDuration: job.duration }),
           source: built.source, format: built.format, notesSource: built.notesSource, imageReaderRevision: built.imageReaderRevision,
-          rollRevision: built.rollRevision,
+          rollRevision: built.rollRevision, rollSoundRevision: built.rollSoundRevision,
           readingRevision: READING_REVISION, soundCheck: merged.report, noteEvents: [], pedals: [] };
         report({ keyboard: job.keyboard });
         note({ message: IMAGE_READING_FAILED, tone: 'info',

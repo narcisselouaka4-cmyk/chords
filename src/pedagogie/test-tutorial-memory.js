@@ -1,6 +1,6 @@
 // [Claude] — 2026-10-03 — Pédagogie IA, lot 5 : la mémoire des tutoriels
 // (tutorial-memory.js), avec un faux disque. Sans DOM ni Electron.
-import { memoryKey, memoryDir, packAnalysis, unpackAnalysis, cardDuration, createTutorialMemory, MEMORY_VERSION, thumbnailTime, thumbnailArgs, READING_REVISION, IMAGE_READER_REVISION, ROLL_READING_REVISION, isCurrentImageReader, staleImageReading } from './tutorial-memory.js';
+import { memoryKey, memoryDir, packAnalysis, unpackAnalysis, cardDuration, createTutorialMemory, MEMORY_VERSION, thumbnailTime, thumbnailArgs, READING_REVISION, IMAGE_READER_REVISION, ROLL_READING_REVISION, ROLL_SOUND_READING_REVISION, isCurrentImageReader, staleImageReading } from './tutorial-memory.js';
 
 let passed = 0;
 let failed = 0;
@@ -57,9 +57,16 @@ check('fichier remplacé (autre taille ou autre date) : relu', unpackAnalysis(pa
 const drawnOld = packAnalysis({ path: PATH, stat: STAT, analysis: { ...ANALYSIS, source: 'video', notesSource: 'image (clavier dessiné)', readingRevision: 1 } });
 const drawnNew = packAnalysis({ path: PATH, stat: STAT, analysis: { ...ANALYSIS, source: 'video', notesSource: 'image (clavier dessiné)', readingRevision: READING_REVISION, imageReaderRevision: IMAGE_READER_REVISION } });
 const rollSaved = { ...drawnNew, analysis: { ...drawnNew.analysis, notesSource: 'image (barres défilantes)' } };
+const currentRoll = { ...rollSaved, analysis: { ...rollSaved.analysis, rollRevision: ROLL_READING_REVISION } };
 check('Les barres sont relues sans changer la révision du clavier dessiné',
-  unpackAnalysis(rollSaved, STAT) === null && unpackAnalysis(drawnNew, STAT) === drawnNew
-  && Boolean(unpackAnalysis({ ...rollSaved, analysis: { ...rollSaved.analysis, rollRevision: ROLL_READING_REVISION } }, STAT)));
+  unpackAnalysis(rollSaved, STAT) === null && unpackAnalysis(drawnNew, STAT) === drawnNew);
+check('Les barres à jour à l’image mais antérieures aux nuances par fenêtre sont relues',
+  unpackAnalysis(currentRoll, STAT) === null
+  && Boolean(unpackAnalysis({ ...currentRoll, analysis: { ...currentRoll.analysis, rollSoundRevision: ROLL_SOUND_READING_REVISION } }, STAT)));
+check('Les barres déjà alignées avec une horloge globale restent en mémoire',
+  Boolean(unpackAnalysis({ ...currentRoll, analysis: {
+    ...currentRoll.analysis, soundCheck: { reliable: true, performanceAlignment: 0 },
+  } }, STAT)));
 check('Une analyse partielle en révision 14 reste valide pour un clavier dessiné',
   Boolean(unpackAnalysis({ ...drawnNew, analysis: { ...drawnNew.analysis, coverage: [], readingRevision: 14 } }, STAT))
   && unpackAnalysis({ ...rollSaved, analysis: { ...rollSaved.analysis, coverage: [], readingRevision: 14, rollRevision: 1 } }, STAT) === null);

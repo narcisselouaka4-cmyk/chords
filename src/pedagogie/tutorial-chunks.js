@@ -161,11 +161,13 @@ export function mergeTutorialParts(parts, duration, chapters = []) {
   const key = sorted.every((part) => keyName(part.key) === keyName(first.key)) ? first.key : null;
   const concepts = collectConcepts(segments, { key });
   const allPedals = sorted.every((part) => Array.isArray(part.pedals));
+  const rolls = sorted.filter(part => part.rollRevision != null);
+  const rollRevisionFor = (name) => rolls.every(part => part[name] === rolls[0]?.[name]) ? rolls[0]?.[name] : 0;
   const analysis = {
     source: first.source, format: first.format, keyboard: first.keyboard,
     notesSource: mixed ? 'image ou audio selon le passage' : first.notesSource,
     readingRevision: READING_REVISION, imageReaderRevision: first.imageReaderRevision,
-    rollRevision: first.rollRevision,
+    rollRevision: rollRevisionFor('rollRevision'), rollSoundRevision: rollRevisionFor('rollSoundRevision'),
     segments, noteEvents, coverage, activity: sorted.flatMap((part) => part.activity),
     chapters: chapters.length ? chapters : inferredTutorialChapters({ coverage, parts: sorted, segments, speech }),
     ...(allPedals ? { pedals: seamEvents(sorted, 'pedals', (a, b) => a.start <= b.start && a.end > b.start) } : {}),

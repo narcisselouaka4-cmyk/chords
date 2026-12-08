@@ -86,6 +86,8 @@ export const IMAGE_READER_REVISION = 2;
 // 8 : [Codex] — 2026-12-07 — Bords masqués, deux barres superposées et transitions de cadence.
 // 9 : [Codex] — 2026-12-08 — Contours intermittents écartés et mains attribuées par attaque.
 export const ROLL_READING_REVISION = 9;
+// 1 : Nuances des barres recoupées sur des fenêtres où le retard son-image est stable.
+export const ROLL_SOUND_READING_REVISION = 1;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION
@@ -96,8 +98,12 @@ export function staleImageReading(analysis) {
   if (!analysis) return false;
   const drawn = analysis.source === 'video' || /clavier dessiné/.test(String(analysis.notesSource || ''));
   const revision = Number(analysis.readingRevision) || 1;
-  if ((analysis.rollRevision != null || analysis.rollSpeed || analysis.notesSource === 'image (barres défilantes)')
-    && analysis.rollRevision !== ROLL_READING_REVISION) return true;
+  if (analysis.rollRevision != null || analysis.rollSpeed || analysis.notesSource === 'image (barres défilantes)') {
+    if (analysis.rollRevision !== ROLL_READING_REVISION) return true;
+    const sound = analysis.soundCheck;
+    const needsWindows = !sound || (sound.reliable && sound.performanceAlignment == null && sound.reason !== 'sparse-image');
+    if (needsWindows && analysis.rollSoundRevision !== ROLL_SOUND_READING_REVISION) return true;
+  }
   if (drawn) return revision < DRAWN_READING_REVISION || analysis.imageReaderRevision !== IMAGE_READER_REVISION;
   return (analysis.source === 'audio' || analysis.source === 'v2n') && revision < SPEECH_READING_REVISION;
 }

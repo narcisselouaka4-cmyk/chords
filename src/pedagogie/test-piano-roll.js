@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createBlankFrame, fillRect } from './frame.js';
 import { pianoRollGeometry, readRollBars, rollNoteEvents } from './piano-roll.js';
 import { IMAGE_READING_FAILED } from './sound-reconcile.js';
-import { IMAGE_READER_REVISION, ROLL_READING_REVISION } from './tutorial-memory.js';
+import { IMAGE_READER_REVISION, ROLL_READING_REVISION, ROLL_SOUND_READING_REVISION } from './tutorial-memory.js';
 import { readTutorial } from './tutorial-reading.js';
 import { guessHands, passageExample } from './teacher-notes.js';
 import { sendCopilotMessage } from './copilot-client.js';
@@ -431,6 +431,9 @@ const corroborated = await readTutorial({
   path: '/test/solo.mp4', duration: 11, signal: new AbortController().signal, report: () => {},
 });
 assert.equal(corroborated.analysis.soundCheck.heardOnly, 1);
+assert.equal(corroborated.analysis.rollSoundRevision, ROLL_SOUND_READING_REVISION);
+const corroboratedPart = tutorialPart(corroborated, { start: 0, end: 11, readStart: 0 }, 11);
+assert.equal(mergeTutorialParts([corroboratedPart], 11).analysis.rollSoundRevision, ROLL_SOUND_READING_REVISION);
 assert.deepEqual(corroborated.analysis.noteEvents.map(({ midi, start, end }) => ({ midi, start, end })), image);
 
 const replay = passageExample([{ midi: 60, start: 12, end: 12.5 }, { midi: 62, start: 93, end: 94 }],

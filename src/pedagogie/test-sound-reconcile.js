@@ -251,5 +251,40 @@ const heard = () => Array.from({ length: 10 }, (_, i) => snd(60 + (i % 5) * 2, 1
   check('hors de la parole : la lacune est comblée comme avant', silent.report.addedGap === 3 && silent.report.speechSkipped === 0);
 }
 
+{
+  const phrase = (from) => Array.from({ length: 12 }, (_, i) => img(60 + i % 7, from + 0.26 * i));
+  const left = phrase(0.5);
+  const right = phrase(8.5);
+  const unstable = phrase(4.5);
+  const image = [...left, ...unstable, ...right];
+  const at = (n, shift, velocity) => snd(n.midi, n.start + shift, n.start + shift + 0.2, velocity);
+  const sound = [...left.map(n => at(n, 0.135, 91)), ...right.map(n => at(n, -0.13, 61)),
+    ...unstable.map((n, i) => at(n, i % 2 ? 0.21 : -0.21, 105))];
+  const options = { imageIsAuthority: true, spans: [{ start: 0, end: 12 }] };
+  const r = reconcileWithSound(image, sound, options);
+  check('Barres : deux retards contradictoires recoupent les forces des deux passages',
+    r.report.performanceAlignment === null && r.report.velocityMeasured === 24
+    && r.notes.every((n, i) => n.start === image[i].start && n.end === image[i].end
+      && (n.start < 4 ? n.velocity === 91 / 127 : n.start >= 8 ? n.velocity === 61 / 127 : !n.velocitySource)));
+
+  const ambiguous = [img(81, 2.00), img(81, 2.04), img(84, 2.50)];
+  const withRepeats = reconcileWithSound([...image, ...ambiguous], [...sound,
+    snd(81, 2.155, 2.355, 99), snd(84, 2.62, 2.82, 99), snd(84, 2.65, 2.85, 100)], options);
+  check('Barres : deux frappes vues pour une entendue et le cas inverse restent sans force individuelle',
+    withRepeats.report.velocityMeasured === 24
+    && withRepeats.notes.filter(n => n.midi >= 81).every(n => n.velocitySource === undefined));
+
+  const acrossEdge = reconcileWithSound([...image, img(85, 3.95)],
+    [...sound, snd(85, 4.085, 4.285, 105)], options);
+  check('Barres : même à la bonne hauteur et au bon retard, une paire ne chevauche pas une frontière',
+    acrossEdge.report.velocityMeasured === 24 && !acrossEdge.notes.find(n => n.midi === 85).velocitySource);
+
+  const interrupted = reconcileWithSound(image, sound.map(s =>
+    s.onset > 2.45 && s.onset < 4 ? { ...s, onset: s.onset - 0.2, offset: s.offset - 0.2 } : s), options);
+  check('Barres : une rupture interne l’emporte sur le retard majoritaire de la fenêtre',
+    interrupted.notes.filter(n => n.start < 4).every(n => !n.velocitySource)
+    && interrupted.notes.filter(n => n.start >= 8).every(n => n.velocitySource === 'sound'));
+}
+
 console.log(`\n${pass} réussis, ${fail} échoués`);
 if (fail) process.exit(1);

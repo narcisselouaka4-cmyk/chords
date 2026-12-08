@@ -22,6 +22,7 @@
 //      la fin entendue, si les horloges concordent ; extension bornée, aucune attaque déplacée.
 //   5. EXPRESSION — nuances individuelles des notes confirmées ; sur activation, petits écarts
 //      d'attaque mesurés autour de l'horloge commune, sans quantification ni hasard.
+//      Pour les barres, une horloge globale instable laisse les fenêtres stables fournir les forces.
 // Tout le reste est laissé tel quel : une note entendue sans équivalent à l'image, au milieu d'un
 // accord, peut être une résonance ou un autre instrument — elle est comptée, pas ajoutée.
 //
@@ -79,6 +80,14 @@ const round2 = (x) => Math.round(x * 100) / 100;
 const round3 = (x) => Math.round(x * 1000) / 1000;
 const pc = (midi) => ((midi % 12) + 12) % 12;
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+const VELOCITY_WINDOW_SECONDS = 4;
+const VELOCITY_MATCH_TOLERANCE = 0.035;
+
+function stableShift(offsets, minimum, maxDeviation) {
+  if (offsets.length < minimum) return null;
+  const shift = median(offsets);
+  return median(offsets.map(offset => Math.abs(offset - shift))) <= maxDeviation ? shift : null;
+}
 
 /** Une correspondance de hauteur ne suffit pas : les attaques doivent aussi
  * partager une horloge stable. Les paires éloignées de cette horloge restent
@@ -86,10 +95,9 @@ const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.l
  */
 function alignedMatches(image, matches, options) {
   const pairs = [...matches].filter(([i, s]) => image[i].midi === s.midi);
-  if (pairs.length < options.durationMinMatches) return null;
-  const shift = median(pairs.map(([i, s]) => s.start - image[i].start));
-  const deviations = pairs.map(([i, s]) => Math.abs(s.start - image[i].start - shift));
-  if (median(deviations) > options.durationOnsetTolerance / 2) return null;
+  const shift = stableShift(pairs.map(([i, s]) => s.start - image[i].start),
+    options.durationMinMatches, options.durationOnsetTolerance / 2);
+  if (shift === null) return null;
   return { shift, pairs: pairs.filter(([i, s]) => Math.abs(s.start - image[i].start - shift) <= options.durationOnsetTolerance) };
 }
 
@@ -116,6 +124,79 @@ function refineExpression(image, matches, options, report) {
     report.timingRefined++;
   }
   return aligned;
+}
+
+/** Les correspondances larges donnent un premier retard. Un groupe d'attaques
+ * avec un autre retard stable signale une rupture masquée par la médiane.
+ */
+function windowShift(seeds, options) {
+  if (new Set(seeds.map(seed => seed.imageStart)).size < 3
+    || seeds.at(-1).imageStart - seeds[0].imageStart < 0.25) return null;
+  const deviation = options.durationOnsetTolerance / 2;
+  const shift = stableShift(seeds.map(seed => seed.offset), options.durationMinMatches, deviation);
+  if (shift === null) return null;
+  let low = shift;
+  let high = shift;
+  const size = Math.max(4, Math.ceil(options.durationMinMatches / 2));
+  for (let i = 0; i + size <= seeds.length; i++) {
+    const group = seeds.slice(i, i + size);
+    if (group[0].imageStart === group.at(-1).imageStart) continue;
+    const nearbyShift = stableShift(group.map(seed => seed.offset), size, deviation);
+    if (nearbyShift === null) continue;
+    low = Math.min(low, nearbyShift);
+    high = Math.max(high, nearbyShift);
+    if (high - low > options.durationOnsetTolerance) return null;
+  }
+  return shift;
+}
+
+/** Repli des barres quand une horloge unique ne tient pas. Une paire doit être
+ * unique dans les deux sens, y compris devant une refrappe en bord de fenêtre.
+ */
+function refineWindowVelocities(image, sound, matches, spans, options, report) {
+  const windows = [];
+  const imageByPitch = Map.groupBy(image, n => n.midi);
+  const soundByPitch = Map.groupBy(sound, n => n.midi);
+  const starts = [...matches].sort(([i], [j]) => image[i].start - image[j].start);
+  const tolerance = Math.min(VELOCITY_MATCH_TOLERANCE, options.durationOnsetTolerance);
+  const ranges = spans || [{
+    start: 0, end: image.reduce((end, n) => Math.max(end, n.end ?? n.start), sound.at(-1).end),
+  }];
+  const used = new Set();
+  for (const range of ranges) {
+    for (let start = range.start; start < range.end; start += VELOCITY_WINDOW_SECONDS) {
+      const end = Math.min(range.end, start + VELOCITY_WINDOW_SECONDS);
+      const inside = (n) => n.start >= start && n.start < end;
+      const seeds = starts.filter(([i, s]) => inside(image[i]) && inside(s))
+        .map(([i, s]) => ({ imageStart: image[i].start, offset: s.start - image[i].start }));
+      const shift = windowShift(seeds, options);
+      if (shift === null) continue;
+      const pairs = [];
+      for (const n of image) {
+        if (!inside(n)) continue;
+        const close = s => Math.abs(s.start - n.start - shift) <= tolerance;
+        const candidates = soundByPitch.get(n.midi)?.filter(close);
+        if (candidates?.length !== 1) continue;
+        const [s] = candidates;
+        if (!inside(s) || used.has(s)) continue;
+        const competing = imageByPitch.get(n.midi)
+          .filter(other => Math.abs(s.start - other.start - shift) <= tolerance);
+        if (competing.length === 1) pairs.push([n, s]);
+      }
+      if (pairs.length < options.durationMinMatches || new Set(pairs.map(([n]) => n.start)).size < 3) continue;
+      let measured = 0;
+      for (const [n, s] of pairs) {
+        if (s.velocitySource !== 'sound' || n.velocitySource === 'sound') continue;
+        n.velocity = s.velocity;
+        n.velocitySource = 'sound';
+        used.add(s);
+        measured++;
+      }
+      windows.push({ start: round3(start), end: round3(end), shift: round3(shift), pairs: pairs.length, measured });
+      report.velocityMeasured += measured;
+    }
+  }
+  report.velocityWindows = windows;
 }
 
 /** Certaines animations éteignent la touche avant la fin entendue. La durée
@@ -411,6 +492,9 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
   }
 
   const aligned = (o.refineVelocities || o.refineTiming || o.refineLinks) && refineExpression(image, matches, o, report);
+  if (!aligned && o.imageIsAuthority && o.refineVelocities) {
+    refineWindowVelocities(image, sound, matches, spans, o, report);
+  }
   if (o.refineTiming && aligned) {
     // Les notes ajoutées venaient déjà du son : elles doivent partager la même
     // horloge que les touches recoupées, au lieu d'arriver un décalage trop tard.
