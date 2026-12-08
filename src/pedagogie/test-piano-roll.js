@@ -307,6 +307,14 @@ const [heldNote] = selectPitch(heldWithGlint, 95);
 assert.ok(heldNote && Math.abs(heldNote.start - 1.3) < 0.03 && Math.abs(heldNote.end - 2.6) < 0.03 && heldNote.durationConfirmed,
   `Tenue après un reflet : ${JSON.stringify(heldNote)}`);
 
+// L'étiquette blanche au bas d'une barre colorée, lue sur la colonne voisine, n'est pas une note
+// (Do2 d'une image sous chaque Ré♭2 de Just the Two of Us). Sur des barres blanches, une barre courte reste.
+const labelSliver = [...steadyNotes, { midi: 37, start: 1.9, end: 2.3, color: 4 }, { midi: 36, start: 1.9, end: 1.934, color: 'outline' }];
+assert.equal(selectPitch(scrollingFrames(steadyDistance, labelSliver, 120), 36).length, 0, 'Étiquette prise pour une note voisine');
+assert.equal(selectPitch(scrollingFrames(steadyDistance, labelSliver, 120), 37).length, 1);
+assert.equal(rollNoteEvents(scrollingFrames(steadyDistance, labelSliver, 120), { ...scrollingRoll, overlays: true }, 4)
+  .notes.filter(({ midi }) => midi === 36).length, 1, 'Barres blanches : la note courte reste');
+
 const withBothKeys = adjacentLabelFrames.map(({ t, bars }) => {
   const both = [...bars];
   both.roseKeys = t >= 1.83 && t < 1.98 ? [...bars.roseKeys, 93] : bars.roseKeys;

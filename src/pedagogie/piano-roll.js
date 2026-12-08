@@ -1033,6 +1033,19 @@ export function rollNoteEvents(frames, roll, duration) {
         ...(n.tails.length ? { durationConfirmed: true, durationSource: 'image' } : {}) });
     }
   }
+  // [Claude] — 2026-12-08 — L'étiquette blanche (« Db ») écrite au bas d'une barre colorée déborde sur la
+  // colonne de la blanche voisine : lue comme une barre blanche de quelques pixels, elle donnait une note
+  // d'une image en même temps que l'attaque (Do2 sous chaque Ré♭2, La3 sous chaque La♭3 de Just the Two of
+  // Us). Hauteur d'une étiquette : ~34 ms ; une appoggiature blanche (« B » de 1:14) dure 60 ms et reste.
+  // Pas sur les vidéos à barres blanches (Noir), où une barre blanche courte est une vraie note.
+  if (!roll.overlays) {
+    for (let i = measured.length - 1; i >= 0; i--) {
+      const n = measured[i];
+      if (n.color !== 'outline' || n.end - n.start > 0.042) continue;
+      if (measured.some((o) => typeof o.color === 'number' && o.midi !== n.midi && Math.abs(o.midi - n.midi) <= 2
+        && Math.abs(o.start - n.start) <= window * 2 && o.end - o.start > n.end - n.start)) measured.splice(i, 1);
+    }
+  }
   const hands = assignRollHands(measured, roll.overlays);
   if (!roll.overlays) addLabelledNotes(frames, project, measured, stationary, duration, window);
   if (!measured.length) return null;
