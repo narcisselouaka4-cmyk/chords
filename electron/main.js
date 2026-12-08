@@ -713,8 +713,12 @@ function setupFileSystemIPC() {
   });
 
   ipcMain.handle('files:stat', async (event, filePath) => {
+    // [Claude] — 2026-12-08 — Hors périmètre : réponse « absent », comme un fichier disparu. La recherche
+    // d'une copie déjà analysée sonde d'anciennes vidéos déplacées (dossier tuto/ supprimé) ; chaque
+    // refus remplissait le terminal d'une pile d'erreur.
+    let safePath;
+    try { safePath = await assertAllowedPath(filePath); } catch { return null; }
     try {
-      const safePath = await assertAllowedPath(filePath);
       const st = await fs.stat(safePath);
       return { size: st.size, mtimeMs: st.mtimeMs, isFile: st.isFile(), isDirectory: st.isDirectory() };
     } catch (err) {

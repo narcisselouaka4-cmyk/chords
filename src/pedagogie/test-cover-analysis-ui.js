@@ -130,3 +130,5 @@ assert.match(coverCode, /showBase\(!playing\.videoOnly && span/);
 const electronCode = readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
 assert.match(electronCode, /backgroundThrottling: false/);
 assert.match(electronCode, /disable-backgrounding-occluded-windows/);
+// Un chemin hors périmètre se lit comme un fichier absent (pas de pile d'erreur dans le terminal).
+assert.match(electronCode, /ipcMain\.handle\('files:stat'[\s\S]{0,400}try \{ safePath = await assertAllowedPath\(filePath\); \} catch \{ return null; \}/);
