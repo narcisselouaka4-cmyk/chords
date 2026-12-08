@@ -118,3 +118,8 @@ paintCoverKeys(painted, new Map());
 assert.deepEqual(styled.dataset, {});
 const coverCss = readFileSync(new URL('../ui/components/cover-analysis.css', import.meta.url), 'utf8');
 assert.match(coverCss, /\.note\[data-cover-lit\] \.piano-key \{ fill:/);
+// La vidéo seule n'allume pas les touches : seul le rejeu du Copilote le fait.
+const mainCode = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+assert.match(mainCode, /return video \? \{ \.\.\.video, identity: video\.reading, lightKeys: false \}/);
+const coverCode = readFileSync(new URL('../ui/components/cover-keyboard.js', import.meta.url), 'utf8');
+assert.match(coverCode, /paint\(playing\.lightKeys === false \? new Map\(\)/);

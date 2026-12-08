@@ -86,7 +86,8 @@ export const IMAGE_READER_REVISION = 2;
 // 8 : [Codex] — 2026-12-07 — Bords masqués, deux barres superposées et transitions de cadence.
 // 9 : [Codex] — 2026-12-08 — Contours intermittents écartés et mains attribuées par attaque.
 // 10 : [Codex] — 2026-12-08 — Têtes roses sombres retrouvées par l'étiquette et la frappe du clavier.
-export const ROLL_READING_REVISION = 10;
+// 11 : [Claude] — 2026-12-08 — Fin d'une tenue recueillie par un reflet rendue à la note suivie (Do5 de 0:45).
+export const ROLL_READING_REVISION = 11;
 // 1 : Nuances des barres recoupées sur des fenêtres où le retard son-image est stable.
 // 2 : [Claude] — 2026-12-08 — Retard son-image suivi de proche en proche, tout le morceau écouté ;
 //     dates du jeu entendu pour le rejeu (performanceStart).

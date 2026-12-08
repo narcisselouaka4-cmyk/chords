@@ -297,6 +297,16 @@ const adjacentLabelFrames = scrollingFrames(steadyDistance, [
   return { t, bars: marked };
 });
 assert.equal(selectPitch(adjacentLabelFrames, 93).length, 1, 'La touche éteinte ne refrappe pas à côté de la nouvelle touche');
+// Un reflet d'une image fait naître une tête après la vraie attaque, mais datée avant elle : les queues
+// vues ensuite revenaient au reflet (dernier créé), et la tenue perdait sa fin (Do5 de 0:45 de Just the
+// Two of Us, 46,32 s au lieu de 46,96 s).
+const heldWithGlint = scrollingFrames(steadyDistance, [...steadyNotes, { midi: 95, start: 1.3, end: 2.6, color: 4 }], 120)
+  .map(({ t, bars }) => ({ t, bars: Math.abs(t - 0.9) < 0.001
+    ? [...bars, { midi: 95, bottom: 272, top: 196, head: true, tail: false, color: 'neutral' }] : bars }));
+const [heldNote] = selectPitch(heldWithGlint, 95);
+assert.ok(heldNote && Math.abs(heldNote.start - 1.3) < 0.03 && Math.abs(heldNote.end - 2.6) < 0.03 && heldNote.durationConfirmed,
+  `Tenue après un reflet : ${JSON.stringify(heldNote)}`);
+
 const withBothKeys = adjacentLabelFrames.map(({ t, bars }) => {
   const both = [...bars];
   both.roseKeys = t >= 1.83 && t < 1.98 ? [...bars.roseKeys, 93] : bars.roseKeys;

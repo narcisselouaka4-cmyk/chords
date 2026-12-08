@@ -259,8 +259,11 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
         if (label.node.style.left !== left) label.node.style.left = left;
       });
     }
-    paint(new Map([...coverNoteColors(notes, active.map(({ item }) => item), playing)]
-      .filter(([midi]) => keyNodes.has(midi)).map(([midi, family]) => [keyNodes.get(midi), family])));
+    // [Claude] — 2026-12-08 — Les touches ne s'allument que pendant le rejeu du Copilote (Narcisse) ;
+    // la vidéo seule garde ses étiquettes de technique et la progression.
+    paint(playing.lightKeys === false ? new Map()
+      : new Map([...coverNoteColors(notes, active.map(({ item }) => item), playing)]
+        .filter(([midi]) => keyNodes.has(midi)).map(([midi, family]) => [keyNodes.get(midi), family])));
   }
 
   for (const type of ['playing', 'pause', 'seeked', 'ended', 'emptied', 'ratechange']) video.addEventListener(type, schedule);

@@ -914,6 +914,7 @@ export function rollNoteEvents(frames, roll, duration) {
         if (note && (!note.tails.length || Math.abs(note.end - release) <= window * 2 || release > note.end)) {
           note.reach = Math.max(note.reach, release);
           note.tails.push(release);
+          (note.tailOnsets ??= []).push(onset);
           note.end = agreedEnd(note.tails);
         }
       } else {
@@ -949,6 +950,35 @@ export function rollNoteEvents(frames, roll, duration) {
     // elle les rend à cette note, sans quoi la tenue garde ses seules fausses fins (Just the Two of Us, 0:07).
     // Pas sur des barres blanches : sous le titre de Noir, une vraie note peu suivie n'est pas un reflet.
     const coloured = (n) => n.colors.filter((c) => typeof c === 'number').length * 2 > n.colors.length;
+    // [Claude] — 2026-12-08 — Une queue vue sans tête revient à la dernière note ouverte, dans l'ordre de
+    // création : un reflet d'une image né après la vraie attaque, mais daté avant elle, recueillait ses
+    // fins (Do5 de 0:45, tenu jusqu'à 46,96 s, coupé à 46,32 s). Une fin recueillie par une tête non
+    // suivie revient à la note suivie commencée le plus tard avant elle, si celle-ci suit le reflet.
+    // Seulement vers une note restée sans aucune fin à elle (ailleurs, ses fins font déjà foi), et jamais
+    // par-dessus une autre attaque suivie de la même touche, ni vers une fin qu'une autre attaque tient déjà
+    // (deux Do4 étiquetés à 1:48,5 et 1:48,7, que la même fin réunirait).
+    const received = new Set();
+    for (const stray of notes.filter((n) => !followed(n) && n.tailOnsets?.length)) {
+      const kept = [];
+      const keptOnsets = [];
+      stray.tails.forEach((release, i) => {
+        const onset = stray.tailOnsets[i];
+        if (onset === undefined) { kept.push(release); return; }
+        const owner = notes.filter((n) => followed(n) && n.start <= onset + window && n.start < release)
+          .sort((a, b) => b.start - a.start)[0];
+        const between = owner && notes.some((n) => n !== owner && followed(n) && ((n.start > owner.start + window
+          && n.start < release) || n.tails.some((r) => Math.abs(r - release) <= window * 2)));
+        if (owner && !between && owner.start > stray.start + window && !owner.tails.some((r) => !received.has(r))) {
+          received.add(release);
+          owner.tails.push(release);
+          owner.reach = Math.max(owner.reach, release);
+        } else { kept.push(release); keptOnsets.push(onset); }
+      });
+      if (kept.length === stray.tails.length) continue;
+      stray.tails = kept;
+      stray.tailOnsets = keptOnsets;
+      for (const owner of notes) if (followed(owner) && owner.tails.length) owner.end = agreedEnd(owner.tails);
+    }
     for (const stray of notes.filter((n) => !followed(n) && n.tails.length && coloured(n))) {
       const host = notes.filter((n) => followed(n) && coloured(n) && n.start < stray.start).sort((a, b) => b.start - a.start)[0];
       if (host && stray.start < host.end + window && !notes.some((n) => followed(n) && n.start > host.start && n.start <= stray.start)) {
