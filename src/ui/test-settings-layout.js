@@ -82,8 +82,9 @@ check('Plus de chiffre au centre de la roue', !/center\.textContent = active\.si
 check('Bouton icône ouvrir/masquer ; caractéristiques VISIBLES par défaut', live.includes("list.classList.toggle('is-collapsed', hidden)") && live.includes('list.inert = hidden') && /id="live-readouts-toggle"[^>]*aria-label="Masquer les caractéristiques/.test(html) && !/id="live-readouts" hidden/.test(html) && live.includes('let hidden = false;'));
 check('Plus de lecture d\'accord sur la barre du clavier dans le Temps réel', read('src/ui/refonte/astra-keyboard.css').includes("[data-training-view='realtime']") && read('src/ui/refonte/astra-keyboard.css').includes('.vk-readout { display: none; }'));
 check('PC → MIDI et Silencieux sont à droite de la barre du clavier (avec le bouton de repli)', /class="vk-group vk-right">\s*<!--[\s\S]*?class="vk-switches"/.test(html));
-check('La progression est après les interrupteurs et absente au repos',
-  /class="vk-switches"[\s\S]*?id="keyboard-readout-progression"[^>]*hidden/.test(html)
+check('La progression est avant les interrupteurs, à droite, et absente au repos',
+  /class="vk-group vk-right"[\s\S]*?id="keyboard-readout-progression"[^>]*hidden[\s\S]*?class="vk-switches"/.test(html)
+  && !/class="vk-switches"[\s\S]*?id="keyboard-readout-progression"/.test(html)
   && /keyboard-readout-progression/.test(coverKeyboard)
   && /progression\.hidden = !span/.test(coverKeyboard)
   && !coverKeyboard.includes("getElementById('keyboard-readout-chord')"));

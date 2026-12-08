@@ -110,7 +110,7 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
   let keyNodes = new Map();
   let visible = false;
   const readings = new WeakMap();
-  // Progression du tuto (accord de base et degré), à droite de la barre du clavier ; la case
+  // Progression du tuto (accord de base et degré), à droite de la barre du clavier, avant les interrupteurs ; la case
   // « Accord » de gauche reste l'accord joué en direct (astra-shell.js).
   const progression = doc.getElementById('keyboard-readout-progression');
   const progressionChord = progression?.querySelector('strong');
@@ -197,7 +197,7 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
     }
     const spans = baseLines.get(shift);
     const span = spans[lastStarted(spans, seconds)];
-    showBase(span && span.end > seconds ? span : null);
+    showBase(!playing.videoOnly && span && span.end > seconds ? span : null);
     const active = [];
     let visibilityChanged = false;
     for (const [scope, label] of labels) {
@@ -259,8 +259,8 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
         if (label.node.style.left !== left) label.node.style.left = left;
       });
     }
-    // [Claude] — 2026-12-08 — Touches et étiquettes de technique seulement pendant le rejeu du Copilote
-    // (Narcisse) ; la vidéo seule ne garde que la progression.
+    // [Claude] — 2026-12-08 — Touches, étiquettes de technique et progression seulement pendant le rejeu
+    // du Copilote (Narcisse) : la vidéo seule n'affiche rien sur le clavier.
     paint(playing.videoOnly ? new Map()
       : new Map([...coverNoteColors(notes, active.map(({ item }) => item), playing)]
         .filter(([midi]) => keyNodes.has(midi)).map(([midi, family]) => [keyNodes.get(midi), family])));
