@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { renderCoverAnalysis } from '../ui/components/cover-analysis-card.js';
-import { coverNoteColors, placeTechniqueLabels, stabilizedAnchor } from '../ui/components/cover-keyboard.js';
+import { readFileSync } from 'node:fs';
+import { coverNoteColors, paintCoverKeys, placeTechniqueLabels, stabilizedAnchor } from '../ui/components/cover-keyboard.js';
 import { coverTechniqueTime } from './cover-technique-explanations.js';
 import { asksForCoverAnalysis } from './tutorial-prompt-evidence.js';
 import { saveHistory, loadHistory } from './copilot-history.js';
@@ -97,3 +98,23 @@ const saved = await loadHistory('test-cover');
 assert.deepEqual(saved.messages.at(-1).toolResult.coverAnalysis, data);
 assert.equal(renderCoverAnalysis(doc, saved.messages.at(-1).toolResult.coverAnalysis).children[2].children[1].title, plan.children[1].title);
 console.log('✓ Fenêtre de chat, actions, son seul, historique JSON et placement des étiquettes');
+
+// Toute note jouée s'allume ; une technique ajoute sa couleur (Just the Two of Us : une ou deux
+// touches seulement allumées quand l'allumage de base manquait).
+const keyNode = () => {
+  const node = { dataset: {}, removeAttribute(name) {
+    delete node.dataset[name.replace(/^data-/, '').replace(/-(\w)/g, (_, c) => c.toUpperCase())];
+  } };
+  return node;
+};
+const plain = keyNode();
+const styled = keyNode();
+const painted = new Map();
+paintCoverKeys(painted, new Map([[plain, ''], [styled, 'line']]));
+assert.deepEqual([plain.dataset, styled.dataset], [{ coverLit: '' }, { coverLit: '', techniqueFamily: 'line' }]);
+paintCoverKeys(painted, new Map([[styled, '']]));
+assert.deepEqual([plain.dataset, styled.dataset], [{}, { coverLit: '' }]);
+paintCoverKeys(painted, new Map());
+assert.deepEqual(styled.dataset, {});
+const coverCss = readFileSync(new URL('../ui/components/cover-analysis.css', import.meta.url), 'utf8');
+assert.match(coverCss, /\.note\[data-cover-lit\] \.piano-key \{ fill:/);

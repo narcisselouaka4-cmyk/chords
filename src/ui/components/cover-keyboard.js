@@ -34,6 +34,28 @@ export function coverNoteColors(notes, techniques, { seconds, shift = 0, hand, i
   return colors;
 }
 
+/**
+ * Allume les touches jouées (`painted` : touche → famille déjà posée, mis à jour). Toute note
+ * jouée est allumée ; celle qui relève d'une technique prend en plus la couleur de sa famille.
+ * [Claude] — 2026-12-08 — L'allumage de base avait disparu avec les couleurs de main (25af477) :
+ * seules les notes d'une technique s'allumaient.
+ */
+export function paintCoverKeys(painted, next) {
+  for (const node of painted.keys()) {
+    if (next.has(node)) continue;
+    node.removeAttribute('data-cover-lit');
+    node.removeAttribute('data-technique-family');
+  }
+  for (const [node, family] of next) {
+    if (painted.has(node) && painted.get(node) === family) continue;
+    node.dataset.coverLit = '';
+    if (family) node.dataset.techniqueFamily = family;
+    else node.removeAttribute('data-technique-family');
+  }
+  painted.clear();
+  for (const [node, family] of next) painted.set(node, family);
+}
+
 export function stabilizedAnchor(previous, target) {
   return previous && Math.abs(target.midi - previous.midi) <= 6 ? previous : target;
 }
@@ -110,19 +132,7 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
     progression.title = 'Progression en cours (accord de base et degré), lue sur la basse de la main gauche';
   }
 
-  function paint(next) {
-    for (const node of painted.keys()) {
-      if (next.has(node)) continue;
-      node.removeAttribute('data-technique-family');
-    }
-    for (const [node, color] of next) {
-      if (painted.get(node) === color) continue;
-      if (color) node.dataset.techniqueFamily = color;
-      else node.removeAttribute('data-technique-family');
-    }
-    painted.clear();
-    for (const [node, family] of next) painted.set(node, family);
-  }
+  const paint = (next) => paintCoverKeys(painted, next);
 
   function hide() {
     showBase(null);
