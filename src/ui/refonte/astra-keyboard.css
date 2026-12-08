@@ -274,6 +274,9 @@
 #keyboard-panel .vk-select #notation-select { width: 148px; min-width: 148px; max-width: none; }
 #keyboard-panel .vk-right { flex: none; margin-left: 0; gap: 12px; }
 #keyboard-panel .vk-switches { flex: none; }
+#keyboard-panel .vk-progression-readout { flex: none; width: 120px; min-width: 120px; }
+#keyboard-panel .vk-progression-readout strong { width: auto; max-width: 76px; }
+#keyboard-panel .vk-progression-readout[hidden] { display: none; }
 /* Dans le Temps réel, la lecture d'accord n'est plus sur la barre du clavier (la scène la montre). */
 :root:has(#practice-tab[data-training-view='realtime']:not([style*='display: none'])) #keyboard-panel .vk-readout { display: none; }
 #keyboard-panel .vk-readout-notes { text-align: left; }

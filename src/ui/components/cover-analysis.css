@@ -101,28 +101,16 @@
   font-variant-numeric: tabular-nums;
 }
 .cover-keyboard > [hidden], #keyboard-panel.collapsed .cover-keyboard { display: none; }
-#keyboard-container .note[data-cover-lit] .piano-key { fill: var(--kb-app-light); }
-#keyboard-container .note.black[data-cover-lit] .piano-key { fill: var(--kb-app); }
 #keyboard-container .note[data-technique-family] .piano-key {
   fill: color-mix(in srgb, var(--technique-color) 76%, #fff);
   stroke: var(--technique-color);
   stroke-width: 2px;
 }
 #keyboard-container .note.black[data-technique-family] .piano-key { fill: var(--technique-color); }
-#keyboard-container .note[data-cover-lit="lh"] { --cover-hand-color: #70d7b6; }
-#keyboard-container .note[data-cover-lit="rh"] { --cover-hand-color: #91c8ff; }
-:root[data-theme="light"] #keyboard-container .note[data-cover-lit="lh"] { --cover-hand-color: #146b52; }
-:root[data-theme="light"] #keyboard-container .note[data-cover-lit="rh"] { --cover-hand-color: #205da1; }
-#keyboard-container .note:is([data-cover-lit="lh"], [data-cover-lit="rh"]) .piano-key {
-  fill: color-mix(in srgb, var(--cover-hand-color) 76%, #fff);
-  stroke: var(--cover-hand-color);
-  stroke-width: 2px;
-}
-#keyboard-container .note.black:is([data-cover-lit="lh"], [data-cover-lit="rh"]) .piano-key { fill: var(--cover-hand-color); }
 @media (prefers-reduced-motion: reduce) { .cover-keyboard > span { transition: none; } }
 
-/* Accord de base en cours dans la case « Accord » de la barre du clavier (vidéo, rejeu). */
-#keyboard-readout-chord[data-cover] small {
+/* Degré de l'accord de base dans la progression (vidéo, rejeu). */
+#keyboard-readout-progression small {
   margin-left: .35em;
   font-size: .72em;
   font-weight: 500;

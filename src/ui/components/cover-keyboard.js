@@ -27,16 +27,9 @@ export function coverNoteColors(notes, techniques, { seconds, shift = 0, hand, i
     const note = notes[index];
     const midi = note.midi + shift;
     if (note.end <= seconds || (wanted && note.hand !== wanted) || (isShown && !isShown(midi))) continue;
-    if (note.rollBar && note.hand) {
-      if (!colors.has(midi)) colors.set(midi, note.hand);
-      continue;
-    }
     const technique = techniques.find((item) => (item.scope === 'both' || item.scope === note.hand)
       && item.keys.includes(note.midi));
-    const current = colors.get(midi);
-    if (!colors.has(midi) || (technique && current !== 'lh' && current !== 'rh')) {
-      colors.set(midi, technique ? techniqueFamily(technique.id) : '');
-    }
+    if (!colors.has(midi) || technique) colors.set(midi, technique ? techniqueFamily(technique.id) : '');
   }
   return colors;
 }
@@ -95,38 +88,36 @@ export function bindCoverKeyboard({ row, keyboard, video, getFrame }) {
   let keyNodes = new Map();
   let visible = false;
   const readings = new WeakMap();
-  // [Claude] — 2026-12-07 — L'accord de base en cours, dans la case « Accord » de la barre du clavier,
-  // pendant la vidéo et le rejeu. astra-shell.js n'y écrit pas tant que data-cover est posé.
-  const readout = doc.getElementById('keyboard-readout-chord');
+  // Progression du tuto (accord de base et degré), à droite de la barre du clavier ; la case
+  // « Accord » de gauche reste l'accord joué en direct (astra-shell.js).
+  const progression = doc.getElementById('keyboard-readout-progression');
+  const progressionChord = progression?.querySelector('strong');
 
   function showBase(span) {
-    if (!readout) return;
+    if (!progressionChord) return;
     const key = span ? `${span.chord}|${span.degree}` : '';
-    if ((readout.dataset.cover || '') === key) return;
+    if ((progression.dataset.base || '') === key) return;
+    progression.dataset.base = key;
+    progression.hidden = !span;
     if (!span) {
-      delete readout.dataset.cover;
-      readout.textContent = '—';
-      readout.removeAttribute('title');
+      progressionChord.replaceChildren();
+      progression.removeAttribute('title');
       return;
     }
     const degree = doc.createElement('small');
     degree.textContent = span.degree;
-    readout.dataset.cover = key;
-    readout.replaceChildren(typeset(span.chord), degree);
-    readout.title = 'Accord de base en cours (et son degré), lu sur la basse de la main gauche';
+    progressionChord.replaceChildren(typeset(span.chord), degree);
+    progression.title = 'Progression en cours (accord de base et degré), lue sur la basse de la main gauche';
   }
 
   function paint(next) {
     for (const node of painted.keys()) {
       if (next.has(node)) continue;
-      node.removeAttribute('data-cover-lit');
       node.removeAttribute('data-technique-family');
     }
     for (const [node, color] of next) {
       if (painted.get(node) === color) continue;
-      const byHand = color === 'lh' || color === 'rh';
-      node.dataset.coverLit = byHand ? color : '';
-      if (color && !byHand) node.dataset.techniqueFamily = color;
+      if (color) node.dataset.techniqueFamily = color;
       else node.removeAttribute('data-technique-family');
     }
     painted.clear();

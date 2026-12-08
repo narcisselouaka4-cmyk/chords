@@ -13,6 +13,8 @@ const main = read('src/main.js');
 const live = read('src/ui/live-reading.js');
 const velours = read('src/ui/refonte/velours.css');
 const realtimeCss = read('src/ui/refonte/astra-realtime.css');
+const coverKeyboard = read('src/ui/components/cover-keyboard.js');
+const astraShell = read('src/ui/refonte/astra-shell.js');
 const electronMain = read('electron/main.js');
 let failed = 0;
 let passed = 0;
@@ -80,6 +82,14 @@ check('Plus de chiffre au centre de la roue', !/center\.textContent = active\.si
 check('Bouton icône ouvrir/masquer ; caractéristiques VISIBLES par défaut', live.includes("list.classList.toggle('is-collapsed', hidden)") && live.includes('list.inert = hidden') && /id="live-readouts-toggle"[^>]*aria-label="Masquer les caractéristiques/.test(html) && !/id="live-readouts" hidden/.test(html) && live.includes('let hidden = false;'));
 check('Plus de lecture d\'accord sur la barre du clavier dans le Temps réel', read('src/ui/refonte/astra-keyboard.css').includes("[data-training-view='realtime']") && read('src/ui/refonte/astra-keyboard.css').includes('.vk-readout { display: none; }'));
 check('PC → MIDI et Silencieux sont à droite de la barre du clavier (avec le bouton de repli)', /class="vk-group vk-right">\s*<!--[\s\S]*?class="vk-switches"/.test(html));
+check('La progression est après les interrupteurs et absente au repos',
+  /class="vk-switches"[\s\S]*?id="keyboard-readout-progression"[^>]*hidden/.test(html)
+  && /keyboard-readout-progression/.test(coverKeyboard)
+  && /progression\.hidden = !span/.test(coverKeyboard)
+  && !coverKeyboard.includes("getElementById('keyboard-readout-chord')"));
+check('La case Accord reste le miroir du temps réel pendant un rejeu',
+  /if \(chordOut\) chordOut\.textContent = chord \|\| '—';/.test(astraShell)
+  && !astraShell.includes('dataset.cover'));
 check('La clé API a quitté l\'en-tête ; elle s\'ouvre depuis Réglages',
   !html.includes('id="ai-settings-toggle"') && html.includes('id="app-settings-ai-btn"') && main.includes("getElementById('app-settings-ai-btn')"));
 check('Le badge « Tutoriel » s\'appelle « Didacticiel »', html.includes('aria-label="Ouvrir le didacticiel"') && read('src/ui/onboarding.js').includes('>Didacticiel<'));
