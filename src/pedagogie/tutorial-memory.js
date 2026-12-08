@@ -85,9 +85,12 @@ export const IMAGE_READER_REVISION = 2;
 // 7 : [Codex] — 2026-12-07 — Cadences alternées, appuis près d'une fin commune et contours immobiles.
 // 8 : [Codex] — 2026-12-07 — Bords masqués, deux barres superposées et transitions de cadence.
 // 9 : [Codex] — 2026-12-08 — Contours intermittents écartés et mains attribuées par attaque.
-export const ROLL_READING_REVISION = 9;
+// 10 : [Codex] — 2026-12-08 — Têtes roses sombres retrouvées par l'étiquette et la frappe du clavier.
+export const ROLL_READING_REVISION = 10;
 // 1 : Nuances des barres recoupées sur des fenêtres où le retard son-image est stable.
-export const ROLL_SOUND_READING_REVISION = 1;
+// 2 : [Claude] — 2026-12-08 — Retard son-image suivi de proche en proche, tout le morceau écouté ;
+//     dates du jeu entendu pour le rejeu (performanceStart).
+export const ROLL_SOUND_READING_REVISION = 2;
 
 export function isCurrentImageReader(result) {
   return result?.readerRevision === IMAGE_READER_REVISION

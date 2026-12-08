@@ -272,6 +272,58 @@ const steadyDistance = (t, time) => (time - t) * 280;
 const steadyNotes = Array.from({ length: 24 }, (_, i) => ({ midi: 60 + i, start: 1 + i * 0.11, end: 1.28 + i * 0.11, color: 4 }));
 const selectPitch = (frames, pitch) => rollNoteEvents(frames, scrollingRoll, 4).notes.filter(({ midi }) => midi === pitch);
 
+// Une tête sombre porte deux flancs blancs. La touche rose confirme
+// l'attaque et la fin indépendamment de la projection de la barre.
+const labelRescueFrames = scrollingFrames(steadyDistance, [
+  ...steadyNotes, { midi: 91, start: 1.8, end: 2.1, color: 5 },
+], 120).map(({ t, bars }) => {
+  const marked = bars.map(bar => bar.midi === 91 ? { ...bar, head: false, labelHead: bar.head } : bar);
+  marked.roseKeys = t >= 1.8 && t < 2.1 ? [91] : [];
+  return { t, bars: marked };
+});
+assert.equal(selectPitch(labelRescueFrames.map(({ t, bars }) => ({ t, bars: [...bars] })), 91).length, 0,
+  'Une étiquette seule ne confirme pas une note supplémentaire');
+const [rescuedLabel] = selectPitch(labelRescueFrames, 91);
+assert.deepEqual([rescuedLabel?.start, rescuedLabel?.end], [1.8, 2.1]);
+
+const adjacentLabelFrames = scrollingFrames(steadyDistance, [
+  ...steadyNotes,
+  { midi: 93, start: 1.5, end: 1.8, color: 5 },
+  { midi: 93, start: 1.8, end: 1.99, color: 5 },
+  { midi: 91, start: 1.8, end: 2.1, color: 5 },
+], 120).map(({ t, bars }) => {
+  const marked = bars.map(bar => bar.midi === 91 ? { ...bar, head: false, labelHead: bar.head } : bar);
+  marked.roseKeys = t >= 1.5 && t < 1.8 ? [93] : t >= 1.8 && t < 2.1 ? [91] : [];
+  return { t, bars: marked };
+});
+assert.equal(selectPitch(adjacentLabelFrames, 93).length, 1, 'La touche éteinte ne refrappe pas à côté de la nouvelle touche');
+const withBothKeys = adjacentLabelFrames.map(({ t, bars }) => {
+  const both = [...bars];
+  both.roseKeys = t >= 1.83 && t < 1.98 ? [...bars.roseKeys, 93] : bars.roseKeys;
+  return { t, bars: both };
+});
+assert.equal(selectPitch(withBothKeys, 93).length, 2, 'Deux frappes physiques restent deux frappes');
+const withBriefFlash = adjacentLabelFrames.map(({ t, bars }) => {
+  const both = [...bars];
+  both.roseKeys = Math.abs(t - 56 / 30) < 0.001 ? [...bars.roseKeys, 93] : bars.roseKeys;
+  return { t, bars: both };
+});
+assert.equal(selectPitch(withBriefFlash, 93).length, 2, "Un seul éclairage empêche d'écarter une refrappe");
+
+const mergedLabelFrames = scrollingFrames(steadyDistance, [
+  ...steadyNotes, { midi: 91, start: 1.5, end: 2.1, color: 5 },
+], 120);
+const splitLabelFrames = scrollingFrames(steadyDistance, [
+  { midi: 91, start: 1.5, end: 1.7, color: 5 },
+  { midi: 91, start: 1.8, end: 2.1, color: 5 },
+], 120);
+for (const [i, frame] of mergedLabelFrames.entries()) {
+  const { t, bars } = frame;
+  bars.push(...splitLabelFrames[i].bars.map(bar => ({ ...bar, head: false, labelHead: bar.head })));
+  bars.roseKeys = (t >= 1.5 && t < 1.7) || (t >= 1.8 && t < 2.1) ? [91] : [];
+}
+assert.deepEqual(selectPitch(mergedLabelFrames, 91).map(({ start, end }) => [start, end]), [[1.503, 1.7], [1.8, 2.1]]);
+
 // Une tête claire suivie par intermittence ne réattaque pas la barre colorée
 // quand elle arrive juste après et que les deux queues coïncident à deux fenêtres près.
 const contourFrames = scrollingFrames(steadyDistance, [
@@ -502,3 +554,28 @@ assert.deepEqual(simultaneous.map((timer) => timer.delay), [1000, 2250]);
 simultaneous[0].fn();
 assert.deepEqual(deliveries.map(([, note]) => note), [60, 64, 67]);
 console.log('✓ Défilement, durées et hauteurs, barres creuses, couleurs, couverture insuffisante et rejeu daté');
+
+const phrases = [[.4, .14], [22.75, .10], [26, -.12], [51, .16], [76, -.15]];
+const coveredRoll = phrases.flatMap(([start]) => Array.from({ length: 10 }, (_, i) => ({
+  midi: 60 + i, start: start + i * .18, end: start + i * .18 + .12,
+})));
+const coveredSound = phrases.flatMap(([start, offset]) => Array.from({ length: 10 }, (_, i) => ({
+  midi: 60 + i, onset: start + i * .18 + offset, offset: start + i * .18 + offset + .12, velocity: 80,
+})));
+const transcribedWindows = [];
+const localJob = await readTutorial({
+  api: { pedagogie: {
+    analyzeVideo: async () => ({ ok: true, implemented: true, readerRevision: IMAGE_READER_REVISION,
+      rollRevision: ROLL_READING_REVISION, rollNotes: coveredRoll, geometry, video: { duration: 100 } }),
+    transcribePiano: async (_path, { windows } = {}) => {
+      transcribedWindows.push(windows);
+      return { available: true, notes: coveredSound.filter(n =>
+        !windows || windows.some(w => n.onset >= w.start && n.onset < w.start + w.duration)) };
+    },
+  } },
+  path: '/test/rouleau.mp4', duration: 100, signal: new AbortController().signal, report: () => {},
+});
+assert.equal(transcribedWindows.length, 2, 'Les extraits d’un rouleau désaligné sont complétés');
+assert(transcribedWindows[1].some(w => w.start <= 22.75 && w.start + w.duration >= 24));
+assert(localJob.analysis.noteEvents.filter(n => n.start >= 22.75 && n.start < 25).every(n => n.velocitySource === 'sound'));
+assert.deepEqual(localJob.analysis.noteEvents.map(({ midi, start, end }) => ({ midi, start, end })), coveredRoll);

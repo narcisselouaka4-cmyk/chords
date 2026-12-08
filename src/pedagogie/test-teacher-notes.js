@@ -388,5 +388,23 @@ function testSalsaMontuno() {
 }
 testSalsaMontuno();
 
+// [Claude] — 2026-12-08 — Vidéo à barres : les barres suivent un MIDI presque calé sur la grille,
+// le son garde le rubato (sound-reconcile.js). Le rejeu prend les dates du jeu entendu, jamais à moitié.
+function testPerformedReplay() {
+  const notes = [
+    { midi: 60, start: 1, end: 1.4, hand: 'rh', performanceStart: 1.18, performanceEnd: 1.55 },
+    { midi: 64, start: 1.5, end: 1.9, hand: 'rh', performanceStart: 1.62, performanceEnd: 2.01 },
+    { midi: 67, start: 2, end: 2.4, hand: 'rh', performanceStart: 1.93, performanceEnd: 2.3 },
+  ];
+  const onsets = (example) => example.events.filter((e) => e.type === 'noteOn').map((e) => Math.round(e.time * 1000));
+  const performed = passageExample(notes, { start: 0.5, end: 3, preserveTiming: true });
+  check('Rejeu d\'une vidéo à barres : les attaques du jeu entendu (rubato) et non celles des barres',
+    JSON.stringify(onsets(performed)) === JSON.stringify([680, 1120, 1430]), JSON.stringify(onsets(performed)));
+  const partial = passageExample([...notes, { midi: 72, start: 2.5, end: 2.8, hand: 'rh' }], { start: 0.5, end: 3, preserveTiming: true });
+  check('Une seule note sans date de jeu : tout le passage garde les dates de l\'image (pas d\'accord égrené)',
+    JSON.stringify(onsets(partial)) === JSON.stringify([500, 1000, 1500, 2000]), JSON.stringify(onsets(partial)));
+}
+testPerformedReplay();
+
 console.log(`\n=== Résultat : ${passed}/${passed + failed} tests passés ===`);
 process.exit(failed === 0 ? 0 : 1);

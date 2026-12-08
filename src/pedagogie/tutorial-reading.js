@@ -1,6 +1,6 @@
 import { buildVideoAnalysis, buildAudioOnlyAnalysis } from './video-analysis.js';
 import { IMAGE_READING_FAILED, reconcileWithSound } from './sound-reconcile.js';
-import { pickSoundWindows, windowsToSpans } from './sound-sampling.js';
+import { pickSoundWindows, remainingSoundWindows, windowsToSpans } from './sound-sampling.js';
 import { explainUnrecognised } from './format-detector.js';
 import { crossCheck } from './cross-check.js';
 import { normalizeAnalyzerChords } from './audio-fallback.js';
@@ -293,14 +293,30 @@ export async function readTutorial({ api, path, duration, signal, report, origin
       : await soundNotes();
     checkpoint();
     if (piano?.available && piano.notes?.length) {
-      const merged = reconcileWithSound(built.noteEvents, piano.notes, {
-        ...(sampled ? { spans: windowsToSpans(windows) } : {}),
+      const reconcile = (notes, spans) => reconcileWithSound(built.noteEvents, notes, {
+        spans,
         speech: (narration?.segments || []).map((p) => ({ start: Number(p.start), end: Number(p.end) })),
         imageIsAuthority: Array.isArray(result.rollNotes),
         refineDurations: built.source === 'video' && !Array.isArray(result.rollNotes),
         refineTiming: built.source === 'video' && !Array.isArray(result.rollNotes),
         refineLinks: built.source === 'video' && !Array.isArray(result.rollNotes),
       });
+      let merged = reconcile(piano.notes, sampled ? windowsToSpans(windows) : null);
+      if (sampled && Array.isArray(result.rollNotes) && merged.report.reliable
+        && !merged.report.reason && merged.report.performanceAlignment == null) {
+        const remaining = remainingSoundWindows(windows, videoDuration);
+        if (remaining.length) {
+          step('Vérification des nuances sur les autres passages…', 'listening', 0.77);
+          const rest = await api.pedagogie.transcribePiano(path, { windows: remaining }).catch(() => null);
+          checkpoint();
+          if (rest?.available && rest.notes?.length) {
+            const spans = windowsToSpans([...windows, ...remaining].sort((a, b) => a.start - b.start));
+            const complete = reconcile([...piano.notes, ...rest.notes], spans);
+            if (complete.report.reliable && !complete.report.reason
+              && complete.report.velocityMeasured >= merged.report.velocityMeasured) merged = complete;
+          }
+        }
+      }
       built.soundCheck = merged.report;
       const unobservedPiano = !built.noteEvents.length && !narration.segments?.length
         && merged.report.soundNotes >= 24;

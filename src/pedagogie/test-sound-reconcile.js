@@ -259,7 +259,7 @@ const heard = () => Array.from({ length: 10 }, (_, i) => snd(60 + (i % 5) * 2, 1
   const image = [...left, ...unstable, ...right];
   const at = (n, shift, velocity) => snd(n.midi, n.start + shift, n.start + shift + 0.2, velocity);
   const sound = [...left.map(n => at(n, 0.135, 91)), ...right.map(n => at(n, -0.13, 61)),
-    ...unstable.map((n, i) => at(n, i % 2 ? 0.21 : -0.21, 105))];
+    ...unstable.map((n, i) => at(n, [0.21, -0.17, 0.05, -0.23, 0.14, -0.02, 0.24, -0.11, 0.09, -0.2, 0.18, -0.06][i], 105))];
   const options = { imageIsAuthority: true, spans: [{ start: 0, end: 12 }] };
   const r = reconcileWithSound(image, sound, options);
   check('Barres : deux retards contradictoires recoupent les forces des deux passages',
@@ -274,16 +274,52 @@ const heard = () => Array.from({ length: 10 }, (_, i) => snd(60 + (i % 5) * 2, 1
     withRepeats.report.velocityMeasured === 24
     && withRepeats.notes.filter(n => n.midi >= 81).every(n => n.velocitySource === undefined));
 
-  const acrossEdge = reconcileWithSound([...image, img(85, 3.95)],
-    [...sound, snd(85, 4.085, 4.285, 105)], options);
-  check('Barres : même à la bonne hauteur et au bon retard, une paire ne chevauche pas une frontière',
-    acrossEdge.report.velocityMeasured === 24 && !acrossEdge.notes.find(n => n.midi === 85).velocitySource);
+  const isolated = reconcileWithSound([...image, img(85, 15)],
+    [...sound, snd(85, 15.135, 15.335, 105)], { ...options, spans: [{ start: 0, end: 16 }] });
+  check('Barres : même à la bonne hauteur et au bon retard, une note isolée loin de toute phrase reste sans force',
+    isolated.report.velocityMeasured === 24 && !isolated.notes.find(n => n.midi === 85).velocitySource);
 
   const interrupted = reconcileWithSound(image, sound.map(s =>
     s.onset > 2.45 && s.onset < 4 ? { ...s, onset: s.onset - 0.2, offset: s.offset - 0.2 } : s), options);
-  check('Barres : une rupture interne l’emporte sur le retard majoritaire de la fenêtre',
-    interrupted.notes.filter(n => n.start < 4).every(n => !n.velocitySource)
+  check('Barres : un saut de retard en pleine phrase ouvre un nouveau tronçon, chaque côté garde son retard',
+    interrupted.notes.filter(n => n.start < 4).every(n => n.velocitySource === 'sound'
+      && n.performanceStart === Math.round((n.start + (n.start < 2.3 ? 0.135 : -0.065)) * 1000) / 1000)
     && interrupted.notes.filter(n => n.start >= 8).every(n => n.velocitySource === 'sound'));
+  const tooShort = reconcileWithSound(image, sound.map(s => s.onset > 3.0 && s.onset < 4 ? { ...s, onset: s.onset - 0.2, offset: s.offset - 0.2 } : s), options);
+  check('Barres : un saut sur moins de cinq notes ne suffit pas à fonder un nouveau retard',
+    tooShort.notes.filter(n => n.start > 3 && n.start < 4).every(n => !n.velocitySource));
+}
+
+{
+  const image = [0.35, 2.35].flatMap(start =>
+    Array.from({ length: 10 }, (_, i) => img(60 + i, start + i * 0.15)));
+  const sound = image.map(n => {
+    const at = n.start + (n.start < 2 ? 0.13 : -0.13);
+    return snd(n.midi, at, at + 0.12, 86);
+  });
+  const r = reconcileWithSound(image, sound, { spans: [{ start: 0, end: 4 }], imageIsAuthority: true });
+  check('Barres : deux phrases à retards opposés, séparées d’un court silence, sont suivies toutes les deux',
+    r.report.velocityMeasured === 20 && r.report.performanceTracked === 20
+    && r.notes.every((n, i) => n.start === image[i].start && n.velocity === 86 / 127
+      && n.performanceStart === Math.round((n.start + (n.start < 2 ? 0.13 : -0.13)) * 1000) / 1000));
+}
+
+{
+  // Une barre tenue couvre deux frappes entendues de la même touche (MIDI des barres fusionné).
+  const image = Array.from({ length: 10 }, (_, i) => img(60 + i, 0.4 + i * 0.2, 0.55 + i * 0.2));
+  image.push(img(72, 2.6, 3.4));
+  // Le retard dérive de −180 à +180 ms : pas d'horloge globale, le retard est suivi.
+  const drift = (t) => Math.round(250 * (t - 1.5) / 1.5) / 1000;
+  const sound = image.map(n => snd(n.midi, n.start + drift(n.start), n.start + drift(n.start) + 0.15, 80));
+  const r = reconcileWithSound(image, [...sound, snd(72, 3.2, 3.5, 96)], { spans: [{ start: 0, end: 4 }], imageIsAuthority: true });
+  const strikes = r.notes.filter(n => n.midi === 72);
+  check('Barres : une refrappe entendue pendant une barre tenue coupe la barre et s’ajoute, avec sa force',
+    r.report.performanceAlignment === null && r.report.addedRestrike === 1 && strikes.length === 2
+    && strikes[0].end < strikes[1].start && strikes[1].performanceStart === 3.2
+    && strikes[1].velocity === 96 / 127 && strikes[1].from === 'son');
+  const soft = reconcileWithSound(image, [...sound, snd(72, 3.2, 3.5, 20)], { spans: [{ start: 0, end: 4 }], imageIsAuthority: true });
+  check('Barres : une attaque entendue trop faible (résonance) ne crée pas de refrappe',
+    !soft.report.addedRestrike && soft.notes.filter(n => n.midi === 72).length === 1);
 }
 
 console.log(`\n${pass} réussis, ${fail} échoués`);

@@ -112,4 +112,20 @@ export function windowsToSpans(windows) {
   return (windows || []).map((w) => ({ start: w.start, end: w.start + w.duration }));
 }
 
+// Compléter les extraits existants sans les transcrire une deuxième fois.
+// Le transcripteur ignore les extraits de moins d'une seconde.
+export function remainingSoundWindows(windows, duration) {
+  const missing = [];
+  let cursor = 0;
+  for (const { start, end } of [...windowsToSpans(windows), { start: duration, end: duration }]) {
+    const gap = start - cursor;
+    if (gap >= 1) {
+      const count = Math.ceil(gap / SOUND_SAMPLING_DEFAULTS.length);
+      for (let i = 0; i < count; i++) missing.push({ start: cursor + i * gap / count, duration: gap / count });
+    }
+    cursor = Math.max(cursor, end);
+  }
+  return missing;
+}
+
 const round1 = (x) => Math.round(x * 10) / 10;

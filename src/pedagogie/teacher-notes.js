@@ -105,6 +105,16 @@ export function notesInRange(notes, start, end, { hand = null } = {}) {
   return (notes || []).filter((n) => n.start >= start - 0.02 && n.start < end && (!h || n.hand === h));
 }
 
+/** Vidéos à barres : les barres suivent un MIDI presque calé sur la grille, le son garde le rubato
+ * du pianiste (sound-reconcile.js, trackPerformance). Le rejeu prend les dates du jeu entendu,
+ * seulement si toutes les notes du passage en ont : un passage à moitié recalé s'égrènerait. */
+function performedNotes(notes, start, end) {
+  const inRange = (notes || []).filter((n) => n.start < end && (Number.isFinite(n.end) ? n.end : n.start) > start);
+  if (!inRange.length || !inRange.every((n) => Number.isFinite(n.performanceStart))) return notes;
+  return notes.map((n) => (Number.isFinite(n.performanceStart) && n.start !== n.performanceStart
+    ? { ...n, start: n.performanceStart, end: n.performanceEnd } : n));
+}
+
 function soundingInRange(notes, start, end, hand) {
   const wanted = handOf(hand);
   return (notes || []).flatMap((note) => {
@@ -509,6 +519,7 @@ export function passageExample(notes, {
   const from = Math.max(0, Number(start) || 0);
   const requestedEnd = Number(end) || from + 4;
   const to = Math.max(from + (preserveTiming ? SHORTEST_NOTE : 0.5), Math.min(requestedEnd, from + REPLAY_MAX_SECONDS));
+  notes = performedNotes(notes, from, to);
   const picked = guessHands(preserveTiming ? soundingInRange(notes, from, to, hand) : notesInRange(notes, from, to, { hand }))
     .sort((a, b) => a.start - b.start || a.midi - b.midi);
   if (!picked.length) return null;

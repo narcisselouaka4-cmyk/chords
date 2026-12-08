@@ -303,7 +303,41 @@ export function readRollBars(frame, roll) {
   }
   for (const lane of prepared) if (lane.top !== null) close(lane);
   const labelled = withLabels(frame, bars, prepared, { width, last });
-  return roll.overlays ? labelled : separatePinkBars(frame, labelled, blacks, { first, last, width });
+  if (roll.overlays) return labelled;
+  const separated = separatePinkBars(frame, labelled, blacks, { first, last, width });
+  for (const bar of separated) {
+    if (bar.head || !bar.tail || bar.color !== 5 || bar.bottom >= last - width) continue;
+    const lane = blacks.find(lane => lane.midi === bar.midi);
+    if (lane && hasRoseLabel(frame, lane.center, bar.bottom)) bar.labelHead = true;
+  }
+  const roseKeys = blacks.filter(lane => {
+    const x = Math.round(lane.center);
+    let rose = 0;
+    for (const dy of [8, 11, 14]) for (const dx of [-1, 0, 1]) {
+      const [r, g, b] = getPixel(frame, x + dx, strike + dy);
+      if (r >= 140 && r - g >= 95 && r - b >= 12) rose++;
+    }
+    return rose >= 6;
+  }).map(lane => lane.midi);
+  if (roseKeys.length) separated.roseKeys = roseKeys;
+  return separated;
+}
+
+// Le nom blanc d'une noire peut entourer un cœur rose sombre. Ses deux
+// côtés et l'arrêt du corps se lisent alors mieux que le capuchon central.
+function hasRoseLabel(frame, center, bottom) {
+  const x = Math.round(center);
+  let pink = 0;
+  let left = 0;
+  let right = 0;
+  const white = (x, y) => Math.min(...getPixel(frame, x, y)) >= 165;
+  for (let y = bottom - 6; y < bottom; y++) {
+    const [r, g, b] = getPixel(frame, x, y);
+    if (r - b >= 20 && r - g >= 40) pink++;
+    if (white(x - 2, y) || white(x - 3, y)) left++;
+    if (white(x + 2, y) || white(x + 3, y)) right++;
+  }
+  return pink >= 4 && left >= 2 && right >= 2 && Math.max(...getPixel(frame, x, bottom + 3)) < 70;
 }
 
 // Résoudre le cas de deux petits corps roses au bord de la même blanche
@@ -737,6 +771,84 @@ function stationaryBars(frames, width) {
   return stationary;
 }
 
+// Ces étiquettes ne servent qu'à compléter le relevé. Elles ne recalculent
+// ni la vitesse de chute ni les attaques déjà attestées par une vraie tête.
+function addLabelledNotes(frames, project, measured, stationary, duration, window) {
+  const tracks = new Map();
+  const flashes = new Map();
+  const down = new Map();
+  for (const { t, bars } of frames) {
+    const rose = bars.roseKeys || [];
+    for (const [midi, pulse] of down) {
+      if (rose.includes(midi)) continue;
+      down.delete(midi);
+      if (!flashes.has(midi)) flashes.set(midi, []);
+      flashes.get(midi).push({ ...pulse, end: t });
+    }
+    for (const midi of rose) {
+      if (!down.has(midi)) down.set(midi, { start: t, frames: 0 });
+      down.get(midi).frames++;
+    }
+    for (const bar of bars) {
+      if (!bar.labelHead || stationary.has(bar)) continue;
+      const start = project(t, bar.bottom + 0.5);
+      const end = project(t, bar.top - 0.5);
+      const candidates = tracks.get(bar.midi) || [];
+      if (!tracks.has(bar.midi)) tracks.set(bar.midi, candidates);
+      const track = candidates.findLast(n => t > n.time && t - n.time <= 0.115
+        && bar.bottom > n.bottom && bar.top > n.top
+        && Math.abs(start - n.starts.at(-1)) <= window && Math.abs(end - n.ends.at(-1)) <= window);
+      if (track) {
+        track.starts.push(start);
+        track.ends.push(end);
+        Object.assign(track, { time: t, top: bar.top, bottom: bar.bottom });
+      } else {
+        candidates.push({ starts: [start], ends: [end], time: t, first: t, top: bar.top, bottom: bar.bottom });
+      }
+    }
+  }
+  for (const [midi, candidates] of tracks) {
+    const confirmed = new Set();
+    for (const track of candidates) {
+      if (track.starts.length < 4 || track.time - track.first < 0.099) continue;
+      const estimate = median(track.starts);
+      const release = median(track.ends);
+      const proof = (flashes.get(midi) || []).filter(pulse => pulse.frames >= 2
+        && Math.abs(pulse.start - estimate) <= 0.16 && Math.abs(pulse.end - release) <= 0.18);
+      if (proof.length === 1) confirmed.add(proof[0]);
+    }
+    for (const pulse of confirmed) {
+      const start = round3(pulse.start);
+      const end = round3(Math.min(duration, pulse.end));
+      if (end - start < 0.05) continue;
+      const overlapping = measured.filter(n => n.midi === midi && n.start < end + 0.01 && n.end > start - 0.01);
+      if (overlapping.length) {
+        const [note] = overlapping;
+        const first = [...confirmed].find(p => Math.abs(note.start - p.start) <= 0.035 && p.end < start - 0.06);
+        // Deux corps et deux allumages séparés prouvent la refrappe
+        // lorsqu'une seule tenue atteint déjà le deuxième relâchement.
+        if (overlapping.length !== 1 || note.handColor !== 5 || !first || Math.abs(note.end - end) > 0.05) continue;
+        note.end = round3(first.end);
+      }
+      // Une fausse refrappe voisine peut commencer exactement quand sa
+      // touche s'éteint au profit de celle que l'on vient de retrouver.
+      for (let i = measured.length - 1; i >= 0; i--) {
+        const n = measured[i];
+        if (n.handColor !== 5 || n.midi === midi || Math.abs(n.midi - midi) > 2
+          || Math.abs(n.start - start) > 0.035 || n.end > end + 0.035) continue;
+        const pulses = flashes.get(n.midi) || [];
+        if (pulses.some(p => p.end > n.start + 0.02 && p.start < n.end)) continue;
+        const previous = pulses.find(p => p.frames >= 2 && Math.abs(p.end - n.start) <= 0.035);
+        if (!previous || !measured.some(old => old.midi === n.midi && old !== n
+          && Math.abs(old.end - n.start) <= 0.01 && Math.abs(old.start - previous.start) <= 0.075)) continue;
+        measured.splice(i, 1);
+      }
+      measured.push({ midi, start, end, color: 5, handColor: 5, rollBar: true,
+        durationConfirmed: true, durationSource: 'image' });
+    }
+  }
+}
+
 export function rollNoteEvents(frames, roll, duration) {
   const speed = measureRollSpeed(frames, roll);
   if (!speed) return null;
@@ -891,8 +1003,13 @@ export function rollNoteEvents(frames, roll, duration) {
         ...(n.tails.length ? { durationConfirmed: true, durationSource: 'image' } : {}) });
     }
   }
-  if (!measured.length) return null;
   const hands = assignRollHands(measured, roll.overlays);
+  if (!roll.overlays) addLabelledNotes(frames, project, measured, stationary, duration, window);
+  if (!measured.length) return null;
+  if (measured.some(note => !hands.has(note))) {
+    const extended = assignRollHands(measured, roll.overlays);
+    for (const note of measured) if (!hands.has(note)) hands.set(note, extended.get(note));
+  }
   const notes = measured.map((note) => {
     const { color, handColor, ...n } = note;
     return { ...n, hand: hands.get(note) };

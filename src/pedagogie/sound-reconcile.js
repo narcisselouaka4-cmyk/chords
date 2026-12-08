@@ -22,7 +22,7 @@
 //      la fin entendue, si les horloges concordent ; extension bornée, aucune attaque déplacée.
 //   5. EXPRESSION — nuances individuelles des notes confirmées ; sur activation, petits écarts
 //      d'attaque mesurés autour de l'horloge commune, sans quantification ni hasard.
-//      Pour les barres, une horloge globale instable laisse les fenêtres stables fournir les forces.
+//      Pour les barres, sans horloge globale, le retard est suivi de proche en proche (trackPerformance).
 // Tout le reste est laissé tel quel : une note entendue sans équivalent à l'image, au milieu d'un
 // accord, peut être une résonance ou un autre instrument — elle est comptée, pas ajoutée.
 //
@@ -80,8 +80,6 @@ const round2 = (x) => Math.round(x * 100) / 100;
 const round3 = (x) => Math.round(x * 1000) / 1000;
 const pc = (midi) => ((midi % 12) + 12) % 12;
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
-const VELOCITY_WINDOW_SECONDS = 4;
-const VELOCITY_MATCH_TOLERANCE = 0.035;
 
 function stableShift(offsets, minimum, maxDeviation) {
   if (offsets.length < minimum) return null;
@@ -126,77 +124,296 @@ function refineExpression(image, matches, options, report) {
   return aligned;
 }
 
-/** Les correspondances larges donnent un premier retard. Un groupe d'attaques
- * avec un autre retard stable signale une rupture masquée par la médiane.
+/** Le retard son − image d'une vidéo à barres n'est pas une constante : les barres suivent un
+ * MIDI presque calé sur la grille, le son garde le rubato du pianiste (Just the Two of Us :
+ * de −430 à +230 ms selon la phrase). On le suit de proche en proche :
+ *   1. CHAÎNE — la plus longue suite de paires de même hauteur, dans l'ordre de l'image et du son,
+ *      dont le retard ne change que progressivement (40 ms + 120 ms par seconde d'écart) ; elle
+ *      peut repartir d'un autre retard (une phrase suivante), en tronçons distincts ;
+ *   2. COURBE — autour de chaque instant, droite robuste (Theil-Sen) sur les maillons voisins,
+ *      gardée seulement si ces maillons s'y tiennent (écart médian ≤ 25 ms) ;
+ *   3. PAIRES — une note de l'image prend la note entendue de même hauteur à ±50 ms de la courbe,
+ *      si elle est unique dans les deux sens (une refrappe ambiguë reste sans force).
+ * Chaque main a sa chaîne (la basse part souvent avant l'accord). Les paires donnent la force
+ * entendue ; la courbe donne à TOUTES les notes des extraits écoutés leur date dans le jeu
+ * (`performanceStart` / `performanceEnd`), que le rejeu utilise (teacher-notes.js). Les dates de
+ * l'image restent celles de l'analyse et de l'affichage sur la vidéo. Les refrappes entendues
+ * pendant une barre tenue sont ajoutées (heardRestrikes).
+ * Mesuré sur Just the Two of Us (transcription complète) : 1 611 forces au son sur 2 075 notes
+ * (180 avec des fenêtres fixes), ordre des forces conforme à l'énergie de la fondamentale dans
+ * 85 % des paires de même hauteur (56 % avec le niveau global).
  */
-function windowShift(seeds, options) {
-  if (new Set(seeds.map(seed => seed.imageStart)).size < 3
-    || seeds.at(-1).imageStart - seeds[0].imageStart < 0.25) return null;
-  const deviation = options.durationOnsetTolerance / 2;
-  const shift = stableShift(seeds.map(seed => seed.offset), options.durationMinMatches, deviation);
-  if (shift === null) return null;
-  let low = shift;
-  let high = shift;
-  const size = Math.max(4, Math.ceil(options.durationMinMatches / 2));
-  for (let i = 0; i + size <= seeds.length; i++) {
-    const group = seeds.slice(i, i + size);
-    if (group[0].imageStart === group.at(-1).imageStart) continue;
-    const nearbyShift = stableShift(group.map(seed => seed.offset), size, deviation);
-    if (nearbyShift === null) continue;
-    low = Math.min(low, nearbyShift);
-    high = Math.max(high, nearbyShift);
-    if (high - low > options.durationOnsetTolerance) return null;
-  }
-  return shift;
-}
+const TRACK = {
+  maxOffset: 0.6, lookBack: 3, baseStep: 0.04, stepPerSecond: 0.12,
+  radius: 0.75, minLinks: 5, maxSpread: 0.025, tolerance: 0.05, maxGap: 4, reach: 0.75, restartCost: 1, restrikeVelocity: 30 / 127,
+};
 
-/** Repli des barres quand une horloge unique ne tient pas. Une paire doit être
- * unique dans les deux sens, y compris devant une refrappe en bord de fenêtre.
- */
-function refineWindowVelocities(image, sound, matches, spans, options, report) {
-  const windows = [];
-  const imageByPitch = Map.groupBy(image, n => n.midi);
-  const soundByPitch = Map.groupBy(sound, n => n.midi);
-  const starts = [...matches].sort(([i], [j]) => image[i].start - image[j].start);
-  const tolerance = Math.min(VELOCITY_MATCH_TOLERANCE, options.durationOnsetTolerance);
-  const ranges = spans || [{
-    start: 0, end: image.reduce((end, n) => Math.max(end, n.end ?? n.start), sound.at(-1).end),
-  }];
-  const used = new Set();
-  for (const range of ranges) {
-    for (let start = range.start; start < range.end; start += VELOCITY_WINDOW_SECONDS) {
-      const end = Math.min(range.end, start + VELOCITY_WINDOW_SECONDS);
-      const inside = (n) => n.start >= start && n.start < end;
-      const seeds = starts.filter(([i, s]) => inside(image[i]) && inside(s))
-        .map(([i, s]) => ({ imageStart: image[i].start, offset: s.start - image[i].start }));
-      const shift = windowShift(seeds, options);
-      if (shift === null) continue;
-      const pairs = [];
-      for (const n of image) {
-        if (!inside(n)) continue;
-        const close = s => Math.abs(s.start - n.start - shift) <= tolerance;
-        const candidates = soundByPitch.get(n.midi)?.filter(close);
-        if (candidates?.length !== 1) continue;
-        const [s] = candidates;
-        if (!inside(s) || used.has(s)) continue;
-        const competing = imageByPitch.get(n.midi)
-          .filter(other => Math.abs(s.start - other.start - shift) <= tolerance);
-        if (competing.length === 1) pairs.push([n, s]);
-      }
-      if (pairs.length < options.durationMinMatches || new Set(pairs.map(([n]) => n.start)).size < 3) continue;
-      let measured = 0;
-      for (const [n, s] of pairs) {
-        if (s.velocitySource !== 'sound' || n.velocitySource === 'sound') continue;
-        n.velocity = s.velocity;
-        n.velocitySource = 'sound';
-        used.add(s);
-        measured++;
-      }
-      windows.push({ start: round3(start), end: round3(end), shift: round3(shift), pairs: pairs.length, measured });
-      report.velocityMeasured += measured;
+function performanceChain(image, sound) {
+  const soundByPitch = Map.groupBy(sound, s => s.midi);
+  const order = new Map([...image].sort((a, b) => a.start - b.start || a.midi - b.midi).map((n, i) => [n, i]));
+  const pairs = [];
+  for (const n of image) {
+    for (const s of soundByPitch.get(n.midi) || []) {
+      const offset = s.start - n.start;
+      if (Math.abs(offset) <= TRACK.maxOffset) pairs.push({ n, s, offset, rank: order.get(n) });
     }
   }
-  report.velocityWindows = windows;
+  pairs.sort((a, b) => a.rank - b.rank || a.s.start - b.s.start);
+  const score = [];
+  const previous = [];
+  const restart = [];
+  let bestOld = -1;
+  let old = 0;
+  let bestBefore = -1;
+  let bestRank = -1;
+  for (let p = 0; p < pairs.length; p++) {
+    const P = pairs[p];
+    while (old < p && pairs[old].n.start < P.n.start - TRACK.lookBack) {
+      if (bestOld < 0 || score[old] > score[bestOld]) bestOld = old;
+      old++;
+    }
+    // Meilleure chaîne finie sur une note antérieure de l'image (rangs strictement inférieurs).
+    for (let q = bestRank + 1; q < p; q++) {
+      if (pairs[q].rank >= P.rank) break;
+      if (bestBefore < 0 || score[q] > score[bestBefore]) bestBefore = q;
+      bestRank = q;
+    }
+    // Après un silence de trois secondes, ou contre une pénalité d'un maillon,
+    // la chaîne peut repartir d'un autre retard (une phrase suivante, un autre rubato).
+    let best = bestOld >= 0 ? score[bestOld] : 0;
+    let from = bestOld;
+    let jumped = true;
+    if (bestBefore >= 0 && score[bestBefore] - TRACK.restartCost > best) {
+      best = score[bestBefore] - TRACK.restartCost;
+      from = bestBefore;
+    }
+    let closest = Infinity;
+    for (let q = p - 1; q >= old; q--) {
+      const Q = pairs[q];
+      if (Q.rank >= P.rank || Q.s === P.s || Q.s.start > P.s.start + TRACK.baseStep) continue;
+      const step = Math.abs(P.offset - Q.offset);
+      if (step > TRACK.baseStep + TRACK.stepPerSecond * (P.n.start - Q.n.start)) continue;
+      if (score[q] > best || (score[q] === best && step < closest)) {
+        best = score[q];
+        from = q;
+        closest = step;
+        jumped = false;
+      }
+    }
+    score[p] = best + 1;
+    previous[p] = from;
+    restart[p] = jumped;
+  }
+  let last = -1;
+  for (let p = 0; p < pairs.length; p++) if (last < 0 || score[p] > score[last]) last = p;
+  const chain = [];
+  const heard = new Set();
+  for (let p = last; p >= 0; p = previous[p]) {
+    if (!heard.has(pairs[p].s)) chain.unshift({ ...pairs[p], restart: restart[p] });
+    heard.add(pairs[p].s);
+  }
+  // Tronçons : un retard suivi sans saut.
+  let segment = 0;
+  for (const link of chain) {
+    if (link.restart) segment++;
+    link.segment = segment;
+  }
+  return chain;
+}
+
+/** Retard local à l'instant t, ou null si les maillons voisins ne s'accordent pas.
+ * Seul le tronçon qui a le plus de maillons autour de t compte : de part et d'autre
+ * d'un saut, deux retards différents ne se mélangent pas. */
+function chainOffsetAt(chain, t) {
+  const around = chain.filter(link => Math.abs(link.n.start - t) <= 2 * TRACK.radius);
+  if (!around.length) return null;
+  const bySegment = Map.groupBy(around, link => link.segment);
+  const closeCount = (links) => links.filter(link => Math.abs(link.n.start - t) <= TRACK.radius).length;
+  const links = [...bySegment.values()].sort((a, b) => closeCount(b) - closeCount(a))[0];
+  // En bord de phrase, les maillons les plus proches (jusqu'à deux rayons) complètent le voisinage.
+  let near = links.filter(link => Math.abs(link.n.start - t) <= TRACK.radius);
+  if (near.length < TRACK.minLinks) {
+    near = [...links].sort((a, b) => Math.abs(a.n.start - t) - Math.abs(b.n.start - t)).slice(0, TRACK.minLinks);
+  }
+  if (near.length < TRACK.minLinks) return null;
+  const slopes = [];
+  for (let a = 0; a < near.length; a++) {
+    for (let b = a + 1; b < near.length; b++) {
+      const dt = near[b].n.start - near[a].n.start;
+      if (dt > 0.05) slopes.push((near[b].offset - near[a].offset) / dt);
+    }
+  }
+  const slope = slopes.length ? Math.max(-0.5, Math.min(0.5, median(slopes))) : 0;
+  const residual = (link) => link.offset - slope * (link.n.start - t);
+  const offset = median(near.map(residual));
+  return median(near.map(link => Math.abs(residual(link) - offset))) <= TRACK.maxSpread ? offset : null;
+}
+
+/** Retard interpolé entre les paires sûres (ancres) d'un même extrait écouté ; d'un seul côté,
+ * il ne se prolonge pas loin : il change de plusieurs dizaines de ms par seconde. */
+function anchoredCurve(anchors, spans) {
+  const inSpan = (t) => !spans || spans.some(sp => t >= sp.start && t < sp.end);
+  const sameSpan = (a, b) => !spans || spans.some(sp => a >= sp.start && a < sp.end && b >= sp.start && b < sp.end);
+  return (t) => {
+    if (!anchors.length || !inSpan(t)) return null;
+    let k = anchors.findIndex(a => a.t >= t);
+    if (k < 0) k = anchors.length;
+    const before = anchors[k - 1];
+    const after = anchors[k];
+    const usable = (a, reach) => a && Math.abs(a.t - t) <= reach && sameSpan(a.t, t);
+    if (usable(before, TRACK.maxGap / 2) && usable(after, TRACK.maxGap / 2) && after.t > before.t) {
+      return before.offset + (after.offset - before.offset) * (t - before.t) / (after.t - before.t);
+    }
+    const nearest = [before, after].filter(a => usable(a, TRACK.reach)).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+    return nearest ? nearest.offset : null;
+  };
+}
+
+function trackPerformance(image, sound, spans, options, report) {
+  // Chaque main a son rubato : à l'image, la basse et l'accord d'un même temps tombent ensemble,
+  // au son la basse part souvent avant (Just the Two of Us : jusqu'à 110 ms). Un retard par main,
+  // et celui des deux mains ensemble quand une main seule n'a pas assez de maillons.
+  const handOf = (n) => (n.hand === 'lh' || n.hand === 'rh' ? n.hand : 'both');
+  const chains = new Map([['both', performanceChain(image, sound)]]);
+  for (const hand of ['lh', 'rh']) {
+    const own = image.filter(n => n.hand === hand);
+    if (own.length && own.length < image.length) chains.set(hand, performanceChain(own, sound));
+  }
+  const chainOffset = (n) => (chains.has(handOf(n)) ? chainOffsetAt(chains.get(handOf(n)), n.start) : null)
+    ?? chainOffsetAt(chains.get('both'), n.start);
+  const offsetAt = new Map();
+  for (const n of image) offsetAt.set(n, chainOffset(n));
+  const soundByPitch = Map.groupBy(sound, s => s.midi);
+  const imageByPitch = Map.groupBy(image, n => n.midi);
+  const tolerance = Math.min(TRACK.tolerance, options.durationOnsetTolerance);
+  const heard = new Set();
+  const pairs = new Map();
+  const pairUp = (offsets, fallback) => {
+    const found = [];
+    for (const n of image) {
+      const offset = offsets.get(n);
+      if (offset == null || pairs.has(n)) continue;
+      const candidates = (soundByPitch.get(n.midi) || []).filter(s => Math.abs(s.start - n.start - offset) <= tolerance);
+      if (candidates.length !== 1 || heard.has(candidates[0])) continue;
+      const [s] = candidates;
+      const rivals = imageByPitch.get(n.midi).filter(other => other !== n
+        && Math.abs(s.start - other.start - (offsetAt.get(other) ?? fallback?.get(other) ?? offset)) <= tolerance);
+      if (!rivals.length) found.push([n, s]);
+    }
+    // Une note entendue réclamée deux fois reste sans paire.
+    const claims = Map.groupBy(found, ([, s]) => s);
+    for (const [s, claimants] of claims) {
+      if (claimants.length !== 1) continue;
+      heard.add(s);
+      pairs.set(claimants[0][0], s);
+    }
+  };
+  pairUp(offsetAt);
+  if (pairs.size < options.durationMinMatches) return;
+
+  // Ancres : les paires retenues, par main et toutes ensemble.
+  const anchorsOf = (list) => list.map(([n, s]) => ({ t: n.start, offset: s.start - n.start })).sort((a, b) => a.t - b.t);
+  const both = anchoredCurve(anchorsOf([...pairs]), spans);
+  const byHand = new Map(['lh', 'rh'].map(hand => [hand, anchoredCurve(anchorsOf([...pairs].filter(([n]) => n.hand === hand)), spans)]));
+  const curve = (n, t) => byHand.get(handOf(n))?.(t) ?? both(t);
+  // Seconde passe : là où les maillons voisins ne tiennent pas sur une droite, la courbe entre
+  // deux paires sûres situe encore la note entendue (mêmes règles d'unicité, mêmes ±50 ms).
+  pairUp(new Map(image.map(n => [n, pairs.has(n) ? null : curve(n, n.start)])), new Map(image.map(n => [n, curve(n, n.start)])));
+  for (const [n, s] of pairs) {
+    if (!options.refineVelocities || s.velocitySource !== 'sound' || n.velocitySource === 'sound') continue;
+    n.velocity = s.velocity;
+    n.velocitySource = 'sound';
+    report.velocityMeasured++;
+  }
+  let timed = 0;
+  for (const n of image) {
+    const s = pairs.get(n);
+    const startOffset = s ? s.start - n.start : curve(n, n.start);
+    if (startOffset === null) continue;
+    const endOffset = Number.isFinite(n.end) ? (curve(n, n.end) ?? startOffset) : startOffset;
+    n.performanceStart = Math.max(0, round3(n.start + startOffset));
+    n.performanceEnd = round3(Math.max(n.performanceStart + options.minDuration, (n.end ?? n.start) + endOffset));
+    timed++;
+  }
+  // Une note hors de portée de la courbe (premier accord, fin du morceau, phrase sans maillon) prend
+  // le retard médian de ses trois voisines datées les plus proches, de la même main si possible :
+  // sans quoi le rejeu d'un passage qui la contient garderait les dates de l'image pour tout le passage.
+  const timedNotes = image.filter(n => Number.isFinite(n.performanceStart));
+  const borrowed = new Set();
+  const inSpan = (t) => !spans || spans.some(sp => t >= sp.start && t < sp.end);
+  for (const n of image) {
+    if (Number.isFinite(n.performanceStart) || !inSpan(n.start) || !timedNotes.length) continue;
+    const byDistance = (list) => [...list].sort((a, b) => Math.abs(a.start - n.start) - Math.abs(b.start - n.start)).slice(0, 3);
+    const sameHand = byDistance(timedNotes.filter(m => m.hand === n.hand));
+    const near = sameHand.length === 3 && Math.abs(sameHand[2].start - n.start) <= 1.5 ? sameHand : byDistance(timedNotes);
+    const offset = median(near.map(m => m.performanceStart - m.start));
+    n.performanceStart = Math.max(0, round3(n.start + offset));
+    n.performanceEnd = round3(Math.max(n.performanceStart + options.minDuration, (n.end ?? n.start) + offset));
+    borrowed.add(n);
+    timed++;
+  }
+  // Une date empruntée aux voisines est trop incertaine pour y chercher une attaque ou une refrappe.
+  const restrikes = heardRestrikes(image.filter(n => !borrowed.has(n)), soundByPitch, imageByPitch, pairs, heard, options, report);
+  const offsets = [...pairs].map(([n, s]) => s.start - n.start);
+  report.performanceTracked = pairs.size;
+  report.performanceTimed = timed;
+  report.performanceOffsetRange = [round3(Math.min(...offsets)), round3(Math.max(...offsets))];
+  return restrikes;
+}
+
+/** Une barre peut couvrir deux frappes de la même touche : le MIDI des barres a fusionné une refrappe
+ * que le son fait entendre (Just the Two of Us : Si♭5 vers 0:09,5, Mi♭6 vers 0:19,6, deux allumages
+ * de la touche à l'image). Une attaque entendue de même hauteur, que nulle autre note vue n'explique,
+ * pendant la tenue d'une barre :
+ *   - si la barre n'a pas encore d'attaque entendue et que celle-ci tombe à ±150 ms de sa date de
+ *     jeu estimée, seule, c'est sa propre attaque (la courbe s'y trompait) : la paire est complétée ;
+ *   - si son attaque est déjà entendue, au moins 60 ms plus tôt, c'est une refrappe : la barre est
+ *     coupée et la refrappe ajoutée, datée à l'image par le même retard. */
+function heardRestrikes(image, soundByPitch, imageByPitch, pairs, heard, options, report) {
+  const added = [];
+  const explained = (n, s) => (imageByPitch.get(n.midi) || []).some(other => other !== n
+    && Number.isFinite(other.performanceStart) && Math.abs(other.performanceStart - s.start) <= 0.12);
+  for (const n of [...image].sort((a, b) => a.start - b.start)) {
+    if (!Number.isFinite(n.performanceStart) || !Number.isFinite(n.end)) continue;
+    let inside = (soundByPitch.get(n.midi) || []).filter(s => !heard.has(s) && s.velocity >= TRACK.restrikeVelocity
+      && s.start >= n.performanceStart - 0.15 && s.start < n.performanceEnd && !explained(n, s));
+    if (!pairs.has(n)) {
+      const close = inside.filter(s => Math.abs(s.start - n.performanceStart) <= 0.15);
+      if (close.length !== 1) continue;
+      const [own] = close;
+      heard.add(own);
+      pairs.set(n, own);
+      const shift = own.start - n.performanceStart;
+      n.performanceStart = round3(own.start);
+      n.performanceEnd = round3(Math.max(n.performanceStart + options.minDuration, n.performanceEnd + shift));
+      if (options.refineVelocities && own.velocitySource === 'sound' && n.velocitySource !== 'sound') {
+        n.velocity = own.velocity;
+        n.velocitySource = 'sound';
+        report.velocityMeasured++;
+      }
+      inside = inside.filter(s => s !== own && s.start < n.performanceEnd);
+    }
+    const strikes = inside.filter(s => s.start >= n.performanceStart + 0.06 && s.start < n.performanceEnd - 0.03);
+    if (!strikes.length) continue;
+    const offset = n.performanceStart - n.start;
+    let piece = n;
+    for (const s of strikes) {
+      heard.add(s);
+      const start = round3(Math.max(piece.start + options.minDuration, s.start - offset));
+      if (start >= n.end - options.minDuration) break;
+      const next = {
+        ...piece, start, performanceStart: round3(s.start),
+        velocity: s.velocity, ...(s.velocitySource ? { velocitySource: s.velocitySource } : {}),
+        from: 'son', kind: 'restrike',
+      };
+      piece.end = round3(start - 0.001);
+      piece.performanceEnd = round3(s.start - 0.001);
+      added.push(next);
+      piece = next;
+      report.addedRestrike = (report.addedRestrike || 0) + 1;
+    }
+  }
+  return added;
 }
 
 /** Certaines animations éteignent la touche avant la fin entendue. La durée
@@ -493,7 +710,7 @@ export function reconcileWithSound(imageNotes, soundList, options = {}) {
 
   const aligned = (o.refineVelocities || o.refineTiming || o.refineLinks) && refineExpression(image, matches, o, report);
   if (!aligned && o.imageIsAuthority && o.refineVelocities) {
-    refineWindowVelocities(image, sound, matches, spans, o, report);
+    added.push(...(trackPerformance(image, sound, spans, o, report) || []));
   }
   if (o.refineTiming && aligned) {
     // Les notes ajoutées venaient déjà du son : elles doivent partager la même
@@ -533,10 +750,12 @@ export function soundCheckSentence(report) {
   if (report.octaveFixed) parts.push(`${report.octaveFixed} octave${report.octaveFixed > 1 ? 's' : ''} corrigée${report.octaveFixed > 1 ? 's' : ''}`);
   if (report.octaveInferred) parts.push(`${report.octaveInferred} de plus d'après le décalage général du clavier`);
   if (report.addedGap) parts.push(`${report.addedGap} note${report.addedGap > 1 ? 's' : ''} ajoutée${report.addedGap > 1 ? 's' : ''} là où l'image ne voyait rien`);
+  if (report.addedRestrike) parts.push(`${report.addedRestrike} refrappe${report.addedRestrike > 1 ? 's' : ''} entendue${report.addedRestrike > 1 ? 's' : ''} dans des barres tenues`);
   if (report.addedSlide) parts.push(`${report.addedSlide} note${report.addedSlide > 1 ? 's' : ''} ajoutée${report.addedSlide > 1 ? 's' : ''} dans des glissandos`);
   if (report.durationExtended) parts.push(`${report.durationExtended} durées brèves complétées d'après le son`);
   if (report.velocityMeasured) parts.push(`${report.velocityMeasured} nuances relevées note par note dans le son`);
   if (report.timingRefined) parts.push(`${report.timingRefined} attaques affinées d'après le son`);
+  if (report.performanceTimed) parts.push(`rythme du jeu entendu repris pour le rejeu (${report.performanceTimed} notes)`);
   if (report.phraseLinked) parts.push(`${report.phraseLinked} raccords de phrase ajustés d'après l'image et le son`);
   return `${parts.join(', ')}.`;
 }
