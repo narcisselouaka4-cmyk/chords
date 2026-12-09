@@ -312,6 +312,34 @@ assert.ok(heldNote && Math.abs(heldNote.start - 1.3) < 0.03 && Math.abs(heldNote
 const labelSliver = [...steadyNotes, { midi: 37, start: 1.9, end: 2.3, color: 4 }, { midi: 36, start: 1.9, end: 1.934, color: 'outline' }];
 assert.equal(selectPitch(scrollingFrames(steadyDistance, labelSliver, 120), 36).length, 0, 'Étiquette prise pour une note voisine');
 assert.equal(selectPitch(scrollingFrames(steadyDistance, labelSliver, 120), 37).length, 1);
+// Le même nom lu « neutre » (son bord gris) : La3 d'une image sous chaque La♭3 (2:16, 3:32).
+const neutralSliver = [...steadyNotes, { midi: 56, start: 1.9, end: 2.3, color: 4 }, { midi: 57, start: 1.9, end: 1.934, color: 'neutral' }];
+assert.equal(selectPitch(scrollingFrames(steadyDistance, neutralSliver, 120), 57).length, 0, 'Bord gris du nom pris pour une note');
+
+// Le nom blanc posé au bas d'une barre la coupait en trois attaques (Do6 bégayé de 0:37, Do4 de 0:53) :
+// la plupart des images voient la barre entière, une sur trois le débordement de la noire voisine, le nom,
+// puis le corps.
+const fullBar = scrollingFrames(steadyDistance, [...steadyNotes, { midi: 48, start: 1.9, end: 2.2, color: 4 }], 120);
+const cutBar = scrollingFrames(steadyDistance, [...steadyNotes,
+  { midi: 48, start: 1.9, end: 1.97, color: 4 }, { midi: 48, start: 1.975, end: 2.03, color: 'outline' },
+  { midi: 48, start: 2.035, end: 2.2, color: 4 }], 120);
+const labelledBar = selectPitch(fullBar.map((frame, i) => (i % 3 ? frame : cutBar[i])), 48);
+assert.equal(labelledBar.length, 1, `Barre coupée par son nom : ${JSON.stringify(labelledBar)}`);
+assert.ok(Math.abs(labelledBar[0].start - 1.975) < 0.02 && Math.abs(labelledBar[0].end - 2.2) < 0.02,
+  `Attaque au bas du nom, fin de la barre : ${JSON.stringify(labelledBar[0])}`);
+
+// Le bord scintillant d'une blanche tenue, lu sur la colonne de la noire voisine (Fa♯2 sous le Fa2 de 0:35).
+// Une noire qui dépasse la tenue reste, comme une blanche de plus de 80 ms dans une noire (ornement).
+const spillFrames = scrollingFrames(steadyDistance, [...steadyNotes,
+  { midi: 41, start: 1.5, end: 2.9, color: 4 }, { midi: 42, start: 2, end: 2.12, color: 4 },
+  { midi: 42, start: 2.8, end: 3.3, color: 4 },
+  { midi: 46, start: 1.5, end: 2.5, color: 5 }, { midi: 45, start: 1.8, end: 1.86, color: 5 },
+  { midi: 47, start: 2.1, end: 2.25, color: 5 }], 120);
+assert.deepEqual(selectPitch(spillFrames, 42).map(({ start }) => Math.round(start * 10) / 10), [2.8], 'Noire contenue dans la blanche voisine');
+assert.equal(selectPitch(spillFrames, 45).length, 0, 'Blanche très courte contenue dans la noire voisine');
+assert.equal(selectPitch(spillFrames, 47).length, 1, 'Ornement blanc dans une noire tenue');
+assert.equal(rollNoteEvents(spillFrames, { ...scrollingRoll, overlays: true }, 4).notes.filter(({ midi }) => midi === 42).length, 2,
+  'Barres blanches : rien n\'est écarté');
 assert.equal(rollNoteEvents(scrollingFrames(steadyDistance, labelSliver, 120), { ...scrollingRoll, overlays: true }, 4)
   .notes.filter(({ midi }) => midi === 36).length, 1, 'Barres blanches : la note courte reste');
 

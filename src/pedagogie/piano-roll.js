@@ -988,6 +988,25 @@ export function rollNoteEvents(frames, roll, duration) {
     }
     for (const note of notes.filter((n) => followed(n) && n.start < duration).sort((a, b) => a.start - b.start)) {
       const previous = distinct.at(-1);
+      // [Claude] — 2026-12-09 — Barres colorées : le nom blanc (« C ») est posé au bas de la barre, souvent
+      // sur la fin de la barre de la noire voisine jouée liée, qui déborde dans la colonne. Le lecteur voyait
+      // trois attaques : ce débordement, le nom, puis le corps au-dessus du nom (Do6 bégayé de 0:37 à 0:53,
+      // Do4 de 0:53). Dans les 0,16 s du bas d'une barre, le nom (ou un reflet) ne recommence pas la note :
+      // il en donne la vraie attaque (au son : 32 cas sur 39). Le corps ne rejoint la barre qu'au-dessus
+      // d'un nom vu (ailleurs, deux têtes rapprochées sont deux vraies frappes : Mi♭4 de 0:11).
+      const host = !roll.overlays && distinct.findLast((d) => d.tails.length && coloured(d)
+        && d.start + window < note.start && note.start < Math.min(d.end - window, d.start + 0.16));
+      if (host) {
+        const outline = note.colors.filter((c) => c === 'outline').length * 2 > note.colors.length;
+        if (outline && (!note.tails.length || note.end <= host.end + window * 2)) {
+          // Un nom est une petite boîte ; un contour clair qui longe la barre jusqu'à sa fin (Si de 1:54)
+          // n'en déplace pas l'attaque.
+          if (!note.tails.length || note.end - note.start <= 0.08) host.labelStart ??= note.start;
+          continue;
+        }
+        if (!outline && host.labelStart !== undefined && note.start > host.labelStart && note.tails.length
+          && Math.abs(note.end - host.end) <= window * 2 && !sameTailEvidence(host, note).separateBars) continue;
+      }
       // Un reflet ou un caractère peut tracer une deuxième tête dans le corps
       // de la barre. Deux têtes suivies vers la même queue donnent un seul appui.
       // Deux attaques à moins de deux fenêtres l'une de l'autre sont aussi la même barre, perdue un instant
@@ -1029,7 +1048,7 @@ export function rollNoteEvents(frames, roll, duration) {
       const color = [...palette.keys()].sort((a, b) => palette.get(b) - palette.get(a))[0];
       // Le moirage peut changer la teinte pendant le trajet d'une même note.
       const handColor = (roll.overlays || typeof color === 'number') && palette.get(color) >= n.colors.length * 0.7 ? color : null;
-      measured.push({ midi: n.midi, start: round3(Math.max(0, n.start)), end: round3(end), color, handColor, rollBar: true,
+      measured.push({ midi: n.midi, start: round3(Math.max(0, n.labelStart ?? n.start)), end: round3(end), color, handColor, rollBar: true,
         ...(n.tails.length ? { durationConfirmed: true, durationSource: 'image' } : {}) });
     }
   }
@@ -1038,13 +1057,24 @@ export function rollNoteEvents(frames, roll, duration) {
   // d'une image en même temps que l'attaque (Do2 sous chaque Ré♭2, La3 sous chaque La♭3 de Just the Two of
   // Us). Hauteur d'une étiquette : ~34 ms ; une appoggiature blanche (« B » de 1:14) dure 60 ms et reste.
   // Pas sur les vidéos à barres blanches (Noir), où une barre blanche courte est une vraie note.
+  // [Claude] — 2026-12-09 — Aussi lue « neutre » (bord gris du nom) : La3 sous chaque La♭3 de 2:16, 2:30, 3:32.
   if (!roll.overlays) {
     for (let i = measured.length - 1; i >= 0; i--) {
       const n = measured[i];
-      if (n.color !== 'outline' || n.end - n.start > 0.042) continue;
+      if ((n.color !== 'outline' && n.color !== 'neutral') || n.end - n.start > 0.042) continue;
       if (measured.some((o) => typeof o.color === 'number' && o.midi !== n.midi && Math.abs(o.midi - n.midi) <= 2
         && Math.abs(o.start - n.start) <= window * 2 && o.end - o.start > n.end - n.start)) measured.splice(i, 1);
     }
+    // [Claude] — 2026-12-09 — Une barre blanche déborde sur la colonne de la noire voisine, et son bord
+    // scintille : le lecteur y lisait des notes noires de la même main, contenues dans sa tenue (Fa♯2 sous
+    // le Fa2 tenu de 0:35, La♭3 contre Sol3 à 0:34, Mi♭3 contre Mi3 à 0:21…). Au son, aucune des 62 n'est
+    // jouée. L'inverse (une blanche dans la noire voisine) n'est écarté que sous 80 ms : plus longue,
+    // c'est un ornement (Mi6 de 2:50).
+    const black = (midi) => [1, 3, 6, 8, 10].includes(midi % 12);
+    const spills = new Set(measured.filter((n) => typeof n.color === 'number' && (black(n.midi) || n.end - n.start <= 0.08)
+      && measured.some((o) => o !== n && o.color === n.color && Math.abs(o.midi - n.midi) === 1 && black(o.midi) !== black(n.midi)
+        && o.start <= n.start + window && o.end >= n.end - window && o.end - o.start > n.end - n.start)));
+    for (let i = measured.length - 1; i >= 0; i--) if (spills.has(measured[i])) measured.splice(i, 1);
   }
   const hands = assignRollHands(measured, roll.overlays);
   if (!roll.overlays) addLabelledNotes(frames, project, measured, stationary, duration, window);

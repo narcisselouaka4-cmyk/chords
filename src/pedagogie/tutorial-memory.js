@@ -88,7 +88,9 @@ export const IMAGE_READER_REVISION = 2;
 // 10 : [Codex] — 2026-12-08 — Têtes roses sombres retrouvées par l'étiquette et la frappe du clavier.
 // 11 : [Claude] — 2026-12-08 — Fin d'une tenue recueillie par un reflet rendue à la note suivie (Do5 de 0:45).
 // 12 : [Claude] — 2026-12-08 — Étiquette blanche lue sur la colonne voisine écartée (Do2 sous les Ré♭2).
-export const ROLL_READING_REVISION = 12;
+// 13 : [Claude] — 2026-12-09 — Barre coupée par son nom réunie (Do6 bégayés de 0:37) ; débordements d'une
+//      blanche sur la noire voisine écartés (Fa♯2 de 0:35, La♭3 de 0:34) ; bord gris du nom écarté.
+export const ROLL_READING_REVISION = 13;
 // 1 : Nuances des barres recoupées sur des fenêtres où le retard son-image est stable.
 // 2 : [Claude] — 2026-12-08 — Retard son-image suivi de proche en proche, tout le morceau écouté ;
 //     dates du jeu entendu pour le rejeu (performanceStart).
