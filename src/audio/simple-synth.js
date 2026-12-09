@@ -230,17 +230,22 @@ export function getSynthMode() {
 //     décroissance réelle par registre de l'échantillon source ;
 //   - repli automatique sur le moteur synthétique si un échantillon manque :
 //     l'utilisateur a toujours un son, jamais un silence.
+// [Claude] — 2026-12-09 — La, Do, Ré♯, Fa♯ : les seules notes que publie la source (tonejs).
+// Les Mi et Sol demandés jusqu'ici n'y existent pas : les 14 fichiers étaient sa page
+// « introuvable », et chaque note se jouait depuis un La ou un Do transposé jusqu'à ±4,5
+// demi-tons (timbre dur, surtout dans les graves).
 const PIANO_SAMPLES_NOTES = [
-  21, 24, 28, 31, 33, 36, 40, 43, 45, 48, 52, 55, 57, 60, 64, 67, 69, 72,
-  76, 79, 81, 84, 88, 91, 93, 96, 100, 103, 105, 108,
-]; // A0 C1 E1 G1 … C8
+  21, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72,
+  75, 78, 81, 84, 87, 90, 93, 96, 99, 102, 105, 108,
+]; // A0 C1 D#1 F#1 … C8
 
 const pianoSampleBuffers = new Map(); // midi échantillon → AudioBuffer
 let pianoSampleState = 'idle';       // idle | loading | ready | failed
 const pianoSampleWaiters = [];
 
 function noteNameForMidi(midi) {
-  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  // Noms de fichiers de la source : « Ds1 », « Fs1 » (pas de « # » dans un chemin).
+  const NAMES = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'];
   return `${NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;
 }
 

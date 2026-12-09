@@ -1,6 +1,8 @@
 // Vérifie le routage de l'expression vers les notes tenues et nouvelles,
 // pour le piano synthétique, les échantillons et le Rhodes.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 class Param {
   constructor(value = 0) { this.value = value; }
@@ -83,8 +85,20 @@ assert.equal(rhodes.at(-1).connections[0].gain.value, 15, 'la nouvelle note hér
 synth.releaseNote(64);
 assert(rhodes.every(n => n.stopped), 'aucun partiel de Rhodes ne reste actif');
 
-window.electronAPI = { assets: { pianoSamplesDir: async () => '/samples' }, files: { readBinary: async () => new Uint8Array([0]) } };
+// [Claude] — 2026-12-09 — Les fichiers réellement demandés doivent être des MP3 : 14 « échantillons »
+// étaient la page « introuvable » de la source, et le piano se rabattait sans rien dire sur ses voisins.
+const samplesDir = fileURLToPath(new URL('../../assets/piano-samples', import.meta.url));
+const requested = [];
+window.electronAPI = { assets: { pianoSamplesDir: async () => samplesDir }, files: { readBinary: async (path) => {
+  requested.push(path);
+  return new Uint8Array(readFileSync(path));
+} } };
 await synth.ensurePianoSamples();
+assert.equal(requested.length, 30, 'trente échantillons demandés');
+for (const path of requested) {
+  const head = readFileSync(path).subarray(0, 3);
+  assert(head.toString('latin1') === 'ID3' || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0), `${path} est un MP3`);
+}
 synth.setSynthMode('piano');
 previousCount = allNodes.length;
 synth.playNote(61);
